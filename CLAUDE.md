@@ -65,6 +65,16 @@ The Tauri app in `desktop/` wraps the site and hosts the WASAPI audio path; ther
 - Sidecars (mpv, yt-dlp) are fetched by `npm run fetch-binaries` in `desktop/`; run it before `cargo test` (in `desktop/src-tauri`). `cargo test real_mpv -- --ignored` runs the end-to-end test against real mpv/yt-dlp (`KC_BRIDGE_TEST_AO` picks the audio output).
 - Installer is a per-user NSIS build. The updater is enabled only when `KC_UPDATER_PUBKEY` is set in CI. [desktop-release.yml](.github/workflows/desktop-release.yml) builds and publishes on `desktop-v*` tags.
 
+### Shipping changes: web vs app
+
+The app loads the live site (`frontendDist` is the Vercel URL), so most changes ship once:
+
+- `src/` (UI, rooms, lyrics, search): merge to `main`; Vercel deploys and both web and app get it. No app release.
+- `supabase/functions/`: deploy the function; both use it.
+- `desktop/` (mpv bridge, window, capabilities, installer, sidecar pins): bump `version` in `desktop/src-tauri/tauri.conf.json`, push tag `desktop-vX.Y.Z`, then publish the draft release (`latest.json` is served only from published releases). Installed apps download it in the background and install on exit.
+- The `bridge` command is the contract between the two. If site code needs a new bridge path or reply field, release the app first and keep the site tolerant of older apps (a rejected `invoke` already falls back to browser audio). Never remove a bridge path the live site still calls.
+- The updater signing key lives outside the repo (`%USERPROFILE%\.tauri\kodhard-updater.key`, GitHub secret `TAURI_SIGNING_PRIVATE_KEY`). Losing it means installed apps can never update again.
+
 ## Conventions
 
 - Import alias `@/` → `src/` (configured in both `vite.config.ts` and `tsconfig`).
