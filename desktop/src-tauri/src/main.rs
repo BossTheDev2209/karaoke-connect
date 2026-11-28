@@ -36,6 +36,27 @@ fn find_binary(name: &str) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(name))
 }
 
+/// Best-effort `yt-dlp -U` in the background, only for the copy bundled next to the exe
+/// (never a PATH install). Failures are ignored; the bundled version keeps working.
+fn spawn_ytdlp_self_update(ytdlp: &std::path::Path) {
+    let bundled = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("yt-dlp.exe")));
+    if bundled.as_deref() != Some(ytdlp) {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::{Command, Stdio};
+        let _ = Command::new(ytdlp)
+            .arg("-U")
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+}
+
 /// Only pages on the app origin may use `bridge`, and only for known paths.
 fn authorize(page: &Url, origin: &str, path: &str) -> Result<(), String> {
     if !navigation::is_app_url(page, origin) {
@@ -76,9 +97,11 @@ fn main() {
             let url = app_url();
             let origin = url.origin().ascii_serialization();
             let _ = APP_ORIGIN.set(origin.clone());
+            let ytdlp = find_binary("yt-dlp.exe");
+            spawn_ytdlp_self_update(&ytdlp);
             app.manage(mpv::MpvManager::new(
                 find_binary("mpv.exe"),
-                find_binary("yt-dlp.exe"),
+                ytdlp,
                 std::env::var("KC_BRIDGE_TEST_AO").ok(),
             ));
             let nav_handle = app.handle().clone();

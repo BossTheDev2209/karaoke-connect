@@ -600,7 +600,7 @@ mod tests {
         assert_eq!(handle(&m, "/status", Value::Null).await.unwrap()["paused"], true);
 
         handle(&m, "/stop", Value::Null).await.unwrap();
-        let s = wait_for(&m, |s| s["idle"] == true, 10).await;
+        let s = wait_for(&m, |s| s["idle"] == true && s["timePos"].is_null(), 10).await;
         assert!(s["timePos"].is_null() && s["videoId"].is_null());
         m.shutdown().await;
     }
