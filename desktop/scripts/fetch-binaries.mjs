@@ -49,7 +49,8 @@ else {
     const archive = join(tmp, 'mpv.7z');
     writeFileSync(archive, await download(MPV.url, MPV.sha256));
     // Windows' bsdtar reads 7z; only mpv.exe is needed (statically linked).
-    execFileSync('tar.exe', ['-xf', archive, '-C', tmp, 'mpv.exe'], { stdio: 'inherit' });
+    // Full path: on CI, PATH finds Git's GNU tar first, which cannot read 7z and treats "C:" as a host.
+    execFileSync(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', archive, '-C', tmp, 'mpv.exe'], { stdio: 'inherit' });
     const exe = readFileSync(join(tmp, 'mpv.exe'));
     if (sha(exe) !== MPV.exeSha256) throw new Error(`extracted mpv.exe hash mismatch (got ${sha(exe)}), refusing to write`);
     writeFileSync(mpvOut, exe);
