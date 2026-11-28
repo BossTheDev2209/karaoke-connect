@@ -2,9 +2,12 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import {
   parseArtistTitle,
   pickBest,
+  scoreCandidate,
   cleanText,
   parseDurationSec,
   sanitizeYouTubeMeta,
+  titleChunks,
+  namedInTitle,
   type Candidate,
   type Query,
 } from "./lyricMatch.ts";
@@ -13,6 +16,8 @@ import {
   paxsenixToLrc,
   pickLrclib,
   runChain,
+  runInBatches,
+  fetchRetrying429,
   type Fetcher,
   type LrclibItem,
   type ProviderId,
@@ -26,6 +31,8 @@ const corsHeaders = {
 const LRCLIB_API = 'https://lrclib.net/api';
 // Do NOT send Lrclib-App-Id: an unregistered value is rejected with 401.
 const LRCLIB_HEADERS = { 'User-Agent': 'KaraokeConnect/1.0' };
+const LRCLIB_BATCH = 4;
+const MAX_LRCLIB_LOOKUPS = 14;
 const LYRICSPLUS_API = 'https://lyricsplus.binimum.org/v2/lyrics/get';
 const PAXSENIX_API = 'https://api.paxsenix.org';
 
@@ -44,8 +51,12 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
 // 404 is a miss (null); 429/5xx/other non-2xx and malformed JSON throw so the chain records 'error'.
-async function getJson(url: string, init: RequestInit): Promise<unknown | null> {
-  const res = await fetch(url, init);
+async function getJson(
+  url: string,
+  init: RequestInit,
+  doFetch: (url: string, init: RequestInit) => Promise<Response> = fetch,
+): Promise<unknown | null> {
+  const res = await doFetch(url, init);
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   try {
@@ -93,56 +104,77 @@ const fetchPaxsenix = (meta: Meta): Fetcher => async (signal) => {
 
 const fetchLrclib = (meta: Meta, guesses: Query[], rawArtist: string, rawTitle: string): Fetcher => async (signal) => {
   const init = { signal, headers: LRCLIB_HEADERS };
-  const lookups: Promise<LrclibItem[]>[] = [];
+  const lrclibJson = (u: URL) => getJson(u.toString(), init, fetchRetrying429);
+  const keys = new Set<string>();
+  const tasks: (() => Promise<LrclibItem[]>)[] = [];
+  const loose: boolean[] = []; // whether a task's results may also pass the looser similarity gate
+  const search = (params: Record<string, string>, mayPassLoosely: boolean) => {
+    const key = JSON.stringify(params);
+    if (keys.has(key) || tasks.length >= MAX_LRCLIB_LOOKUPS) return;
+    keys.add(key);
+    const u = new URL(`${LRCLIB_API}/search`);
+    for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+    loose.push(mayPassLoosely);
+    tasks.push(() => lrclibJson(u).then((r) => (Array.isArray(r) ? (r as LrclibItem[]) : [])));
+  };
 
+  // Most promising first: later batches only run if the earlier ones found nothing convincing.
   // /get needs duration within ~2 s and an artist, so skip it otherwise. 404 = miss.
   if (meta.duration && meta.artist) {
     const u = new URL(`${LRCLIB_API}/get`);
     u.searchParams.set('track_name', meta.title);
     u.searchParams.set('artist_name', meta.artist);
     u.searchParams.set('duration', String(meta.duration));
-    lookups.push(getJson(u.toString(), init).then((r) => (r ? [r as LrclibItem] : [])));
+    loose.push(true);
+    tasks.push(() => lrclibJson(u).then((r) => (r ? [r as LrclibItem] : [])));
   }
-
-  // Dedupe identical queries, then fire all searches concurrently.
-  const keys = new Set<string>();
-  const search = (params: Record<string, string>) => {
-    const key = JSON.stringify(params);
-    if (keys.has(key)) return;
-    keys.add(key);
-    const u = new URL(`${LRCLIB_API}/search`);
-    for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
-    lookups.push(getJson(u.toString(), init).then((r) => (Array.isArray(r) ? (r as LrclibItem[]) : [])));
-  };
-  for (const g of guesses) {
-    if (!g.title || g.title.length < 2) continue;
-    search(g.artist ? { track_name: g.title, artist_name: g.artist } : { track_name: g.title });
-    search({ track_name: g.title });
-  }
-  const q1 = `${cleanText(rawArtist)} ${cleanText(rawTitle)}`.trim();
-  if (q1) search({ q: q1 });
+  // Word-group results are loose by nature, so they only count when namedInTitle proves them.
+  const chunks = titleChunks(rawTitle);
+  if (chunks.length > 1) search({ q: `${chunks[0]} ${chunks[1]}` }, false);
+  for (const q of chunks.slice(0, 2)) search({ q }, false);
+  const usable = guesses.filter((g) => g.title && g.title.length >= 2);
+  for (const g of usable) if (g.artist) search({ track_name: g.title, artist_name: g.artist }, true);
   const q2 = cleanText(rawTitle);
-  if (q2) search({ q: q2 });
+  if (q2) search({ q: q2 }, true);
+  const q1 = `${cleanText(rawArtist)} ${q2}`.trim();
+  if (q1) search({ q: q1 }, true);
+  for (const g of usable) search({ track_name: g.title }, true);
+  for (const q of chunks.slice(2)) search({ q }, false);
 
-  const settled = await Promise.allSettled(lookups);
-  const failed = settled.filter((s): s is PromiseRejectedResult => s.status === 'rejected');
-  if (failed.length === settled.length) throw failed[0].reason; // every lookup errored
-  const seen = new Set<number | string>();
-  const all: LrclibItem[] = [];
-  for (const s of settled) {
-    if (s.status !== 'fulfilled') continue;
-    for (const r of s.value) {
-      if (r.id != null) {
-        if (seen.has(r.id)) continue;
-        seen.add(r.id);
+  // Gate first (drops confident-wrong songs), then rank survivors by synced, name match, duration.
+  const choose = (settled: PromiseSettledResult<LrclibItem[]>[]) => {
+    const byId = new Map<number | string, LrclibItem>();
+    const fuzzy = new Set<LrclibItem>();
+    for (const [i, s] of settled.entries()) {
+      if (s.status !== 'fulfilled') continue;
+      for (const r of s.value) {
+        const id = r.id ?? `${r.trackName}|${r.artistName}|${r.duration}`;
+        const item = byId.get(id) ?? r;
+        byId.set(id, item);
+        if (loose[i]) fuzzy.add(item);
       }
-      all.push(r);
     }
-  }
+    const all = [...byId.values()];
+    const proof = new Map(all.map((c) => [c, namedInTitle(c as Candidate, rawTitle, rawArtist, meta.duration)]));
+    const survivors = all.filter((c) => proof.get(c) || (fuzzy.has(c) && pickBest([c as Candidate], guesses)));
+    // A title that only matches by length (level 1) must not outrank a result whose names fit better.
+    const best = pickLrclib(survivors, meta.duration, (c) =>
+      Math.max(0, ...guesses.map((g) => scoreCandidate(c as Candidate, g))) + [0, 0.2, 1][proof.get(c) ?? 0],
+    );
+    return { best, proven: (best && proof.get(best)) || 0 };
+  };
+  const settled = await runInBatches(tasks, LRCLIB_BATCH, (done) => {
+    const { best, proven } = choose(done);
+    const sameLength = !meta.duration || Math.abs((best?.duration ?? 0) - meta.duration) <= 3;
+    // Length-only proof is weaker, so give the later queries one more batch to find a named artist.
+    const convincing = proven === 2 || (proven === 1 && done.length >= 2 * LRCLIB_BATCH);
+    return convincing && !!best?.syncedLyrics && sameLength;
+  });
 
-  // Similarity gate first (drops confident-wrong songs), then rank survivors by synced + duration.
-  const survivors = all.filter((c) => pickBest([c as Candidate], guesses));
-  const best = pickLrclib(survivors, meta.duration);
+  const { best, proven } = choose(settled);
+  // With failed lookups, a miss or an unproven match is not conclusive: report 'error' so nothing is cached.
+  const failed = settled.find((s): s is PromiseRejectedResult => s.status === 'rejected');
+  if (failed && !proven) throw failed.reason;
   if (!best) return null;
   return {
     synced: best.syncedLyrics || null,

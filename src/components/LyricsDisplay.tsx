@@ -4,8 +4,7 @@ import { cn } from '@/lib/utils';
 import { Languages, List, Music, Subtitles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
-import { Input } from '@/components/ui/input';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { LyricsSearchPopover, type LyricsSearchProps } from '@/components/LyricsSearchPopover';
 import {
   Dialog,
   DialogContent,
@@ -21,7 +20,7 @@ import {
   getRomanizationError,
 } from '@/lib/romanization';
 
-interface LyricsDisplayProps {
+interface LyricsDisplayProps extends Partial<LyricsSearchProps> {
   lyrics: LyricLine[];
   currentLineIndex: number;
   currentTime: number;
@@ -36,93 +35,12 @@ interface LyricsDisplayProps {
   hasCaptionsAvailable?: boolean;
   onEnableCaptions?: () => void;
   onDisableCaptions?: () => void;
-  onResearch?: (opts: ResearchOptions) => void;
-  initialQuery?: { title: string; artist: string };
-}
-
-interface ResearchOptions {
-  provider?: string;
-  query?: { title: string; artist?: string };
 }
 
 const PROVIDER_LABELS: Record<string, string> = {
   lyricsplus: 'LyricsPlus',
   apple: 'Apple Music',
   lrclib: 'LRCLIB',
-};
-
-const PROVIDER_CHOICES: { value: string | undefined; label: string }[] = [
-  { value: undefined, label: 'Auto' },
-  { value: 'lyricsplus', label: 'LyricsPlus' },
-  { value: 'apple', label: 'Apple Music' },
-  { value: 'lrclib', label: 'LRCLIB' },
-];
-
-const ResearchPopover: React.FC<{
-  children: React.ReactNode;
-  onResearch: (opts: ResearchOptions) => void;
-  initialQuery?: { title: string; artist: string };
-  disabled?: boolean;
-}> = ({ children, onResearch, initialQuery, disabled }) => {
-  const [open, setOpen] = useState(false);
-  const [provider, setProvider] = useState<string | undefined>(undefined);
-  const [title, setTitle] = useState('');
-  const [artist, setArtist] = useState('');
-
-  // Re-prefill every time the popover opens (the song may have changed).
-  useEffect(() => {
-    if (!open) return;
-    setTitle(initialQuery?.title ?? '');
-    setArtist(initialQuery?.artist ?? '');
-    setProvider(undefined);
-  }, [open, initialQuery?.title, initialQuery?.artist]);
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (disabled) return;
-    const t = title.trim();
-    const a = artist.trim();
-    // Only send a custom query if the user changed it; otherwise the server sanitizes itself.
-    const edited = t !== (initialQuery?.title ?? '') || a !== (initialQuery?.artist ?? '');
-    onResearch({ provider, query: edited && t ? { title: t, artist: a || undefined } : undefined });
-    setOpen(false);
-  };
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent align="start" className="w-72">
-        <form onSubmit={submit} className="space-y-3">
-          <div role="group" aria-label="Lyrics provider" className="flex flex-wrap gap-1">
-            {PROVIDER_CHOICES.map((choice) => (
-              <Button
-                key={choice.label}
-                type="button"
-                size="sm"
-                variant={provider === choice.value ? 'default' : 'outline'}
-                aria-pressed={provider === choice.value}
-                onClick={() => setProvider(choice.value)}
-                className="h-7 px-2 text-xs"
-              >
-                {choice.label}
-              </Button>
-            ))}
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="lyrics-research-title" className="text-xs font-medium">Title</label>
-            <Input id="lyrics-research-title" value={title} onChange={(e) => setTitle(e.target.value)} />
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="lyrics-research-artist" className="text-xs font-medium">Artist</label>
-            <Input id="lyrics-research-artist" value={artist} onChange={(e) => setArtist(e.target.value)} />
-          </div>
-          <Button type="submit" size="sm" className="w-full" disabled={disabled}>
-            Search
-          </Button>
-        </form>
-      </PopoverContent>
-    </Popover>
-  );
 };
 
 // Simulate loading progress
@@ -191,7 +109,8 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   onEnableCaptions,
   onDisableCaptions,
   onResearch,
-  initialQuery,
+  onPickLyrics,
+  initialSearch,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const activeLineRef = useRef<HTMLDivElement>(null);
@@ -288,11 +207,11 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
         <Music className="w-6 h-6 opacity-50" />
         <p className="text-sm">{error || 'No lyrics available'}</p>
         {onResearch && (
-          <ResearchPopover onResearch={onResearch} initialQuery={initialQuery} disabled={isLoading}>
+          <LyricsSearchPopover onResearch={onResearch} onPickLyrics={onPickLyrics} initialSearch={initialSearch}>
             <button type="button" className="text-xs font-medium text-primary underline-offset-2 hover:underline">
               Wrong lyrics? Search again
             </button>
-          </ResearchPopover>
+          </LyricsSearchPopover>
         )}
         {hasCaptionsAvailable && onEnableCaptions && (
           <Button
@@ -318,11 +237,11 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
         {providerLabel && (() => {
           const badgeClass = 'mr-auto rounded-full border border-border/60 bg-background/30 px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground';
           return onResearch ? (
-            <ResearchPopover onResearch={onResearch} initialQuery={initialQuery} disabled={isLoading}>
+            <LyricsSearchPopover onResearch={onResearch} onPickLyrics={onPickLyrics} initialSearch={initialSearch}>
               <button type="button" className={cn(badgeClass, 'transition-colors hover:text-foreground')} title="Wrong lyrics? Search again">
                 via {providerLabel}
               </button>
-            </ResearchPopover>
+            </LyricsSearchPopover>
           ) : (
             <span className={badgeClass}>via {providerLabel}</span>
           );

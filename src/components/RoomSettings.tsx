@@ -1,7 +1,6 @@
 import React from 'react';
 import { Minus, Plus, Search, Settings } from 'lucide-react';
 import type { UseAudioBridge } from '@/hooks/useAudioBridge';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
@@ -72,15 +71,10 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                 <div className="space-y-1">
                   <div className="text-sm font-medium">Bit-Perfect Audio (WASAPI)</div>
                   {!audioBridge.available ? (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <p tabIndex={0} className="flex items-center gap-2 text-xs text-muted-foreground">
-                          <span className="h-2 w-2 rounded-full bg-muted-foreground/50" />
-                          Not running
-                        </p>
-                      </TooltipTrigger>
-                      <TooltipContent>Start KaraokeConnect-AudioBridge.exe on this PC</TooltipContent>
-                    </Tooltip>
+                    <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-muted-foreground/50" />
+                      {audioBridge.launching ? 'Starting…' : 'Not running'}
+                    </p>
                   ) : (
                     <p className={cn('flex items-center gap-2 text-xs', audioBridge.active ? 'text-neon-green' : 'text-muted-foreground')}>
                       <span className={cn('h-2 w-2 rounded-full', audioBridge.active ? 'bg-neon-green' : 'bg-muted-foreground/50')} />
@@ -89,12 +83,17 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                   )}
                 </div>
                 <Switch
-                  checked={audioBridge.enabled}
+                  checked={audioBridge.enabled && (audioBridge.available || audioBridge.launching)}
                   onCheckedChange={audioBridge.setEnabled}
-                  disabled={!audioBridge.available}
                   aria-label="Toggle bit-perfect audio"
                 />
               </div>
+              {!audioBridge.available && (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {audioBridge.launchFailed ? 'It did not start. ' : ''}
+                  Windows only. Run KaraokeConnect-AudioBridge.exe once; after that this switch starts it.
+                </p>
+              )}
               {audioBridge.active && onPitchChange && (
                 <div className="flex items-center justify-between gap-4">
                   <span className="text-xs text-muted-foreground">Pitch (semitones)</span>

@@ -8,7 +8,7 @@ import { useLyrics } from '@/hooks/useLyrics';
 import { useLyricsPreload } from '@/hooks/useLyricsPreload';
 import { useAudioBridge } from '@/hooks/useAudioBridge';
 import { bridge as bridgeApi, clampSemitones, interpolateBridgeTime, isTrackFinished, isTrackLoaded, isTrackStalled, videoNeedsCorrection } from '@/lib/audioBridge';
-import { sanitizeYouTubeMeta } from '../../supabase/functions/fetch-lyrics/lyricMatch';
+import { lrclibSearchText, type LrclibTrack } from '@/lib/lrclib';
 import { initRomanization, containsJapanese } from '@/lib/romanization';
 import { useTheme } from '@/contexts/ThemeContext';
 import { LyricsDisplay } from '@/components/LyricsDisplay';
@@ -357,7 +357,7 @@ const Room = () => {
   const remainingSeconds = duration > 0 ? Math.ceil(duration - currentTime) : null;
   const showCountdown = isPlaying && remainingSeconds !== null && remainingSeconds > 0 && remainingSeconds <= 5;
 
-  const { getStatusForSong, getLyricsForSong, refetch: refetchLyrics } = useLyricsPreload(queue, playbackState.currentSongIndex);
+  const { getStatusForSong, getLyricsForSong, refetch: refetchLyrics, applyLyrics } = useLyricsPreload(queue, playbackState.currentSongIndex);
   const preloadedLyrics = currentSong ? getLyricsForSong(currentSong.id) : undefined;
 
   const { lyrics, currentLineIndex, isLoading: lyricsLoading, error: lyricsError, offset: lyricsOffset, setOffset: setLyricsOffset, isSynced: lyricsSynced, source: lyricsSource } = useLyrics(
@@ -366,14 +366,12 @@ const Room = () => {
     effectiveTime,
     preloadedLyrics
   );
-  const lyricsInitialQuery = useMemo(() => {
-    if (!currentSong) return undefined;
-    const m = sanitizeYouTubeMeta(currentSong.title, currentSong.artist, currentSong.duration);
-    return { title: m.title, artist: m.artist };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentSong?.title, currentSong?.artist, currentSong?.duration]);
-  const handleLyricsResearch = (o: { provider?: string; query?: { title: string; artist?: string } }) => {
+  const lyricsInitialSearch = currentSong ? lrclibSearchText(currentSong.title, currentSong.artist) : '';
+  const handleLyricsResearch = (o: { provider?: string }) => {
     if (currentSong) refetchLyrics(currentSong, o);
+  };
+  const handlePickLyrics = (track: LrclibTrack) => {
+    if (currentSong) applyLyrics(currentSong, { ...track, source: 'lrclib' });
   };
   const fullscreenLyric = lyricsSynced && currentLineIndex >= 0
     ? lyrics[currentLineIndex]?.text
@@ -635,7 +633,8 @@ const Room = () => {
             isSynced={lyricsSynced}
             source={lyricsSource}
             onResearch={handleLyricsResearch}
-            initialQuery={lyricsInitialQuery}
+            onPickLyrics={handlePickLyrics}
+            initialSearch={lyricsInitialSearch}
             offset={lyricsOffset}
             onOffsetChange={setLyricsOffset}
             onSeek={handleSeek}
@@ -828,7 +827,8 @@ const Room = () => {
               isSynced={lyricsSynced}
               source={lyricsSource}
             onResearch={handleLyricsResearch}
-            initialQuery={lyricsInitialQuery}
+            onPickLyrics={handlePickLyrics}
+            initialSearch={lyricsInitialSearch}
               offset={lyricsOffset}
               onOffsetChange={setLyricsOffset}
               onSeek={handleSeek}

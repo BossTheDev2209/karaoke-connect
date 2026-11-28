@@ -66,6 +66,27 @@ def test_mpv_args_test_ao_override(monkeypatch):
     assert "--ao=wasapi" in mpv_args("mpv", None)
 
 
+def test_register_launch_protocol_takes_no_arguments():
+    import contextlib
+    from mpv_bridge import register_launch_protocol
+
+    class FakeReg:
+        HKEY_CURRENT_USER, REG_SZ = "HKCU", 1
+        values = {}
+
+        def CreateKey(self, hive, path):
+            return contextlib.nullcontext((hive, path))
+
+        def SetValueEx(self, key, name, _reserved, _type, value):
+            self.values[(*key, name)] = value
+
+    reg = FakeReg()
+    register_launch_protocol(r"C:\x y\bridge.exe", reg=reg)
+    root = r"Software\Classes\kcbridge"
+    assert reg.values[("HKCU", root, "URL Protocol")] == ""
+    assert reg.values[("HKCU", root + r"\shell\open\command", None)] == r'"C:\x y\bridge.exe"'
+
+
 # ---- Task 3.2: endpoints with a fake manager ----
 
 class FakeManager:
@@ -200,8 +221,15 @@ def test_cors_preflight_allowed_and_pna(client):
     h = {"Origin": "http://localhost:8080", "Access-Control-Request-Method": "POST",
          "Access-Control-Request-Headers": "content-type", "Access-Control-Request-Private-Network": "true"}
     r = client.options("/play", headers=h)
+    assert r.status_code == 200  # a browser rejects any non-2xx preflight, whatever the headers say
     assert r.headers["access-control-allow-origin"] == "http://localhost:8080"
     assert r.headers["access-control-allow-private-network"] == "true"
+
+
+def test_production_origin_allowed_by_default(client, fake):
+    h = {"Origin": "https://karaoke-connect.vercel.app"}
+    r = client.post("/stop", headers=h)
+    assert r.status_code == 200 and r.headers["access-control-allow-origin"] == h["Origin"]
 
 
 def test_cross_site_simple_post_rejected(client, fake):
@@ -214,8 +242,8 @@ def test_cors_preflight_evil_origin(client):
     h = {"Origin": "https://evil.example", "Access-Control-Request-Method": "POST",
          "Access-Control-Request-Private-Network": "true"}
     r = client.options("/play", headers=h)
+    assert r.status_code == 400
     assert "access-control-allow-origin" not in r.headers
-    assert "access-control-allow-private-network" not in r.headers
 
 
 def test_manager_unavailable_503(client, fake):

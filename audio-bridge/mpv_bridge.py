@@ -185,23 +185,20 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="KaraokeConnect Audio Bridge", version=VERSION, lifespan=lifespan)
-ORIGINS = [o.strip() for o in os.environ.get("KC_BRIDGE_ORIGINS", "http://localhost:8080").split(",") if o.strip()]
-app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET", "POST"], allow_headers=["content-type"])
+DEFAULT_ORIGINS = "http://localhost:8080,https://karaoke-connect.vercel.app"  # dev server + production
+ORIGINS = [o.strip() for o in os.environ.get("KC_BRIDGE_ORIGINS", DEFAULT_ORIGINS).split(",") if o.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET", "POST"], allow_headers=["content-type"],
+                   allow_private_network=True)
 
 
 @app.middleware("http")
-async def private_network_access(request: Request, call_next):
-    # added after CORSMiddleware so it wraps it; only echo for origins CORS already allowed
+async def reject_cross_site_post(request: Request, call_next):
     origin = request.headers.get("origin")
     if request.method == "POST" and origin and origin not in ORIGINS:
         # CORS only hides responses; a "simple" cross-site POST would still execute, so reject it here
         from fastapi.responses import JSONResponse
         return JSONResponse({"detail": "origin not allowed"}, status_code=403)
-    resp = await call_next(request)
-    if (request.method == "OPTIONS" and request.headers.get("access-control-request-private-network") == "true"
-            and "access-control-allow-origin" in resp.headers):
-        resp.headers["Access-Control-Allow-Private-Network"] = "true"
-    return resp
+    return await call_next(request)
 
 
 @app.exception_handler(MpvUnavailable)
@@ -341,9 +338,29 @@ def _port_in_use(host: str, port: int) -> bool:
             return True
 
 
+LAUNCH_PROTOCOL = "kcbridge"  # the web app opens kcbridge://start from its settings switch
+
+
+def register_launch_protocol(exe: str, reg=None):
+    """Per-user (no admin) link handler. No "%1": nothing from a web page reaches the command line."""
+    if reg is None:
+        import winreg as reg
+    root = "Software\\Classes\\" + LAUNCH_PROTOCOL
+    with reg.CreateKey(reg.HKEY_CURRENT_USER, root) as key:
+        reg.SetValueEx(key, None, 0, reg.REG_SZ, "URL:KaraokeConnect Audio Bridge")
+        reg.SetValueEx(key, "URL Protocol", 0, reg.REG_SZ, "")
+    with reg.CreateKey(reg.HKEY_CURRENT_USER, root + "\\shell\\open\\command") as key:
+        reg.SetValueEx(key, None, 0, reg.REG_SZ, f'"{exe}"')
+
+
 def main(host: str = HOST, port: int = PORT):
     import uvicorn
     _setup_logging()
+    if getattr(sys, "frozen", False):  # only the built exe; running from source leaves the registry alone
+        try:
+            register_launch_protocol(sys.executable)
+        except OSError:
+            log.exception("could not register the %s:// link", LAUNCH_PROTOCOL)
     if _port_in_use(host, port):
         log.error("port %s:%s already in use (is another bridge running?)", host, port)
         sys.exit(1)

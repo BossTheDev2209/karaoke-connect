@@ -25,10 +25,10 @@ Run from source instead: `.\.venv\Scripts\python mpv_bridge.py`.
 
 ## Configuration
 
-`KC_BRIDGE_ORIGINS`: comma-separated list of web origins allowed to call the bridge (CORS). Default `http://localhost:8080`. Add your production origin:
+`KC_BRIDGE_ORIGINS`: comma-separated list of web origins allowed to call the bridge (CORS). Default `http://localhost:8080,https://karaoke-connect.vercel.app`. Setting it replaces the default, so list every origin you need:
 
 ```powershell
-$env:KC_BRIDGE_ORIGINS = "http://localhost:8080,https://your-app.example"
+$env:KC_BRIDGE_ORIGINS = "http://localhost:8080,https://karaoke-connect-git-my-branch.vercel.app"
 .\dist\KaraokeConnect-AudioBridge.exe
 ```
 
@@ -46,6 +46,14 @@ curl.exe -s http://127.0.0.1:8765/status
 `/health` reports whether `mpv` and `ytdlp` were found.
 
 **Verify exclusive mode:** play a song from the app (or `POST /play` with `{"videoId":"..."}`). While it plays, sound from other apps (browser tabs, notifications) is blocked, because mpv holds the audio device exclusively. When the song stops or the bridge exits, other apps get sound back.
+
+## Start it from the web app
+
+Run the exe once by hand. It registers a `kcbridge://` link for your Windows user (`HKCU\Software\Classes\kcbridge`, no admin rights), and from then on turning on **Bit-Perfect Audio** in Room settings starts it; the browser asks before opening it. If you move the exe, run it once again from the new place. To remove the link:
+
+```powershell
+Remove-Item -Recurse HKCU:\Software\Classes\kcbridge
+```
 
 ## Stop it
 

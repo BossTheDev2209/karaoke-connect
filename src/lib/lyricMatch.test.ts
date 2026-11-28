@@ -198,3 +198,30 @@ describe('parseDurationSec', () => {
     [undefined, undefined],
   ])('%s -> %s', (input, expected) => expect(parseDurationSec(input as string | number | undefined)).toBe(expected));
 });
+
+describe('karaoke video titles', () => {
+  const real = '(offvocal)RADWIMPS / グランドエスケープ feat.三浦透子　リアルカラオケ(Instrumental) ※リクエスト曲';
+
+  it('offers the real artist and song from an "Artist / Song" karaoke upload', () => {
+    expect(parseArtistTitle(real, 'x')).toContainEqual({ artist: 'RADWIMPS', title: 'グランドエスケープ' });
+  });
+  it('accepts the LRCLIB entry for that upload', () => {
+    const c = { trackName: 'グランドエスケープ', artistName: 'RADWIMPS', syncedLyrics: 'x' };
+    expect(pickBest([c], parseArtistTitle(real, 'x'))).toBe(c);
+  });
+  it('handles a full-width slash', () => {
+    expect(parseArtistTitle('米津玄師／Lemon（カラオケ）', 'x')).toContainEqual({ artist: '米津玄師', title: 'Lemon' });
+  });
+  it.each([
+    ['Coldplay - Yellow (Karaoke Version)', 'Yellow'],
+    ['Coldplay - Yellow [Instrumental]', 'Yellow'],
+    ['Coldplay - Yellow Karaoke Version', 'Yellow'],
+    ['Coldplay - Yellow (Off Vocal)', 'Yellow'],
+    ['Coldplay - Yellow คาราโอเกะ', 'Yellow'],
+  ])('strips karaoke markers from %s', (raw, title) => {
+    expect(sanitizeYouTubeMeta(raw, 'Coldplay').title).toBe(title);
+  });
+  it('keeps a song that is itself called Karaoke', () => {
+    expect(cleanText('Smallpools - Karaoke')).toBe('Smallpools - Karaoke');
+  });
+});

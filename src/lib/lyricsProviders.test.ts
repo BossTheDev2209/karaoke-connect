@@ -1,3 +1,4 @@
+import { parseArtistTitle, scoreCandidate } from '../../supabase/functions/fetch-lyrics/lyricMatch';
 import { describe, it, expect } from 'vitest';
 import {
   msToLrcTag,
@@ -5,6 +6,7 @@ import {
   paxsenixToLrc,
   scoreLrclib,
   pickLrclib,
+  type LrclibItem,
   withTimeout,
   runChain,
   type Fetcher,
@@ -189,5 +191,22 @@ describe('runChain', () => {
     const out = await runChain(['apple', 'lrclib'], { lyricsplus: miss, apple: async () => 'skipped', lrclib: miss }, 1000);
     expect(out.result).toBeNull();
     expect(out.attempts.map((a) => a.status)).toEqual(['skipped', 'miss']);
+  });
+});
+
+describe('pickLrclib name match', () => {
+  const guesses = parseArtistTitle('Coldplay - Yellow', 'Coldplay');
+  const match = (c: LrclibItem) => Math.max(...guesses.map((g) => scoreCandidate(c, g)));
+  const swapped = { id: 1, trackName: 'Coldplay', artistName: 'Yellow(MP3_160K)', duration: 269, syncedLyrics: 'x' };
+  const right = { id: 2, trackName: 'Yellow', artistName: 'Coldplay', duration: 266, syncedLyrics: 'x' };
+  it('prefers the correctly labelled entry without a duration', () => {
+    expect(pickLrclib([swapped, right], undefined, match)?.id).toBe(2);
+  });
+  it('still prefers it when the mislabelled one is a few seconds closer', () => {
+    expect(pickLrclib([swapped, right], 269, match)?.id).toBe(2);
+  });
+  it('still prefers synced over a better-named plain entry', () => {
+    const plain = { ...right, syncedLyrics: null, plainLyrics: 'x' };
+    expect(pickLrclib([plain, swapped], 269, match)?.id).toBe(1);
   });
 });

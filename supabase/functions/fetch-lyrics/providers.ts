@@ -75,8 +75,15 @@ export function scoreLrclib(item: LrclibItem, durationSec?: number): number {
   return s;
 }
 
-export function pickLrclib(items: LrclibItem[], durationSec?: number): LrclibItem | null {
-  return [...items].sort((a, b) => scoreLrclib(b, durationSec) - scoreLrclib(a, durationSec))[0] ?? null;
+// `match` is 0..~1 name similarity. At 100 points it outweighs a few seconds of duration, but never
+// outranks synced over plain or rescues a different cut.
+export function pickLrclib(
+  items: LrclibItem[],
+  durationSec?: number,
+  match: (item: LrclibItem) => number = () => 0,
+): LrclibItem | null {
+  const score = (i: LrclibItem) => scoreLrclib(i, durationSec) + 100 * match(i);
+  return [...items].sort((a, b) => score(b) - score(a))[0] ?? null;
 }
 
 export async function withTimeout<T>(
@@ -156,3 +163,35 @@ export async function runChain(
   }
   return { result: plain, attempts };
 }
+
+// LRCLIB answers 429 to bursts: wait as long as it asks (capped) and try again.
+export async function fetchRetrying429(
+  url: string,
+  init: RequestInit,
+  doFetch: typeof fetch = fetch,
+): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await doFetch(url, init);
+    if (res.status !== 429 || attempt >= 2) return res;
+    const seconds = Math.min(Number(res.headers.get('retry-after') ?? 1), 3);
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(resolve, seconds * 1000);
+      init.signal?.addEventListener('abort', () => (clearTimeout(timer), reject(new Error('aborted'))), { once: true });
+    });
+  }
+}
+
+// Runs tasks in order, `size` at a time, until `enough` is satisfied. Results align with the tasks that ran.
+export async function runInBatches<T>(
+  tasks: (() => Promise<T>)[],
+  size: number,
+  enough: (settled: PromiseSettledResult<T>[]) => boolean,
+): Promise<PromiseSettledResult<T>[]> {
+  const settled: PromiseSettledResult<T>[] = [];
+  for (let i = 0; i < tasks.length; i += size) {
+    settled.push(...(await Promise.allSettled(tasks.slice(i, i + size).map((task) => task()))));
+    if (enough(settled)) break;
+  }
+  return settled;
+}
+

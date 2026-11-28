@@ -25,6 +25,7 @@ interface UseLyricsPreloadReturn {
   getLyricsForSong: (songId: string) => PreloadedLyrics | undefined;
   getStatusForSong: (songId: string) => LyricStatus;
   refetch: (song: Song, opts: Pick<LoadOptions, 'provider' | 'query'>) => Promise<void>;
+  applyLyrics: (song: Song, data: LyricsPayload) => void;
 }
 
 type LyricsPayload = { syncedLyrics?: string | null; plainLyrics?: string | null; source?: string | null };
@@ -128,6 +129,23 @@ export const useLyricsPreload = (
   );
 
 
+  // Lyrics the user chose by hand: cached like a fetch result, and any in-flight fetch is dropped.
+  const applyLyrics = useCallback(
+    (song: Song, data: LyricsPayload) => {
+      requestRef.current.set(song.id, (requestRef.current.get(song.id) ?? 0) + 1);
+      loadingRef.current.delete(song.id);
+      writeLyricsCache(song.videoId, {
+        syncedLyrics: data.syncedLyrics ?? null,
+        plainLyrics: data.plainLyrics ?? null,
+        source: data.source ?? null,
+        override: { provider: data.source ?? undefined },
+        savedAt: Date.now(),
+      });
+      setEntry(song.id, toPreloaded(data));
+    },
+    [setEntry]
+  );
+
   // Preload lyrics for songs in queue
   useEffect(() => {
     if (queue.length === 0) return;
@@ -194,5 +212,6 @@ export const useLyricsPreload = (
     getLyricsForSong,
     getStatusForSong,
     refetch,
+    applyLyrics,
   };
 };
