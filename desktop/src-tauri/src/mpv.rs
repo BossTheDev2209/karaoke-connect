@@ -1,4 +1,4 @@
-//! mpv control over its JSON IPC, ported from audio-bridge/mpv_bridge.py + mpv_ipc.py.
+//! mpv control over its JSON IPC (ported from the retired Python bridge).
 //! `handle()` replaces the HTTP routes: same paths, same JSON shapes, `Err(String)` where HTTP errored.
 use serde_json::{json, Value};
 use std::future::Future;

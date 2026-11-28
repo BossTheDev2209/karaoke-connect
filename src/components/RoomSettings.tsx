@@ -71,31 +71,16 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
               <div className="flex items-center justify-between gap-4">
                 <div className="space-y-1">
                   <div className="text-sm font-medium">Bit-Perfect Audio (WASAPI)</div>
-                  {!audioBridge.available ? (
-                    <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
-                      <span className="h-2 w-2 shrink-0 rounded-full bg-muted-foreground/50" />
-                      {audioBridge.launching ? 'Starting…' : 'Not running'}
-                    </p>
-                  ) : (
-                    <p className={cn('flex items-center gap-2 text-xs', audioBridge.active ? 'text-neon-green' : 'text-muted-foreground')}>
-                      <span className={cn('h-2 w-2 rounded-full', audioBridge.active ? 'bg-neon-green' : 'bg-muted-foreground/50')} />
-                      {audioBridge.active ? 'Connected' : 'Off'}
-                    </p>
-                  )}
-                </div>
-                <Switch
-                  checked={audioBridge.enabled && (audioBridge.available || audioBridge.launching)}
-                  onCheckedChange={audioBridge.setEnabled}
-                  aria-label="Toggle bit-perfect audio"
-                />
-              </div>
-              {!audioBridge.available && (
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {audioBridge.launchFailed ? 'It did not start. ' : ''}
                   {desktopApp() ? (
-                    'Plays through the desktop app\'s bit-perfect audio.'
+                    <p
+                      className={cn('flex items-center gap-2 text-xs', audioBridge.active ? 'text-neon-green' : 'text-muted-foreground')}
+                      role="status"
+                    >
+                      <span className={cn('h-2 w-2 shrink-0 rounded-full', audioBridge.active ? 'bg-neon-green' : 'bg-muted-foreground/50')} />
+                      {!audioBridge.available ? 'Starting…' : audioBridge.active ? 'Connected' : 'Off'}
+                    </p>
                   ) : (
-                    <>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
                       Windows only. Needs the Karaoke Connect desktop app.{' '}
                       <a
                         href="https://github.com/BossTheDev2209/karaoke-connect/releases/latest"
@@ -105,10 +90,17 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                       >
                         Get the Windows app
                       </a>
-                    </>
+                    </p>
                   )}
-                </p>
-              )}
+                </div>
+                {desktopApp() && (
+                  <Switch
+                    checked={audioBridge.enabled && audioBridge.available}
+                    onCheckedChange={audioBridge.setEnabled}
+                    aria-label="Toggle bit-perfect audio"
+                  />
+                )}
+              </div>
               {audioBridge.active && onPitchChange && (
                 <div className="flex items-center justify-between gap-4">
                   <span className="text-xs text-muted-foreground">Pitch (semitones)</span>

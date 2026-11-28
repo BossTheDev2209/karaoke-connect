@@ -4,10 +4,6 @@ import { bridge, BRIDGE_POLL_MS, desktopApp, type BridgeStatus } from '@/lib/aud
 
 const ENABLED_KEY = 'kc:bridge:enabled';
 const HEALTH_RETRY_MS = 15000;
-// Registered by the bridge exe the first time it runs; the browser asks the user before opening it.
-const LAUNCH_URL = 'kcbridge://start';
-const LAUNCH_RETRY_MS = 1000;
-const LAUNCH_TIMEOUT_MS = 30000; // covers the browser prompt and the exe unpacking itself
 const MAX_FAILURES = 3;
 
 export interface UseAudioBridge {
@@ -16,8 +12,6 @@ export interface UseAudioBridge {
   active: boolean;
   setEnabled: (v: boolean) => void;
   status: BridgeStatus | null;
-  launching: boolean;
-  launchFailed: boolean;
   polledAt: number;
   error: string | null;
 }
@@ -36,40 +30,24 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
   const failureRef = useRef(onFailure);
   failureRef.current = onFailure;
 
-  const [launching, setLaunching] = useState(false);
-  const [launchFailed, setLaunchFailed] = useState(false);
-
-  // Turning the switch on while nothing answers also starts the bridge (needs this click as the user gesture).
   const setEnabled = useCallback((v: boolean) => {
     setEnabledState(v);
     try { localStorage.setItem(ENABLED_KEY, String(v)); } catch { /* private mode */ }
-    // The desktop app has the bridge built in, so it never launches the exe.
-    const launch = v && isPlayer && !available && !desktopApp();
-    setLaunching(launch);
-    setLaunchFailed(false);
-    if (launch) window.location.assign(LAUNCH_URL);
-  }, [isPlayer, available]);
+  }, []);
 
+  // Health: once on mount, then every 15 s while unavailable. Only the desktop app has a bridge.
   useEffect(() => {
-    if (!launching) return;
-    if (available) { setLaunching(false); return; }
-    const id = window.setTimeout(() => { setLaunching(false); setLaunchFailed(true); }, LAUNCH_TIMEOUT_MS);
-    return () => clearTimeout(id);
-  }, [launching, available]);
-
-  // Health: once on mount, then every 15 s while unavailable (every second right after a launch).
-  useEffect(() => {
-    if (!isPlayer || available) return;
+    if (!isPlayer || available || !desktopApp()) return;
     let cancelled = false;
     const check = () => {
       bridge.health().then((h) => {
         if (!cancelled && h?.ok) { setAvailable(true); setError(null); }
-      }).catch(() => { /* not running */ });
+      }).catch(() => { /* not ready */ });
     };
     check();
-    const id = window.setInterval(check, launching ? LAUNCH_RETRY_MS : HEALTH_RETRY_MS);
+    const id = window.setInterval(check, HEALTH_RETRY_MS);
     return () => { cancelled = true; clearInterval(id); };
-  }, [isPlayer, available, launching]);
+  }, [isPlayer, available]);
 
   const active = isPlayer && available && enabled;
 
@@ -103,5 +81,5 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
     return () => { cancelled = true; clearInterval(id); };
   }, [active]);
 
-  return { available: isPlayer && available, enabled, active, setEnabled, status, launching, launchFailed, polledAt, error };
+  return { available: isPlayer && available, enabled, active, setEnabled, status, polledAt, error };
 }

@@ -29,11 +29,6 @@ worker/.worker-tmp/
 *.sln
 *.sw?
 
-# audio-bridge
-audio-bridge/build/
-audio-bridge/dist/
-audio-bridge/*.spec
-audio-bridge/.venv/
 .pytest_cache/
 
 # desktop (Tauri)
