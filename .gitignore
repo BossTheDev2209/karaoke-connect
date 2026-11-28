@@ -35,3 +35,8 @@ audio-bridge/dist/
 audio-bridge/*.spec
 audio-bridge/.venv/
 .pytest_cache/
+
+# desktop (Tauri)
+desktop/node_modules/
+desktop/src-tauri/target/
+desktop/src-tauri/bin/
