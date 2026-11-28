@@ -4,6 +4,8 @@ import { cn } from '@/lib/utils';
 import { Languages, List, Music, Subtitles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
+import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Dialog,
   DialogContent,
@@ -11,7 +13,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { romanize, containsCJK, detectCJKLanguage } from '@/lib/romanization';
+import {
+  romanizeLines,
+  containsCJK,
+  detectSongLanguage,
+  getRomanizationStatus,
+  getRomanizationError,
+} from '@/lib/romanization';
 
 interface LyricsDisplayProps {
   lyrics: LyricLine[];
@@ -28,11 +36,93 @@ interface LyricsDisplayProps {
   hasCaptionsAvailable?: boolean;
   onEnableCaptions?: () => void;
   onDisableCaptions?: () => void;
+  onResearch?: (opts: ResearchOptions) => void;
+  initialQuery?: { title: string; artist: string };
+}
+
+interface ResearchOptions {
+  provider?: string;
+  query?: { title: string; artist?: string };
 }
 
 const PROVIDER_LABELS: Record<string, string> = {
+  lyricsplus: 'LyricsPlus',
+  apple: 'Apple Music',
   lrclib: 'LRCLIB',
-  genius: 'Genius',
+};
+
+const PROVIDER_CHOICES: { value: string | undefined; label: string }[] = [
+  { value: undefined, label: 'Auto' },
+  { value: 'lyricsplus', label: 'LyricsPlus' },
+  { value: 'apple', label: 'Apple Music' },
+  { value: 'lrclib', label: 'LRCLIB' },
+];
+
+const ResearchPopover: React.FC<{
+  children: React.ReactNode;
+  onResearch: (opts: ResearchOptions) => void;
+  initialQuery?: { title: string; artist: string };
+  disabled?: boolean;
+}> = ({ children, onResearch, initialQuery, disabled }) => {
+  const [open, setOpen] = useState(false);
+  const [provider, setProvider] = useState<string | undefined>(undefined);
+  const [title, setTitle] = useState('');
+  const [artist, setArtist] = useState('');
+
+  // Re-prefill every time the popover opens (the song may have changed).
+  useEffect(() => {
+    if (!open) return;
+    setTitle(initialQuery?.title ?? '');
+    setArtist(initialQuery?.artist ?? '');
+    setProvider(undefined);
+  }, [open, initialQuery?.title, initialQuery?.artist]);
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (disabled) return;
+    const t = title.trim();
+    const a = artist.trim();
+    // Only send a custom query if the user changed it; otherwise the server sanitizes itself.
+    const edited = t !== (initialQuery?.title ?? '') || a !== (initialQuery?.artist ?? '');
+    onResearch({ provider, query: edited && t ? { title: t, artist: a || undefined } : undefined });
+    setOpen(false);
+  };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      <PopoverContent align="start" className="w-72">
+        <form onSubmit={submit} className="space-y-3">
+          <div role="group" aria-label="Lyrics provider" className="flex flex-wrap gap-1">
+            {PROVIDER_CHOICES.map((choice) => (
+              <Button
+                key={choice.label}
+                type="button"
+                size="sm"
+                variant={provider === choice.value ? 'default' : 'outline'}
+                aria-pressed={provider === choice.value}
+                onClick={() => setProvider(choice.value)}
+                className="h-7 px-2 text-xs"
+              >
+                {choice.label}
+              </Button>
+            ))}
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="lyrics-research-title" className="text-xs font-medium">Title</label>
+            <Input id="lyrics-research-title" value={title} onChange={(e) => setTitle(e.target.value)} />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="lyrics-research-artist" className="text-xs font-medium">Artist</label>
+            <Input id="lyrics-research-artist" value={artist} onChange={(e) => setArtist(e.target.value)} />
+          </div>
+          <Button type="submit" size="sm" className="w-full" disabled={disabled}>
+            Search
+          </Button>
+        </form>
+      </PopoverContent>
+    </Popover>
+  );
 };
 
 // Simulate loading progress
@@ -77,17 +167,12 @@ const hasCJKLyrics = (lyrics: LyricLine[]): boolean => {
 
 // Get language label
 const getLanguageLabel = (lyrics: LyricLine[]): string | null => {
-  for (const line of lyrics) {
-    const lang = detectCJKLanguage(line.text);
-    if (lang) {
-      switch (lang) {
-        case 'japanese': return 'Romaji';
-        case 'korean': return 'Romanization';
-        case 'chinese': return 'Pinyin';
-      }
-    }
+  switch (detectSongLanguage(lyrics.map((l) => l.text))) {
+    case 'japanese': return 'Romaji';
+    case 'korean': return 'Romanization';
+    case 'chinese': return 'Pinyin';
+    default: return null;
   }
-  return null;
 };
 
 export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
@@ -105,6 +190,8 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   hasCaptionsAvailable = false,
   onEnableCaptions,
   onDisableCaptions,
+  onResearch,
+  initialQuery,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const activeLineRef = useRef<HTMLDivElement>(null);
@@ -115,7 +202,8 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   const [selectedLineIndex, setSelectedLineIndex] = useState<number | null>(null);
   const [seekOnClick, setSeekOnClick] = useState(false);
   const [calculatedRomanizations, setCalculatedRomanizations] = useState<Record<string, string>>({});
-  
+  const [romajiError, setRomajiError] = useState<string | null>(null);
+
   const hasCJK = hasCJKLyrics(lyrics);
   const languageLabel = getLanguageLabel(lyrics);
   const activeLine = lyrics[currentLineIndex];
@@ -127,38 +215,32 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
     setSelectedLineIndex(null);
   }, [lyrics]);
 
-  // Pre-generate romanizations for all lines when lyrics change or romanization is enabled
+  // Batch-romanize all lines in one call when lyrics change or romanization is enabled
   useEffect(() => {
     if (!hasCJK || !showRomanization || lyrics.length === 0) return;
 
-    let isMounted = true;
-
-    const generateAll = async () => {
-      const newRomanizations: Record<string, string> = { ...calculatedRomanizations };
-      let changed = false;
-
-      for (const line of lyrics) {
-        if (!isMounted) break;
-        if (newRomanizations[line.text] === undefined && containsCJK(line.text)) {
-          const result = await romanize(line.text);
-          if (result) {
-            newRomanizations[line.text] = result;
-            changed = true;
-          }
+    let alive = true;
+    setRomajiError(null);
+    romanizeLines(lyrics.map((l) => l.text))
+      .then((map) => {
+        if (!alive) return;
+        setCalculatedRomanizations((prev) => ({ ...prev, ...map }));
+        // Kanji fell back to Wanakana: tell the user
+        if (
+          getRomanizationStatus() === 'failed' &&
+          detectSongLanguage(lyrics.map((l) => l.text)) === 'japanese'
+        ) {
+          setRomajiError(getRomanizationError()?.message ?? 'Romaji engine failed');
         }
-      }
-
-      if (isMounted && changed) {
-        setCalculatedRomanizations(newRomanizations);
-      }
-    };
-
-    generateAll();
+      })
+      .catch((e) => {
+        if (alive) setRomajiError(e instanceof Error ? e.message : String(e));
+      });
 
     return () => {
-      isMounted = false;
+      alive = false;
     };
-  }, [lyrics, showRomanization, hasCJK, calculatedRomanizations]);
+  }, [lyrics, hasCJK, showRomanization]);
 
   // Sync getRomanization helper
   const getRomanizedText = (text: string): string | null => {
@@ -205,6 +287,13 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
       <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-2">
         <Music className="w-6 h-6 opacity-50" />
         <p className="text-sm">{error || 'No lyrics available'}</p>
+        {onResearch && (
+          <ResearchPopover onResearch={onResearch} initialQuery={initialQuery} disabled={isLoading}>
+            <button type="button" className="text-xs font-medium text-primary underline-offset-2 hover:underline">
+              Wrong lyrics? Search again
+            </button>
+          </ResearchPopover>
+        )}
         {hasCaptionsAvailable && onEnableCaptions && (
           <Button
             variant="outline"
@@ -226,11 +315,18 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   return (
     <div className="relative flex h-full flex-col overflow-hidden">
       <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 pb-3">
-        {providerLabel && (
-          <span className="mr-auto rounded-full border border-border/60 bg-background/30 px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-            via {providerLabel}
-          </span>
-        )}
+        {providerLabel && (() => {
+          const badgeClass = 'mr-auto rounded-full border border-border/60 bg-background/30 px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground';
+          return onResearch ? (
+            <ResearchPopover onResearch={onResearch} initialQuery={initialQuery} disabled={isLoading}>
+              <button type="button" className={cn(badgeClass, 'transition-colors hover:text-foreground')} title="Wrong lyrics? Search again">
+                via {providerLabel}
+              </button>
+            </ResearchPopover>
+          ) : (
+            <span className={badgeClass}>via {providerLabel}</span>
+          );
+        })()}
 
         {onOffsetChange && (
           <div className="order-last w-full pt-3">
@@ -299,6 +395,11 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
             <Languages className="w-3 h-3 mr-1" />
             {languageLabel || 'ABC'}
           </Button>
+        )}
+        {hasCJK && romajiError && (
+          <span className="text-xs text-muted-foreground" title={romajiError}>
+            Romaji engine unavailable (kana only)
+          </span>
         )}
 
         {/* Full lyrics button - always show when lyrics exist */}

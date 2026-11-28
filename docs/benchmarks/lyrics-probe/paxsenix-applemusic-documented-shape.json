@@ -1,0 +1,36 @@
+{
+  "_note": "SYNTHETIC. Not a live response (API key required, none available). Shape from the ArchiveTune Kotlin client AppleMusicLyricsResponse: content[].timestamp in ms, content[].text[] syllable parts. Placeholder text.",
+  "type": "Syllable",
+  "content": [
+    {
+      "timestamp": 1000,
+      "endtime": 3000,
+      "text": [
+        {
+          "text": "la ",
+          "part": false,
+          "timestamp": 1000,
+          "endtime": 1400
+        },
+        {
+          "text": "la",
+          "part": false,
+          "timestamp": 1400,
+          "endtime": 1900
+        }
+      ]
+    },
+    {
+      "timestamp": 3000,
+      "endtime": 4000,
+      "text": [
+        {
+          "text": "do re",
+          "part": false,
+          "timestamp": 3000,
+          "endtime": 3800
+        }
+      ]
+    }
+  ]
+}

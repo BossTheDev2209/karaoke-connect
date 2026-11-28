@@ -1,128 +1,112 @@
-// Singleton instance for Kuroshiro
+export type RomanizationStatus = 'idle' | 'loading' | 'ready' | 'failed';
+export type CJKLanguage = 'japanese' | 'korean' | 'chinese';
+
 type KuroshiroEngine = {
   init: (analyzer: unknown) => Promise<void>;
   convert: (
     text: string,
-    options: { to: 'romaji'; mode: 'spaced'; romajiSystem: 'passport' }
+    options: { to: 'romaji'; mode: 'spaced'; romajiSystem: 'hepburn' }
   ) => Promise<string>;
 };
-
 type KuroshiroConstructor = new () => KuroshiroEngine;
 type KuromojiAnalyzerConstructor = new (options: { dictPath: string }) => unknown;
 
 let kuroshiro: KuroshiroEngine | null = null;
-let isInitializing = false;
 let initPromise: Promise<void> | null = null;
-let initializationFailed = false;
+let initError: Error | null = null;
+const lineCache = new Map<string, string>(); // key = `${lang}\u0000${text}`
 
-const hasJapaneseKana = (text: string): boolean => /[\u3040-\u309f\u30a0-\u30ff]/.test(text);
-const hasHanCharacters = (text: string): boolean => /[\u4e00-\u9fff]/.test(text);
+const JAPANESE_KANA = /[\u3040-\u30ff]/;
+const JAPANESE_ANY = /[\u3040-\u30ff\u4e00-\u9faf]/;
+const HAN = /[\u4e00-\u9fff]/;
+const HANGUL = /[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]/;
+const LRC_TAG = /^((?:\[\d{2}:\d{2}[.:]\d{2,3}\])+)(.*)$/;
 
-// Initialize Kuroshiro engine
-export const initRomanization = async (): Promise<void> => {
-  if (kuroshiro) return;
-  if (isInitializing) return initPromise!;
+export function unwrapDefault<T>(mod: unknown): T {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let m: any = mod;
+  // Vite's CJS interop can nest default up to twice
+  for (let i = 0; i < 2 && m && typeof m !== 'function' && 'default' in m; i++) m = m.default;
+  return m as T;
+}
 
-  isInitializing = true;
+export const getRomanizationStatus = (): RomanizationStatus =>
+  kuroshiro ? 'ready' : initPromise ? 'loading' : initError ? 'failed' : 'idle';
+
+export const isGzip = (b: Uint8Array): boolean => b.length > 1 && b[0] === 0x1f && b[1] === 0x8b;
+
+// Hosts may serve .gz with Content-Encoding: gzip (browser already inflates) or raw; kuromoji's
+// loader always gunzips and throws inside xhr.onload. Gunzip only when the bytes still are gzip.
+async function patchKuromojiLoader(): Promise<void> {
+  const mod = await import('kuromoji/src/loader/BrowserDictionaryLoader');
+  const Loader = unwrapDefault<{ prototype: { loadArrayBuffer: unknown; __patched?: boolean } }>(mod);
+  if (Loader.prototype.__patched) return;
+  Loader.prototype.loadArrayBuffer = (
+    url: string,
+    cb: (err: unknown, buf: ArrayBuffer | null) => void,
+  ) => {
+    (async () => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (!isGzip(bytes)) return bytes.buffer;
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+      return new Response(stream).arrayBuffer();
+    })().then((buf) => cb(null, buf), (err) => cb(err, null));
+  };
+  Loader.prototype.__patched = true;
+}
+export const getRomanizationError = (): Error | null => initError;
+
+export const initRomanization = (opts: { retry?: boolean } = {}): Promise<void> => {
+  if (kuroshiro) return Promise.resolve();
+  if (initPromise) return initPromise;
+  if (initError && !opts.retry) return Promise.reject(initError); // latched: no silent re-download
   initPromise = (async () => {
     try {
-      const [{ default: Kuroshiro }, { default: KuromojiAnalyzer }] = await Promise.all([
+      const [kMod, aMod] = await Promise.all([
         import('kuroshiro'),
         import('kuroshiro-analyzer-kuromoji'),
       ]);
-      
-      // In Vite/ESM, we need to handle the .default export carefully
-      const KClass = Kuroshiro as unknown as KuroshiroConstructor;
-      const AClass = KuromojiAnalyzer as unknown as KuromojiAnalyzerConstructor;
-      
-      const instance = new KClass();
-      await instance.init(new AClass({
-        dictPath: '/dict/' // Ensure trailing slash for kuromoji
-      }));
-      
+      const Kuroshiro = unwrapDefault<KuroshiroConstructor>(kMod);
+      const KuromojiAnalyzer = unwrapDefault<KuromojiAnalyzerConstructor>(aMod);
+      if (typeof Kuroshiro !== 'function') throw new Error('kuroshiro export is not a constructor');
+      if (typeof KuromojiAnalyzer !== 'function') throw new Error('kuroshiro-analyzer-kuromoji export is not a constructor');
+      await patchKuromojiLoader();
+      const instance = new Kuroshiro();
+      let timer: ReturnType<typeof setTimeout>;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Kuroshiro init timed out')), 30_000);
+      });
+      try {
+        await Promise.race([instance.init(new KuromojiAnalyzer({ dictPath: '/dict/' })), timeout]);
+      } finally {
+        clearTimeout(timer);
+      }
       kuroshiro = instance;
-    } catch (error) {
-      console.error('Kuroshiro initialization failed:', error);
-      initializationFailed = true;
-      kuroshiro = null;
-    } finally {
-      isInitializing = false;
+      initError = null;
+    } catch (err) {
+      initError = err instanceof Error ? err : new Error(String(err));
+      console.error('[romanization] Kuroshiro init failed:', initError);
+      initPromise = null; // retry only via initRomanization({ retry: true })
+      throw initError;
     }
   })();
-
   return initPromise;
 };
 
-// Check if text contains Chinese characters
-export const containsChinese = (text: string): boolean => {
-  return hasHanCharacters(text) && !hasJapaneseKana(text);
-};
+export const containsJapanese = (text: string): boolean => JAPANESE_KANA.test(text);
+export const containsKorean = (text: string): boolean => HANGUL.test(text);
+export const containsChinese = (text: string): boolean => HAN.test(text) && !JAPANESE_KANA.test(text);
+export const containsCJK = (text: string): boolean =>
+  containsChinese(text) || containsJapanese(text) || containsKorean(text);
 
-// Check if text contains Japanese
-export const containsJapanese = (text: string): boolean => {
-  return hasJapaneseKana(text);
-};
-
-// Check if text contains Korean
-export const containsKorean = (text: string): boolean => {
-  return /[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]/.test(text);
-};
-
-// Check if text contains any CJK characters
-export const containsCJK = (text: string): boolean => {
-  return containsChinese(text) || containsJapanese(text) || containsKorean(text);
-};
-
-// Romanize Japanese text
-export const romanizeJapanese = async (text: string): Promise<string> => {
-  try {
-    const { toRomaji } = await import('wanakana');
-
-    // If not initialized, start it but don't block yet (we'll use fallback)
-    if (!kuroshiro && !isInitializing && !initializationFailed) {
-      initRomanization();
-    }
-
-    // If Kuroshiro is ready, use it for Kanji support
-    if (kuroshiro) {
-      const result = await kuroshiro.convert(text, { 
-        to: 'romaji', 
-        mode: 'spaced', 
-        romajiSystem: 'passport' 
-      });
-      if (result && result !== text) return result;
-    }
-    
-    // Fallback: Use Wanakana (handles Hiragana/Katakana but not Kanji)
-    return toRomaji(text);
-  } catch (error) {
-    console.warn('Advanced romanization failed, falling back to basic:', error);
-    try {
-      const { toRomaji } = await import('wanakana');
-      return toRomaji(text);
-    } catch {
-      return text;
-    }
-  }
-};
-
-// Romanize Chinese text to Pinyin
-export const romanizeChinese = (text: string): string => {
-  try {
-    return text;
-  } catch {
-    return text;
-  }
-};
-
-export const romanizeChineseAsync = async (text: string): Promise<string> => {
-  try {
-    const { pinyin } = await import('pinyin-pro');
-    return pinyin(text, { toneType: 'num', type: 'array' }).join(' ');
-  } catch {
-    return text;
-  }
-};
+export function detectSongLanguage(lines: string[]): CJKLanguage | null {
+  if (lines.some((l) => JAPANESE_KANA.test(l))) return 'japanese';
+  if (lines.some((l) => HANGUL.test(l))) return 'korean';
+  if (lines.some((l) => HAN.test(l))) return 'chinese';
+  return null;
+}
 
 // Simple Korean romanization based on standard Revised Romanization
 const koreanInitials: { [key: string]: string } = {
@@ -175,17 +159,71 @@ export const romanizeKorean = (text: string): string => {
   }
 };
 
-// Get romanization for any CJK text
+async function convertLine(text: string, lang: CJKLanguage): Promise<string | null> {
+  const key = `${lang}\u0000${text}`;
+  const hit = lineCache.get(key);
+  if (hit !== undefined) return hit;
+  let out: string | null = null;
+  if (lang === 'japanese' && JAPANESE_ANY.test(text)) {
+    try {
+      await initRomanization();
+      out = await kuroshiro!.convert(text, { to: 'romaji', mode: 'spaced', romajiSystem: 'hepburn' });
+    } catch {
+      const { toRomaji } = await import('wanakana'); // kana-only fallback, deliberately not cached
+      const fb = toRomaji(text);
+      return fb !== text ? fb : null;
+    }
+  } else if (lang === 'korean' && HANGUL.test(text)) {
+    out = romanizeKorean(text);
+  } else if (lang === 'chinese' && HAN.test(text)) {
+    const { pinyin } = await import('pinyin-pro');
+    out = pinyin(text, { type: 'array' }).join(' ');
+  }
+  if (out && out !== text) lineCache.set(key, out);
+  return out && out !== text ? out : null;
+}
+
+/** Romanize every line of a song with one song-level language decision. */
+export async function romanizeLines(lines: string[]): Promise<Record<string, string>> {
+  const lang = detectSongLanguage(lines);
+  const out: Record<string, string> = {};
+  if (!lang) return out;
+  for (const text of new Set(lines)) {
+    const r = await convertLine(text, lang);
+    if (r) out[text] = r;
+  }
+  return out;
+}
+
+export function splitLrcLine(raw: string): { tag: string | null; text: string } {
+  const m = raw.match(LRC_TAG);
+  return m ? { tag: m[1], text: m[2] } : { tag: null, text: raw };
+}
+
+/** Romanize raw LRC text, keeping every [mm:ss.xx] tag on its line. */
+export async function romanizeLrc(
+  lrc: string,
+  convert: (text: string) => Promise<string | null> = async (t) => {
+    const lang = detectSongLanguage([t]);
+    return lang ? convertLine(t, lang) : null;
+  },
+): Promise<string> {
+  const out: string[] = [];
+  for (const raw of lrc.split('\n')) {
+    const { tag, text } = splitLrcLine(raw);
+    const hasCJK = JAPANESE_ANY.test(text) || HANGUL.test(text);
+    const r = hasCJK ? await convert(text) : null;
+    out.push(`${tag ?? ''}${r ?? text}`);
+  }
+  return out.join('\n');
+}
+
 export const romanize = async (text: string): Promise<string | null> => {
-  if (!containsCJK(text)) return null;
-  if (containsJapanese(text)) return await romanizeJapanese(text);
-  if (containsKorean(text)) return romanizeKorean(text);
-  if (containsChinese(text)) return await romanizeChineseAsync(text);
-  return null;
+  const lang = detectSongLanguage([text]);
+  return lang ? convertLine(text, lang) : null;
 };
 
-// Detect the language of text
-export const detectCJKLanguage = (text: string): 'japanese' | 'korean' | 'chinese' | null => {
+export const detectCJKLanguage = (text: string): CJKLanguage | null => {
   if (containsJapanese(text)) return 'japanese';
   if (containsKorean(text)) return 'korean';
   if (containsChinese(text)) return 'chinese';

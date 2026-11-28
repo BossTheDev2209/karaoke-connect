@@ -6,6 +6,8 @@ import {
   similarity,
   cleanText,
   coreTitle,
+  parseDurationSec,
+  sanitizeYouTubeMeta,
 } from '../../supabase/functions/fetch-lyrics/lyricMatch';
 
 describe('coreTitle', () => {
@@ -143,4 +145,56 @@ describe('similarity', () => {
     expect(similarity('Yellow', 'yellow')).toBe(1);
     expect(similarity('', 'x')).toBe(0);
   });
+});
+
+describe('sanitizeYouTubeMeta', () => {
+  it('parses Artist - Title and strips Official Video', () => {
+    expect(sanitizeYouTubeMeta('YOASOBI - アイドル (Official Video)', 'Ayase / YOASOBI', '3:33')).toEqual({
+      artist: 'YOASOBI',
+      title: 'アイドル',
+      duration: 213,
+    });
+  });
+  it('strips 【MV】 and 『』 brackets', () => {
+    expect(sanitizeYouTubeMeta('【MV】米津玄師『Lemon』', 'Kenshi Yonezu', '4:36').title).toBe('Lemon');
+  });
+  it('parses Title / Artist when no dash', () => {
+    expect(sanitizeYouTubeMeta('Lemon / 米津玄師', '', '4:36')).toMatchObject({ title: 'Lemon', artist: '米津玄師' });
+  });
+  it('drops feat. and uses the channel minus " - Topic" as artist', () => {
+    expect(sanitizeYouTubeMeta('Song Name ft. Someone [Lyrics]', 'Real Artist - Topic', '2:00')).toEqual({
+      artist: 'Real Artist',
+      title: 'Song Name',
+      duration: 120,
+    });
+  });
+  it('strips (Audio) and (Official MV)', () => {
+    expect(sanitizeYouTubeMeta('Artist - Song (Audio)', '', '').title).toBe('Song');
+    expect(sanitizeYouTubeMeta('Artist - Song (Official MV)', '', '').title).toBe('Song');
+  });
+  it('swaps "Song - Artist" when the right side matches the channel', () => {
+    expect(
+      sanitizeYouTubeMeta('Lemon – Yonezu Kenshi (Romaji Karaoke with guide)', 'Kenshi Yonezu 米津玄師', '4:36'),
+    ).toMatchObject({ title: 'Lemon', artist: 'Yonezu Kenshi' });
+  });
+  it('keeps "Artist - Title" when the channel is unrelated', () => {
+    expect(sanitizeYouTubeMeta('Artist - Song (Official Video)', 'Some Karaoke Channel', '2:00')).toMatchObject({
+      artist: 'Artist',
+      title: 'Song',
+    });
+  });
+  it('unwraps 「」 in cleanText', () => {
+    expect(cleanText('「Lemon」')).toBe('Lemon');
+  });
+});
+
+describe('parseDurationSec', () => {
+  it.each([
+    ['3:33', 213],
+    ['1:02:03', 3723],
+    ['213', 213],
+    [213, 213],
+    ['', undefined],
+    [undefined, undefined],
+  ])('%s -> %s', (input, expected) => expect(parseDurationSec(input as string | number | undefined)).toBe(expected));
 });

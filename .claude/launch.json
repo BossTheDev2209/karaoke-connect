@@ -4,14 +4,33 @@
     {
       "name": "dev",
       "runtimeExecutable": "bun",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 8080
     },
     {
       "name": "preview",
       "runtimeExecutable": "bunx",
-      "runtimeArgs": ["vite", "--port", "5199", "--host"],
+      "runtimeArgs": [
+        "vite",
+        "--port",
+        "5199",
+        "--host"
+      ],
       "port": 5199
+    },
+    {
+      "name": "prod-preview",
+      "runtimeExecutable": "bunx",
+      "runtimeArgs": [
+        "vite",
+        "preview",
+        "--port",
+        "4173"
+      ],
+      "port": 4173
     }
   ]
 }
