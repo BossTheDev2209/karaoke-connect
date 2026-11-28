@@ -217,8 +217,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
       });
       delete addedTimersRef.current[result.videoId];
     }, 1000);
-    toast({ title: 'Added to queue', description: result.title });
-    // Don't close anything - let user continue browsing/adding songs
+    // The room shows the "added" toast with Undo. Don't close anything - let user continue browsing/adding songs
   };
 
   const handleClose = () => {
@@ -443,6 +442,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
                 <button
                   key={result.videoId}
                   onClick={() => handleAddSong(result)}
+                  aria-label={`Add ${result.title} to queue`}
                   className={cn(
                     'w-full flex items-center gap-3 p-2 rounded-lg transition-colors',
                     'hover:bg-muted/50 text-left group'
@@ -450,13 +450,13 @@ export const SongSearch: React.FC<SongSearchProps> = ({
                 >
                   <img
                     src={result.thumbnail}
-                    alt={result.title}
-                    className="w-16 h-12 object-cover rounded"
+                    alt=""
+                    className="w-16 h-12 shrink-0 object-cover rounded"
                     loading="lazy"
                     decoding="async"
                   />
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">{result.title}</p>
+                    <p className="text-sm font-medium leading-snug line-clamp-2 break-words" title={result.title}>{result.title}</p>
                     <p className="text-xs text-primary font-medium truncate">
                       {result.channelTitle}
                     </p>
@@ -468,7 +468,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
                     {isAdded ? (
                       <Check className="w-5 h-5 text-[hsl(var(--success))] opacity-100 transition-opacity motion-reduce:transition-none" />
                     ) : (
-                      <Plus className="w-5 h-5 text-[hsl(var(--success))] opacity-0 transition-opacity group-hover:opacity-100 motion-reduce:transition-none" />
+                      <Plus className="w-5 h-5 text-[hsl(var(--success))] opacity-60 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none" />
                     )}
                   </div>
                 </button>

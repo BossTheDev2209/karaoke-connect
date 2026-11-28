@@ -29,6 +29,7 @@ import { Slider } from '@/components/ui/slider';
 import { expectedPosition, shouldCorrect } from '@/lib/playbackClock';
 import { INITIAL_RIBBON_VISIBILITY, RIBBON_HIDE_DELAY_MS, peekPointerEnterPatch, ribbonTransitionDuration, shouldShowRibbon } from '@/lib/ribbonVisibility';
 import { removeSongFromQueue } from '@/lib/queuePlayback';
+import { hasOnScreenLyrics } from '@/lib/karaokeVideo';
 import { StageBackground } from '@/components/StageBackground';
 import { connectionStatus } from '@/lib/connectionStatus';
 import { remoteJoinUrl, roleFromSearch } from '@/lib/remoteJoin';
@@ -398,6 +399,14 @@ const Room = () => {
   const [cinema, setCinema] = useState(false);
   const [remoteCinema, setRemoteCinema] = useState(false);
   const [remoteStageLyrics, setRemoteStageLyrics] = useState(true);
+
+  // Karaoke and lyric videos already show the words; a second lyric line on top fights them.
+  // Every client derives the same default per song, so stage and remote toggles stay in step.
+  const stageLyricsDefault = !hasOnScreenLyrics(currentSong);
+  useEffect(() => {
+    setShowStageLyrics(stageLyricsDefault);
+    setRemoteStageLyrics(stageLyricsDefault);
+  }, [currentSong?.id, stageLyricsDefault]);
   const [remoteSearchOpen, setRemoteSearchOpen] = useState(false);
   const [remoteLyricsOpen, setRemoteLyricsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -523,8 +532,31 @@ const Room = () => {
     }
   }, [playbackState.currentSongIndex, updatePlayback]);
 
+  // Undo runs later, so it reads the latest queue, not the one captured when the song was added.
+  const latestQueueRef = useRef({ queue, playbackState });
+  latestQueueRef.current = { queue, playbackState };
+
   const handleAddSong = (song: Song) => {
+    const startsNow = queue.length <= playbackState.currentSongIndex;
     updateQueue([...queue, song]);
+    toast({
+      title: startsNow ? 'Playing now' : queue.length === playbackState.currentSongIndex + 1 ? 'Up next' : 'Added to queue',
+      description: song.title,
+      action: (
+        <ToastAction
+          altText="Undo add"
+          onClick={() => {
+            const { queue: q, playbackState: p } = latestQueueRef.current;
+            const next = removeSongFromQueue(q, p.currentSongIndex, song.id);
+            if (!next) return;
+            updateQueue(next.queue);
+            updatePlayback(next.playback);
+          }}
+        >
+          Undo
+        </ToastAction>
+      ),
+    });
   };
 
   const handleSelectSong = (index: number) => {
