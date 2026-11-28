@@ -13,8 +13,17 @@ function timeoutSignal(ms: number): AbortSignal {
   return ctrl.signal;
 }
 
+type TauriGlobal = { core: { invoke: (cmd: string, args: unknown) => Promise<unknown> } };
+/** The Tauri desktop app's IPC, or undefined in a normal browser. */
+export function desktopApp(): TauriGlobal | undefined {
+  return typeof window === 'undefined' ? undefined : (window as { __TAURI__?: TauriGlobal }).__TAURI__;
+}
+
 /** GET when body is undefined, otherwise POST JSON. */
 export async function bridgeFetch<T>(path: string, body?: unknown, timeoutMs = 1500): Promise<T> {
+  const tauri = desktopApp();
+  // timeoutMs does not apply here: the Rust side enforces its own 3 s timeout.
+  if (tauri) return tauri.core.invoke('bridge', { path, body: body ?? null }) as Promise<T>;
   const init: RequestInit = { signal: timeoutSignal(timeoutMs) };
   if (body !== undefined) {
     init.method = 'POST';

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   bridge,
   bridgeFetch,
+  desktopApp,
   videoNeedsCorrection,
   isTrackFinished,
   clampSemitones,
@@ -129,5 +130,33 @@ describe('isTrackStalled', () => {
   });
   it('fires when mpv lost the track (respawned)', () => {
     expect(isTrackStalled({ ...base, videoId: null }, 'a', 5000)).toBe(true);
+  });
+});
+
+describe('bridgeFetch inside the desktop app', () => {
+  afterEach(() => {
+    delete (globalThis as { window?: unknown }).window;
+  });
+
+  it('desktopApp is undefined in a normal browser', () => {
+    (globalThis as { window?: unknown }).window = {};
+    expect(desktopApp()).toBeUndefined();
+  });
+
+  it('routes POST through the Tauri bridge command instead of fetch', async () => {
+    const invoke = vi.fn().mockResolvedValue({ ok: true });
+    (globalThis as { window?: unknown }).window = { __TAURI__: { core: { invoke } } };
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(bridgeFetch('/pause', { paused: true })).resolves.toEqual({ ok: true });
+    expect(invoke).toHaveBeenCalledWith('bridge', { path: '/pause', body: { paused: true } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends body null for GET requests through the Tauri bridge', async () => {
+    const invoke = vi.fn().mockResolvedValue({ paused: false });
+    (globalThis as { window?: unknown }).window = { __TAURI__: { core: { invoke } } };
+    await bridgeFetch('/status');
+    expect(invoke).toHaveBeenCalledWith('bridge', { path: '/status', body: null });
   });
 });

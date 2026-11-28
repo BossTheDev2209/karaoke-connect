@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RoomRole } from '@/types/karaoke';
-import { bridge, BRIDGE_POLL_MS, type BridgeStatus } from '@/lib/audioBridge';
+import { bridge, BRIDGE_POLL_MS, desktopApp, type BridgeStatus } from '@/lib/audioBridge';
 
 const ENABLED_KEY = 'kc:bridge:enabled';
 const HEALTH_RETRY_MS = 15000;
@@ -43,7 +43,8 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
   const setEnabled = useCallback((v: boolean) => {
     setEnabledState(v);
     try { localStorage.setItem(ENABLED_KEY, String(v)); } catch { /* private mode */ }
-    const launch = v && isPlayer && !available;
+    // The desktop app has the bridge built in, so it never launches the exe.
+    const launch = v && isPlayer && !available && !desktopApp();
     setLaunching(launch);
     setLaunchFailed(false);
     if (launch) window.location.assign(LAUNCH_URL);

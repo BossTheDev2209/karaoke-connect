@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
 import { useTheme } from '@/contexts/ThemeContext';
+import { desktopApp } from '@/lib/audioBridge';
 
 interface RoomSettingsProps {
   open?: boolean;
@@ -91,7 +92,21 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
               {!audioBridge.available && (
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   {audioBridge.launchFailed ? 'It did not start. ' : ''}
-                  Windows only. Run KaraokeConnect-AudioBridge.exe once; after that this switch starts it.
+                  {desktopApp() ? (
+                    'Plays through the desktop app\'s bit-perfect audio.'
+                  ) : (
+                    <>
+                      Windows only. Needs the Karaoke Connect desktop app.{' '}
+                      <a
+                        href="https://github.com/BossTheDev2209/karaoke-connect/releases/latest"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-primary underline-offset-2 hover:underline"
+                      >
+                        Get the Windows app
+                      </a>
+                    </>
+                  )}
                 </p>
               )}
               {audioBridge.active && onPitchChange && (
