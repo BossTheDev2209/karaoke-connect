@@ -189,8 +189,8 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
         <div className="w-full max-w-xs">
           <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
             <div
-              className="h-full rounded-full bg-primary transition-all duration-300 ease-out"
-              style={{ width: `${loadingProgress}%` }} 
+              className="h-full w-full origin-left rounded-full bg-primary transition-transform duration-300 ease-out motion-reduce:transition-none"
+              style={{ transform: `scaleX(${loadingProgress / 100})` }}
             />
           </div>
         </div>
@@ -235,7 +235,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
     <div className="relative flex h-full flex-col overflow-hidden">
       <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 pb-3">
         {providerLabel && (() => {
-          const badgeClass = 'mr-auto rounded-full border border-border/60 bg-background/30 px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground';
+          const badgeClass = 'mr-auto rounded-full border border-border/60 bg-background/30 px-2 py-1 font-mono text-xs uppercase tracking-wider text-muted-foreground';
           return onResearch ? (
             <LyricsSearchPopover onResearch={onResearch} onPickLyrics={onPickLyrics} initialSearch={initialSearch}>
               <button type="button" className={cn(badgeClass, 'transition-colors hover:text-foreground')} title="Wrong lyrics? Search again">
@@ -255,13 +255,13 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                 <button
                   type="button"
                   onClick={() => onOffsetChange(0)}
-                  className="text-[11px] font-medium text-primary transition-opacity hover:opacity-70"
+                  className="text-xs font-medium text-primary transition-opacity hover:opacity-70"
                 >
                   Reset
                 </button>
               )}
             </div>
-            <p className="mb-2 text-center text-[11px] text-muted-foreground" aria-live="polite">
+            <p className="mb-2 text-center text-xs text-muted-foreground" aria-live="polite">
               {offset === 0
                 ? 'On time'
                 : offset < 0
@@ -276,7 +276,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
               onValueChange={([value]) => onOffsetChange(value)}
               aria-label="Lyric timing: drag left for earlier, right for later"
             />
-            <div className="mt-1.5 flex justify-between text-[10px] uppercase tracking-wide text-muted-foreground">
+            <div className="mt-1.5 flex justify-between text-xs uppercase tracking-wide text-muted-foreground">
               <span>Earlier</span>
               <span>Later</span>
             </div>
@@ -375,7 +375,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
         {/* Click-to-seek toggle - only show for synced lyrics */}
         {!hasPlainLyrics && lyrics.length > 1 && onSeek && (
           <label
-            className="group flex h-11 cursor-pointer select-none items-center gap-2 rounded-full border border-border/60 bg-background/30 px-1.5 pr-2 text-[11px] text-foreground/85 transition-colors hover:bg-background/50"
+            className="group flex h-11 cursor-pointer select-none items-center gap-2 rounded-full border border-border/60 bg-background/30 px-1.5 pr-2 text-xs text-foreground/85 transition-colors hover:bg-background/50"
             title="When on, clicking a lyric line seeks the video to that time"
           >
             <input
@@ -398,7 +398,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
         <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground gap-2 px-4 text-center">
           <Music className="w-6 h-6 opacity-50" />
           <p className="text-sm">Sync not available for this song</p>
-          <p className="text-[11px] opacity-70">Open Full Lyrics to read the text</p>
+          <p className="text-xs opacity-70">Open Full Lyrics to read the text</p>
         </div>
       ) : (
         <div
@@ -454,7 +454,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                   )}
                   {romanization && (
                     <div className={cn(
-                      'text-xs mt-0.5 transition-all duration-300',
+                      'text-xs mt-0.5 transition-colors duration-300',
                       isActive ? 'text-primary/80' : 'text-muted-foreground/60 italic'
                     )}>
                       {romanization}

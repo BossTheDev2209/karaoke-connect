@@ -30,6 +30,7 @@ import { expectedPosition, shouldCorrect } from '@/lib/playbackClock';
 import { INITIAL_RIBBON_VISIBILITY, RIBBON_HIDE_DELAY_MS, peekPointerEnterPatch, ribbonTransitionDuration, shouldShowRibbon } from '@/lib/ribbonVisibility';
 import { removeSongFromQueue } from '@/lib/queuePlayback';
 import { hasOnScreenLyrics } from '@/lib/karaokeVideo';
+import { parseDurationSec } from '../../supabase/functions/fetch-lyrics/lyricMatch';
 import { StageBackground } from '@/components/StageBackground';
 import { connectionStatus } from '@/lib/connectionStatus';
 import { remoteJoinUrl, roleFromSearch } from '@/lib/remoteJoin';
@@ -192,6 +193,8 @@ const Room = () => {
 
   const playerVideoId = role === 'remote' ? null : (currentSong?.videoId || null);
   const { player, isReady, currentTime, duration, isPlaying, play, pause, seekTo, setVolume: setPlayerVolume, mute, unmute, enableCaptions, disableCaptions, areCaptionsEnabled, hasCaptionsAvailable } = useYouTubePlayer('youtube-player', playerVideoId, handleStateChange, handleYtEnded, handleUnplayable);
+  // Remotes load no player, so fall back to the length search gave the song ("3:41").
+  const songDuration = duration > 0 ? duration : (parseDurationSec(currentSong?.duration) ?? 0);
 
   const audioBridge = useAudioBridge(role, () => {
     toast({ title: 'Audio bridge disconnected', description: 'Using browser audio' });
@@ -632,7 +635,7 @@ const Room = () => {
         >
           <ListMusic className="h-3.5 w-3.5" />
           Up Next
-          <span className="ml-1 font-mono text-[11px] opacity-70">{queue.length}</span>
+          <span className="ml-1 font-mono text-xs opacity-70">{queue.length}</span>
         </Button>
         <Button
           variant="ghost"
@@ -696,7 +699,7 @@ const Room = () => {
 
   if (role === 'remote') {
     return (
-      <div className="relative isolate min-h-screen overflow-y-auto bg-background">
+      <div className="relative isolate min-h-dvh overflow-y-auto bg-background">
         <StageBackground />
         {!isConnected && (
           <div
@@ -707,7 +710,7 @@ const Room = () => {
             Reconnecting to the room…
           </div>
         )}
-        <div className="mx-auto flex min-h-screen w-full max-w-lg flex-col px-4 py-4">
+        <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-4 py-4">
           <header className="flex items-center justify-between border-b border-white/10 pb-3">
             <RoomCodeDisplay code={code} />
             <div className="flex items-center gap-2">
@@ -747,7 +750,7 @@ const Room = () => {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-foreground">{currentSong.title}</p>
                   <p className="truncate text-xs text-muted-foreground">{currentSong.artist}</p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
+                  <p className="mt-1 text-xs text-muted-foreground">
                     {effectiveIsPlaying ? 'Playing on the stage screen' : 'Paused on the stage screen'}
                   </p>
                 </div>
@@ -766,7 +769,7 @@ const Room = () => {
               isMuted={userMuted}
               volume={volume}
               currentTime={effectiveTime}
-              duration={duration}
+              duration={songDuration}
               canGoPrevious={playbackState.currentSongIndex > 0}
               canGoNext={playbackState.currentSongIndex < queue.length - 1}
               onPlayPause={handlePlayPause}
@@ -802,10 +805,11 @@ const Room = () => {
               aria-pressed={remoteStageLyrics}
             >
               <Subtitles className="h-4 w-4" />
-              Lyrics
+              Lyrics on screen
             </Button>
-            <Button variant="ghost" size="icon" className="h-11 rounded-full" onClick={() => setRemoteLyricsOpen(true)} aria-label="Open lyrics">
+            <Button variant="ghost" className="h-11 min-w-[8rem] flex-1 rounded-full text-muted-foreground" onClick={() => setRemoteLyricsOpen(true)}>
               <Captions className="h-4 w-4" />
+              Read lyrics
             </Button>
           </section>
 
@@ -875,7 +879,7 @@ const Room = () => {
   }
 
   return (
-    <div className="relative isolate h-screen overflow-hidden bg-background">
+    <div className="relative isolate h-dvh overflow-hidden bg-background">
       <StageBackground />
       {!isConnected && (
         <div
@@ -957,7 +961,7 @@ const Room = () => {
           <div
             ref={videoStageRef}
             className={cn(
-              'karaoke-fullscreen-stage relative aspect-video w-full max-w-[min(100vw,calc((100vh-7rem)*16/9))] overflow-hidden rounded-lg bg-black',
+              'karaoke-fullscreen-stage relative aspect-video w-full max-w-[min(100vw,calc((100dvh-7rem)*16/9))] overflow-hidden rounded-lg bg-black',
               cinema && 'cinema-stage'
             )}
           >
@@ -1023,10 +1027,20 @@ const Room = () => {
                       : 'Tap the panel button to add a song, or share the code so friends can join.'}
                   </p>
                 </div>
-                <Button variant="ghost" size="sm" className="rounded-full text-muted-foreground" onClick={() => setRole('remote')}>
-                  <Smartphone className="h-4 w-4" />
-                  Use this phone as a remote
-                </Button>
+                {isWideDesktop ? (
+                  // The stage PC is not the remote: hand the phone a way in.
+                  <div className="flex items-center gap-3 text-left">
+                    <div className="rounded-lg bg-white p-1.5">
+                      <QRCodeSVG value={remoteUrl} size={88} title="Scan to join as remote" />
+                    </div>
+                    <p className="max-w-[11rem] text-sm text-muted-foreground">Scan with your phone to use it as the remote</p>
+                  </div>
+                ) : (
+                  <Button variant="ghost" size="sm" className="rounded-full text-muted-foreground" onClick={() => setRole('remote')}>
+                    <Smartphone className="h-4 w-4" />
+                    Use this phone as a remote
+                  </Button>
+                )}
               </div>
             )}
           </div>
@@ -1219,9 +1233,9 @@ const Room = () => {
 
         {/* Row 3: seek rail, full width with inline times */}
         <div className="flex items-center gap-2.5">
-          <span className="w-9 shrink-0 text-right font-mono text-[10px] tabular-nums text-muted-foreground">{formatTime(currentSong ? effectiveTime : 0)}</span>
-          <Slider value={[currentSong ? effectiveTime : 0]} max={duration || 100} step={1} onValueChange={([v]) => handleSeek(v)} disabled={!currentSong} seek className="flex-1 cursor-pointer" />
-          <span className="w-9 shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">{formatTime(duration)}</span>
+          <span className="w-10 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground">{formatTime(currentSong ? effectiveTime : 0)}</span>
+          <Slider value={[currentSong ? effectiveTime : 0]} max={songDuration || 100} step={1} onValueChange={([v]) => handleSeek(v)} disabled={!currentSong} seek className="flex-1 cursor-pointer" />
+          <span className="w-10 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{formatTime(songDuration)}</span>
         </div>
       </section>
 
