@@ -142,7 +142,7 @@ fn main() {
             let nav_handle = app.handle().clone();
             let win_handle = nav_handle.clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                .title("Karaoke Connect")
+                .title("KodHard")
                 .inner_size(1280.0, 800.0)
                 .resizable(true)
                 .additional_browser_args(
@@ -171,7 +171,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building Karaoke Connect");
+        .expect("error while building KodHard");
 
     app.run(|handle, event| {
         // Exit fires exactly once, after the event loop stops.

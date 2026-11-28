@@ -81,7 +81,7 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                     </p>
                   ) : (
                     <p className="text-xs leading-relaxed text-muted-foreground">
-                      Windows only. Needs the Karaoke Connect desktop app.{' '}
+                      Windows only. Needs the KodHard desktop app.{' '}
                       <a
                         href="https://github.com/BossTheDev2209/karaoke-connect/releases/latest"
                         target="_blank"
