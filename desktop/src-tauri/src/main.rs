@@ -81,9 +81,6 @@ fn main() {
                 find_binary("yt-dlp.exe"),
                 std::env::var("KC_BRIDGE_TEST_AO").ok(),
             ));
-            // Dev origin gets bridge access in debug builds only; other KC_APP_URL hosts get none.
-            #[cfg(debug_assertions)]
-            app.add_capability(include_str!("../dev/dev-capability.json"))?;
             let nav_handle = app.handle().clone();
             let win_handle = nav_handle.clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))

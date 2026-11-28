@@ -1,8 +1,0 @@
-{
-  "identifier": "dev-bridge",
-  "description": "Debug builds only: local Vite dev server may call the bridge command.",
-  "local": false,
-  "windows": ["main"],
-  "remote": { "urls": ["http://localhost:8080/*"] },
-  "permissions": ["allow-bridge"]
-}

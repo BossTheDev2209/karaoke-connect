@@ -1,9 +1,0 @@
-{
-  "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "remote-bridge",
-  "description": "Hosted site may call the mpv bridge command and nothing else.",
-  "local": false,
-  "windows": ["main"],
-  "remote": { "urls": ["https://karaoke-connect.vercel.app/*"] },
-  "permissions": ["allow-bridge"]
-}
