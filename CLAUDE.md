@@ -58,6 +58,13 @@ When the local user plays/pauses/seeks/skips, Room calls the player method **and
 
 [ThemeContext.tsx](src/contexts/ThemeContext.tsx) wraps the app. Besides fixed presets, the `auto` preset extracts a color palette from the current YouTube thumbnail (canvas pixel sampling → RGB→HSL) and writes it into CSS custom properties that Tailwind consumes. `Room` pushes the current `videoId` into the theme via `setVideoId`. Tailwind colors like `neon-green`, `text-gradient`, `btn-neon`, `card-karaoke` are defined in [tailwind.config.ts](tailwind.config.ts) / `src/index.css`, not arbitrary.
 
+### Desktop app (bit-perfect audio)
+
+The Tauri app in `desktop/` wraps the site and hosts the WASAPI audio path; there is no standalone bridge any more. Rust [mpv.rs](desktop/src-tauri/src/mpv.rs) drives a bundled mpv over a named pipe (yt-dlp resolves the stream). The site reaches it through the `bridge` Tauri command (`bridgeFetch` in [audioBridge.ts](src/lib/audioBridge.ts), which rejects outside the app); `capabilities/app.json` scopes the command to the local app origin. In a browser `useAudioBridge` never polls and `RoomSettings` only shows a "Get the Windows app" link.
+
+- Sidecars (mpv, yt-dlp) are fetched by `npm run fetch-binaries` in `desktop/`; run it before `cargo test` (in `desktop/src-tauri`). `cargo test real_mpv -- --ignored` runs the end-to-end test against real mpv/yt-dlp (`KC_BRIDGE_TEST_AO` picks the audio output).
+- Installer is a per-user NSIS build. The updater is enabled only when `KC_UPDATER_PUBKEY` is set in CI. [desktop-release.yml](.github/workflows/desktop-release.yml) builds and publishes on `desktop-v*` tags.
+
 ## Conventions
 
 - Import alias `@/` → `src/` (configured in both `vite.config.ts` and `tsconfig`).

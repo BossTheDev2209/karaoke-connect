@@ -1,0 +1,8 @@
+yt-dlp (bundled, unmodified)
+
+Release: 2026.11.23, yt-dlp.exe
+         https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23
+Source:  https://github.com/yt-dlp/yt-dlp
+License: The Unlicense (see yt-dlp-LICENSE.txt).
+Note:    the Windows executable also bundles third-party components under
+         their own licenses; see THIRD_PARTY_LICENSES.txt in the release.

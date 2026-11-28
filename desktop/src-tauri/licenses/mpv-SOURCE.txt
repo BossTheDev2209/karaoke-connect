@@ -1,0 +1,13 @@
+mpv (bundled, unmodified)
+
+Build:   mpv-x86_64-20261111-git-bcde6b93cc.7z
+         from https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261111
+Build scripts (all patches and dependency versions):
+         https://github.com/shinchiro/mpv-winbuild-cmake
+mpv source (commit bcde6b93cc):
+         https://github.com/mpv-player/mpv
+Website: https://mpv.io
+
+mpv is licensed under GPLv2+ (see mpv-LICENSE.GPL.txt, mpv-LICENSE.LGPL.txt,
+mpv-Copyright.txt). The complete corresponding source is available at the
+links above.

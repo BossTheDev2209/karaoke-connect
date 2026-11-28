@@ -1,0 +1,16 @@
+{
+  "name": "karaoke-connect-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "fetch-binaries": "node scripts/fetch-binaries.mjs",
+    "predev": "npm run fetch-binaries",
+    "prebuild": "npm run fetch-binaries"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

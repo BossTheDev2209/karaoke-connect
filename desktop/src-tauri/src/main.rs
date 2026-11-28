@@ -1,0 +1,212 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod navigation;
+mod mpv;
+
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+use tauri::webview::NewWindowResponse;
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_opener::OpenerExt;
+use url::Url;
+
+fn app_url() -> Url {
+    let s = std::env::var("KC_APP_URL").unwrap_or_else(|_| {
+        if cfg!(debug_assertions) {
+            "http://localhost:8080".into()
+        } else {
+            "https://karaoke-connect.vercel.app".into()
+        }
+    });
+    Url::parse(&s).expect("invalid app URL")
+}
+
+/// Origin allowed to call `bridge` (set once in setup).
+static APP_ORIGIN: OnceLock<String> = OnceLock::new();
+
+/// Bundled sidecar next to the exe, else the first match on PATH, else the bare name.
+fn find_binary(name: &str) -> PathBuf {
+    if let Some(p) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join(name))) {
+        if p.is_file() {
+            return p;
+        }
+    }
+    std::env::var_os("PATH")
+        .and_then(|paths| std::env::split_paths(&paths).map(|d| d.join(name)).find(|p| p.is_file()))
+        .unwrap_or_else(|| PathBuf::from(name))
+}
+
+/// Best-effort `yt-dlp -U` in the background, only for the copy bundled next to the exe
+/// (never a PATH install). Failures are ignored; the bundled version keeps working.
+fn spawn_ytdlp_self_update(ytdlp: &std::path::Path) {
+    let bundled = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("yt-dlp.exe")));
+    if bundled.as_deref() != Some(ytdlp) {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::{Command, Stdio};
+        let _ = Command::new(ytdlp)
+            .arg("-U")
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+}
+
+/// Only pages on the app origin may use `bridge`, and only for known paths.
+fn authorize(page: &Url, origin: &str, path: &str) -> Result<(), String> {
+    if !navigation::is_app_url(page, origin) {
+        return Err("forbidden origin".into());
+    }
+    if !mpv::BRIDGE_PATHS.contains(&path) {
+        return Err(format!("unknown bridge path: {path}"));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn bridge(
+    webview: tauri::Webview,
+    state: tauri::State<'_, mpv::MpvManager>,
+    path: String,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let origin = APP_ORIGIN.get().ok_or("forbidden origin")?;
+    let page = webview.url().map_err(|e| e.to_string())?;
+    authorize(&page, origin, &path)?;
+    mpv::handle(&state, &path, body.unwrap_or(serde_json::Value::Null)).await
+}
+
+/// A downloaded update waiting to be installed on exit.
+static PENDING_UPDATE: Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>> = Mutex::new(None);
+
+/// The updater plugin fails startup without its config, so only register it
+/// when the bundled config carries a non-empty `plugins.updater.pubkey`.
+fn updater_enabled(app: &tauri::App) -> bool {
+    app.config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|u| u.get("pubkey"))
+        .and_then(|k| k.as_str())
+        .is_some_and(|k| !k.trim().is_empty())
+}
+
+/// Background check + download; the install happens in `RunEvent::Exit`. Errors are only logged.
+async fn check_for_update(handle: tauri::AppHandle) {
+    use tauri_plugin_updater::UpdaterExt;
+    let result: Result<(), tauri_plugin_updater::Error> = async {
+        let Some(update) = handle.updater()?.check().await? else {
+            return Ok(());
+        };
+        let bytes = update.download(|_, _| {}, || {}).await?;
+        *PENDING_UPDATE.lock().unwrap() = Some((update, bytes));
+        Ok(())
+    }
+    .await;
+    if let Err(e) = result {
+        eprintln!("[updater] {e}");
+    }
+}
+
+fn main() {
+    let app = tauri::Builder::default()
+        // single-instance must be registered first
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![bridge])
+        .setup(|app| {
+            if updater_enabled(app) {
+                app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
+            let url = app_url();
+            let origin = url.origin().ascii_serialization();
+            let _ = APP_ORIGIN.set(origin.clone());
+            let ytdlp = find_binary("yt-dlp.exe");
+            spawn_ytdlp_self_update(&ytdlp);
+            app.manage(mpv::MpvManager::new(
+                find_binary("mpv.exe"),
+                ytdlp,
+                std::env::var("KC_BRIDGE_TEST_AO").ok(),
+            ));
+            let nav_handle = app.handle().clone();
+            let win_handle = nav_handle.clone();
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                .title("KodHard")
+                .inner_size(1280.0, 800.0)
+                .resizable(true)
+                .additional_browser_args(
+                    "--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection",
+                )
+                .on_navigation(move |u| {
+                    if navigation::is_app_url(u, &origin) {
+                        return true;
+                    }
+                    if navigation::should_open_external(u) {
+                        let _ = nav_handle.opener().open_url(u.as_str(), None::<&str>);
+                    }
+                    false
+                })
+                .on_new_window(move |u, _features| {
+                    // never open an in-app window
+                    if navigation::should_open_external(&u) {
+                        let _ = win_handle.opener().open_url(u.as_str(), None::<&str>);
+                    }
+                    NewWindowResponse::Deny
+                })
+                .build()?;
+            if updater_enabled(app) {
+                tauri::async_runtime::spawn(check_for_update(app.handle().clone()));
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building KodHard");
+
+    app.run(|handle, event| {
+        // Exit fires exactly once, after the event loop stops.
+        if let RunEvent::Exit = event {
+            if let Some(m) = handle.try_state::<mpv::MpvManager>() {
+                tauri::async_runtime::block_on(m.shutdown());
+            }
+            if let Some((update, bytes)) = PENDING_UPDATE.lock().unwrap().take() {
+                if let Err(e) = update.install(bytes) {
+                    eprintln!("[updater] install failed: {e}");
+                }
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const O: &str = "https://karaoke-connect.vercel.app";
+    fn auth(page: &str, path: &str) -> Result<(), String> {
+        authorize(&Url::parse(page).unwrap(), O, path)
+    }
+
+    #[test]
+    fn allows_app_origin_known_path() {
+        let p = mpv::BRIDGE_PATHS[0];
+        assert!(auth("https://karaoke-connect.vercel.app/room/ABCD", p).is_ok());
+    }
+
+    #[test]
+    fn rejects_other_origin_and_unknown_path() {
+        let p = mpv::BRIDGE_PATHS[0];
+        assert_eq!(auth("https://evil.example/", p), Err("forbidden origin".into()));
+        assert!(auth("https://karaoke-connect.vercel.app/", "/nope").is_err());
+    }
+}

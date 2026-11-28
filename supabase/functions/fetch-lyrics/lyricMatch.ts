@@ -267,3 +267,38 @@ export function namedInTitle(c: Candidate, rawTitle: string, channel?: string, d
   const sameLength = !!durationSec && !!c.duration && Math.abs(c.duration - durationSec) <= 3;
   return distinctive && sameLength && titleChunks(rawTitle).some((chunk) => words(chunk) === words(track)) ? 1 : 0;
 }
+
+// ---- language fit: the same song is often on LRCLIB in its own language and as an English version ----
+
+type Lang = 'english' | 'native';
+const NON_LATIN = /[\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/; // Thai, kana, CJK, Hangul
+
+// What the video promises. An explicit "English" wins; romaji/romanized or a native-script title means the original.
+export function expectedLang(rawTitle: string): Lang | null {
+  const t = rawTitle || '';
+  if (/\benglish\b|\beng\.? ?ver/i.test(t)) return 'english';
+  if (/\bromaji\b|\bromani[sz]ed\b|\bjapanese\b|\bkorean\b|\bthai\b/i.test(t) || NON_LATIN.test(t)) return 'native';
+  return null;
+}
+
+// Common English function words; romaji, pinyin and romanized Korean rarely contain them.
+const EN_WORDS = new Set(
+  "i you me my your the a an and to it is in of on be all we our just can't don't i'm you're it's that this what with for".split(' '),
+);
+
+// Language of a lyric text: native script is 'native'; Latin text is 'english' when English function words are common.
+export function lyricsLang(text: string | null | undefined): Lang | null {
+  const body = (text || '').replace(/\[[^\]]*\]|<[^>]*>/g, ' ');
+  if (NON_LATIN.test(body)) return 'native';
+  const words = body.toLowerCase().match(/[a-z']+/g) ?? [];
+  if (words.length < 20) return null;
+  const en = words.filter((w) => EN_WORDS.has(w)).length / words.length;
+  return en >= 0.12 ? 'english' : 'native';
+}
+
+/** False only when both sides are known and differ. */
+export function langFits(rawTitle: string, lyrics: string | null | undefined): boolean {
+  const want = expectedLang(rawTitle);
+  const got = want && lyricsLang(lyrics);
+  return !want || !got || want === got;
+}

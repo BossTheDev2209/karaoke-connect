@@ -4,9 +4,9 @@ import { Button } from '@/components/ui/button';
 import { StageBackground } from '@/components/StageBackground';
 
 const Index = () => (
-  <div className="relative isolate min-h-screen overflow-hidden">
+  <div className="relative isolate min-h-dvh overflow-hidden">
     <StageBackground />
-    <main className="mx-auto flex min-h-screen w-full max-w-6xl flex-col justify-between px-6 py-7 sm:px-10 sm:py-9">
+    <main className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col justify-between px-6 py-7 sm:px-10 sm:py-9">
       <header className="flex items-center gap-2 text-sm font-semibold tracking-tight text-foreground">
         <Mic2 className="h-4 w-4 text-primary" />
         KodHard

@@ -86,7 +86,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
     <div className={cn(compact ? 'space-y-1.5' : 'space-y-3', className)}>
       {compact ? (
         <div className="flex items-center gap-2.5">
-          <span className="w-9 shrink-0 text-right font-mono text-[10px] tabular-nums text-muted-foreground">{formatTime(shownTime)}</span>
+          <span className="w-10 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground">{formatTime(shownTime)}</span>
           <Slider
             value={[shownTime]}
             max={duration || 100}
@@ -96,7 +96,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
             seek
             className="flex-1 cursor-pointer"
           />
-          <span className="w-9 shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">{formatTime(duration)}</span>
+          <span className="w-10 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{formatTime(duration)}</span>
         </div>
       ) : (
         <div className="space-y-1.5">
@@ -109,7 +109,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
             seek
             className="cursor-pointer"
           />
-          <div className="flex justify-between font-mono text-[11px] text-muted-foreground">
+          <div className="flex justify-between font-mono text-xs text-muted-foreground">
             <span>{formatTime(shownTime)}</span>
             <span>{formatTime(duration)}</span>
           </div>

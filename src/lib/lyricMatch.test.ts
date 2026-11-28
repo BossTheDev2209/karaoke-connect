@@ -8,6 +8,9 @@ import {
   coreTitle,
   parseDurationSec,
   sanitizeYouTubeMeta,
+  expectedLang,
+  lyricsLang,
+  langFits,
 } from '../../supabase/functions/fetch-lyrics/lyricMatch';
 
 describe('coreTitle', () => {
@@ -223,5 +226,34 @@ describe('karaoke video titles', () => {
   });
   it('keeps a song that is itself called Karaoke', () => {
     expect(cleanText('Smallpools - Karaoke')).toBe('Smallpools - Karaoke');
+  });
+});
+
+describe('language fit', () => {
+  const english = `[00:02.87] Secret side, I wanna know it\n[00:04.89] So mysterious\n[00:06.12] Even that elusive side, part of her controlled area\n[00:09.14] Complete and perfect\n[00:10.48] All you say is a bunch of lies\n[00:11.85] Dear miss genius idol, unmatched\n[00:14.63] You're my saviour, you're my saving grace\n[00:17.00] And I can't take my eyes off you, it's all for me`;
+  const romaji = `[00:03.34] Shiritai sono himitsu misuteriasu\n[00:05.00] Muteki no egao de arasu media\n[00:07.00] Nuketeru toko sae kanojo no eria\n[00:09.00] Kanpeki de usotsuki na kimi wa\n[00:11.00] Tensaiteki na aidoru sama\n[00:13.00] Kyou nani tabeta suki na hon wa\n[00:15.00] Asobi ni iku nara doko ni iku no`;
+  const japanese = '[00:03.78] 知りたいその秘密ミステリアス';
+
+  it('reads what the video title promises', () => {
+    expect(expectedLang('Idol – YOASOBI (Romaji Karaoke with guide)')).toBe('native');
+    expect(expectedLang('【カラオケ】アイドル / YOASOBI')).toBe('native');
+    expect(expectedLang('Karaoke♬ English Lyrics - - YOASOBI Idol 「アイドル」')).toBe('english');
+    expect(expectedLang('Yellow (Karaoke Version)')).toBeNull();
+  });
+
+  it('tells English lyrics from romaji and native script', () => {
+    expect(lyricsLang(english)).toBe('english');
+    expect(lyricsLang(romaji)).toBe('native');
+    expect(lyricsLang(japanese)).toBe('native');
+    expect(lyricsLang('short line')).toBeNull();
+  });
+
+  it('rejects only a known mismatch', () => {
+    const title = 'Idol – YOASOBI (Romaji Karaoke with guide)';
+    expect(langFits(title, english)).toBe(false);
+    expect(langFits(title, romaji)).toBe(true);
+    expect(langFits(title, japanese)).toBe(true);
+    expect(langFits('Yellow (Karaoke Version)', english)).toBe(true);
+    expect(langFits('Idol (English Version) Karaoke', japanese)).toBe(false);
   });
 });

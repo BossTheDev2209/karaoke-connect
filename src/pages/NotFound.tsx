@@ -12,7 +12,7 @@ const NotFound = () => {
   }, [location.pathname]);
 
   return (
-    <div className="relative isolate flex min-h-screen items-center justify-center overflow-hidden px-6">
+    <div className="relative isolate flex min-h-dvh items-center justify-center overflow-hidden px-6">
       <StageBackground />
       <div className="max-w-md text-center">
         <Mic2 className="mx-auto mb-6 h-5 w-5 text-primary" />

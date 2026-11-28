@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "app-bridge",
+  "description": "The app page may call the mpv bridge command and nothing else. Tauri treats pages under devUrl (debug) or frontendDist (release) as local, so no remote URL is listed; any other origin gets nothing.",
+  "local": true,
+  "windows": ["main"],
+  "permissions": ["allow-bridge"]
+}

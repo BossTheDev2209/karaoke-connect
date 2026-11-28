@@ -1,0 +1,75 @@
+name: desktop-release
+
+on:
+  push:
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Install dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Fetch pinned mpv and yt-dlp
+        working-directory: desktop
+        run: npm run fetch-binaries
+
+      - name: Rust tests
+        working-directory: desktop/src-tauri
+        run: cargo test
+
+      # Auto-update is on only when the repo variable KC_UPDATER_PUBKEY is set.
+      # The pubkey is public; the private key lives in the TAURI_SIGNING_PRIVATE_KEY secret.
+      - name: Write updater config
+        id: updater
+        env:
+          KC_UPDATER_PUBKEY: ${{ vars.KC_UPDATER_PUBKEY }}
+        run: |
+          if [ -n "$KC_UPDATER_PUBKEY" ]; then
+            node -e '
+              const cfg = {
+                bundle: { createUpdaterArtifacts: true },
+                plugins: { updater: {
+                  pubkey: process.env.KC_UPDATER_PUBKEY,
+                  endpoints: ["https://github.com/BossTheDev2209/karaoke-connect/releases/latest/download/latest.json"],
+                } },
+              };
+              require("fs").writeFileSync("desktop/src-tauri/updater.conf.json", JSON.stringify(cfg));
+            '
+            echo "args=--bundles nsis --config src-tauri/updater.conf.json" >> "$GITHUB_OUTPUT"
+          else
+            echo "args=--bundles nsis" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: desktop
+          tagName: ${{ github.ref_name }}
+          releaseName: "Karaoke Connect ${{ github.ref_name }}"
+          releaseDraft: true
+          args: ${{ steps.updater.outputs.args }}

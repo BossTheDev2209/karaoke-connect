@@ -14,7 +14,7 @@ const NotFound = lazy(() => import("./pages/NotFound"));
 const queryClient = new QueryClient();
 
 const RouteFallback = () => (
-  <div className="min-h-screen flex items-center justify-center bg-background text-muted-foreground">
+  <div className="min-h-dvh flex items-center justify-center bg-background text-muted-foreground">
     <div className="h-8 w-8 rounded-full border-2 border-primary/30 border-t-primary animate-spin" />
   </div>
 );

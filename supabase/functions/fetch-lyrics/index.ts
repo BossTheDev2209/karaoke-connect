@@ -8,6 +8,7 @@ import {
   sanitizeYouTubeMeta,
   titleChunks,
   namedInTitle,
+  langFits,
   type Candidate,
   type Query,
 } from "./lyricMatch.ts";
@@ -157,11 +158,15 @@ const fetchLrclib = (meta: Meta, guesses: Query[], rawArtist: string, rawTitle: 
     const all = [...byId.values()];
     const proof = new Map(all.map((c) => [c, namedInTitle(c as Candidate, rawTitle, rawArtist, meta.duration)]));
     const survivors = all.filter((c) => proof.get(c) || (fuzzy.has(c) && pickBest([c as Candidate], guesses)));
+    // Same song in another language (e.g. the English version of a Japanese hit): keep it only if nothing fits.
+    const inLang = survivors.filter((c) => langFits(rawTitle, c.syncedLyrics || c.plainLyrics));
+    const pool = inLang.length ? inLang : survivors;
     // A title that only matches by length (level 1) must not outrank a result whose names fit better.
-    const best = pickLrclib(survivors, meta.duration, (c) =>
+    const best = pickLrclib(pool, meta.duration, (c) =>
       Math.max(0, ...guesses.map((g) => scoreCandidate(c as Candidate, g))) + [0, 0.2, 1][proof.get(c) ?? 0],
     );
-    return { best, proven: (best && proof.get(best)) || 0 };
+    // A wrong-language pick is never convincing, so later batches still look for the right one.
+    return { best, proven: (best && inLang.includes(best) && proof.get(best)) || 0 };
   };
   const settled = await runInBatches(tasks, LRCLIB_BATCH, (done) => {
     const { best, proven } = choose(done);
