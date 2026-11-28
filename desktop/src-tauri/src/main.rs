@@ -1,11 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod navigation;
-#[allow(dead_code)] // wired up by the bridge command in a later phase
 mod mpv;
 
+use std::path::PathBuf;
+use std::sync::OnceLock;
 use tauri::webview::NewWindowResponse;
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
@@ -20,8 +21,47 @@ fn app_url() -> Url {
     Url::parse(&s).expect("invalid app URL")
 }
 
+/// Origin allowed to call `bridge` (set once in setup).
+static APP_ORIGIN: OnceLock<String> = OnceLock::new();
+
+/// Bundled sidecar next to the exe, else the first match on PATH, else the bare name.
+fn find_binary(name: &str) -> PathBuf {
+    if let Some(p) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join(name))) {
+        if p.is_file() {
+            return p;
+        }
+    }
+    std::env::var_os("PATH")
+        .and_then(|paths| std::env::split_paths(&paths).map(|d| d.join(name)).find(|p| p.is_file()))
+        .unwrap_or_else(|| PathBuf::from(name))
+}
+
+/// Only pages on the app origin may use `bridge`, and only for known paths.
+fn authorize(page: &Url, origin: &str, path: &str) -> Result<(), String> {
+    if !navigation::is_app_url(page, origin) {
+        return Err("forbidden origin".into());
+    }
+    if !mpv::BRIDGE_PATHS.contains(&path) {
+        return Err(format!("unknown bridge path: {path}"));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn bridge(
+    webview: tauri::Webview,
+    state: tauri::State<'_, mpv::MpvManager>,
+    path: String,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let origin = APP_ORIGIN.get().ok_or("forbidden origin")?;
+    let page = webview.url().map_err(|e| e.to_string())?;
+    authorize(&page, origin, &path)?;
+    mpv::handle(&state, &path, body.unwrap_or(serde_json::Value::Null)).await
+}
+
 fn main() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         // single-instance must be registered first
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
@@ -31,9 +71,19 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![bridge])
         .setup(|app| {
             let url = app_url();
             let origin = url.origin().ascii_serialization();
+            let _ = APP_ORIGIN.set(origin.clone());
+            app.manage(mpv::MpvManager::new(
+                find_binary("mpv.exe"),
+                find_binary("yt-dlp.exe"),
+                std::env::var("KC_BRIDGE_TEST_AO").ok(),
+            ));
+            // Dev origin gets bridge access in debug builds only; other KC_APP_URL hosts get none.
+            #[cfg(debug_assertions)]
+            app.add_capability(include_str!("../dev/dev-capability.json"))?;
             let nav_handle = app.handle().clone();
             let win_handle = nav_handle.clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
@@ -62,6 +112,38 @@ fn main() {
                 .build()?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Karaoke Connect");
+        .build(tauri::generate_context!())
+        .expect("error while building Karaoke Connect");
+
+    app.run(|handle, event| {
+        // Exit fires exactly once, after the event loop stops.
+        if let RunEvent::Exit = event {
+            if let Some(m) = handle.try_state::<mpv::MpvManager>() {
+                tauri::async_runtime::block_on(m.shutdown());
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const O: &str = "https://karaoke-connect.vercel.app";
+    fn auth(page: &str, path: &str) -> Result<(), String> {
+        authorize(&Url::parse(page).unwrap(), O, path)
+    }
+
+    #[test]
+    fn allows_app_origin_known_path() {
+        let p = mpv::BRIDGE_PATHS[0];
+        assert!(auth("https://karaoke-connect.vercel.app/room/ABCD", p).is_ok());
+    }
+
+    #[test]
+    fn rejects_other_origin_and_unknown_path() {
+        let p = mpv::BRIDGE_PATHS[0];
+        assert_eq!(auth("https://evil.example/", p), Err("forbidden origin".into()));
+        assert!(auth("https://karaoke-connect.vercel.app/", "/nope").is_err());
+    }
 }

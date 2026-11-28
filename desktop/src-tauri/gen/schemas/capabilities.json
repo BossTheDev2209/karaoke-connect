@@ -1,1 +1,1 @@
-{}
+{"remote-bridge":{"identifier":"remote-bridge","description":"Hosted site may call the mpv bridge command and nothing else.","remote":{"urls":["https://karaoke-connect.vercel.app/*"]},"local":false,"windows":["main"],"permissions":["allow-bridge"]}}
