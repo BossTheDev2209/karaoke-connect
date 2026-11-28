@@ -1,5 +1,7 @@
 # Karaoke Connect: Romaji Fix, Multi-Provider Lyrics, Bit-Perfect Audio Bridge Implementation Plan
 
+> **Superseded (2026-11-29):** the Python `audio-bridge/` described below was removed. Bit-perfect audio now lives in the Tauri desktop app (`desktop/`); see `docs/superpowers/plans/2026-11-28-desktop-app.md` and `CLAUDE.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Phases are sequential and self-contained: finish and verify one phase before starting the next.
 
 **Goal:** Make Japanese lyrics romanize reliably in the Vite bundle, make lyric lookups hit more often and faster through a prioritized multi-provider chain, and add an optional Windows `mpv` bridge that plays backing audio in WASAPI exclusive mode while the web UI keeps video, lyrics and the queue in sync.
