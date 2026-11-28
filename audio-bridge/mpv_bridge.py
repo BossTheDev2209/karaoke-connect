@@ -220,6 +220,13 @@ class PlayBody(BaseModel):
     videoId: str
     start: float = Field(0, ge=0, allow_inf_nan=False)
     paused: StrictBool = False
+    volume: float = Field(100, ge=0, le=100, allow_inf_nan=False)
+    muted: StrictBool = False
+
+
+class VolumeBody(BaseModel):
+    volume: float = Field(ge=0, le=100, allow_inf_nan=False)
+    muted: StrictBool
 
 
 class PauseBody(BaseModel):
@@ -245,6 +252,17 @@ def health(m: MpvManager = Depends(get_manager)):
     return {"ok": True, "version": VERSION, "mpv": m.mpv_found, "ytdlp": m.ytdlp_found, "exclusive": True}
 
 
+def _set_volume(m: MpvManager, volume: float, muted: bool):
+    _ok(m.command(["set_property", "volume", volume]))
+    _ok(m.command(["set_property", "mute", muted]))
+
+
+@app.post("/volume")
+def volume(body: VolumeBody, m: MpvManager = Depends(get_manager)):
+    _set_volume(m, body.volume, body.muted)
+    return {"ok": True}
+
+
 @app.post("/play")
 def play(body: PlayBody, m: MpvManager = Depends(get_manager)):
     try:
@@ -255,6 +273,8 @@ def play(body: PlayBody, m: MpvManager = Depends(get_manager)):
     _ok(m.command(["set_property", "af", PITCH_AF.format(1.0)]))
     # loadfile's option arg moved (mpv 0.38 added an index arg), so pass start via the property: valid on all versions
     _ok(m.command(["set_property", "start", f"+{body.start}"]))
+    # sent with every song so a respawned mpv never plays at full volume over the user's setting
+    _set_volume(m, body.volume, body.muted)
     _ok(m.command(["loadfile", url, "replace"]))
     m.current_video_id = validate_video_id(body.videoId)
     m.ended_video_id = None

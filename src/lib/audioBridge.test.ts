@@ -6,6 +6,7 @@ import {
   isTrackFinished,
   clampSemitones,
   interpolateBridgeTime,
+  isTrackStalled,
   type BridgeStatus,
 } from './audioBridge';
 
@@ -110,5 +111,23 @@ describe('bridge.pitch', () => {
     await bridge.pitch(9);
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toEqual({ semitones: 6 });
+  });
+});
+
+describe('isTrackStalled', () => {
+  const base: BridgeStatus = { videoId: 'a', timePos: null, duration: null, paused: false, idle: true, ended: false };
+  it('gives up on an idle mpv after 5 s', () => {
+    expect(isTrackStalled(base, 'a', 4999)).toBe(false);
+    expect(isTrackStalled(base, 'a', 5000)).toBe(true);
+  });
+  it('waits 20 s while still loading', () => {
+    expect(isTrackStalled({ ...base, idle: false }, 'a', 19999)).toBe(false);
+    expect(isTrackStalled({ ...base, idle: false }, 'a', 20000)).toBe(true);
+  });
+  it('never fires once the expected track has a position', () => {
+    expect(isTrackStalled({ ...base, idle: false, timePos: 3 }, 'a', 60000)).toBe(false);
+  });
+  it('fires when mpv lost the track (respawned)', () => {
+    expect(isTrackStalled({ ...base, videoId: null }, 'a', 5000)).toBe(true);
   });
 });

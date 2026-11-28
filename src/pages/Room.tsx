@@ -7,7 +7,7 @@ import { useYouTubePlayer } from '@/hooks/useYouTubePlayer';
 import { useLyrics } from '@/hooks/useLyrics';
 import { useLyricsPreload } from '@/hooks/useLyricsPreload';
 import { useAudioBridge } from '@/hooks/useAudioBridge';
-import { bridge as bridgeApi, clampSemitones, interpolateBridgeTime, isTrackFinished, videoNeedsCorrection } from '@/lib/audioBridge';
+import { bridge as bridgeApi, clampSemitones, interpolateBridgeTime, isTrackFinished, isTrackLoaded, isTrackStalled, videoNeedsCorrection } from '@/lib/audioBridge';
 import { sanitizeYouTubeMeta } from '../../supabase/functions/fetch-lyrics/lyricMatch';
 import { initRomanization, containsJapanese } from '@/lib/romanization';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -190,13 +190,24 @@ const Room = () => {
   }, [handleVideoEnded]);
 
   const playerVideoId = role === 'remote' ? null : (currentSong?.videoId || null);
-  const { player, isReady, currentTime, duration, isPlaying, play, pause, seekTo, setVolume: setPlayerVolume, mute, unmute, isMuted, enableCaptions, disableCaptions, areCaptionsEnabled, hasCaptionsAvailable } = useYouTubePlayer('youtube-player', playerVideoId, handleStateChange, handleYtEnded, handleUnplayable);
+  const { player, isReady, currentTime, duration, isPlaying, play, pause, seekTo, setVolume: setPlayerVolume, mute, unmute, enableCaptions, disableCaptions, areCaptionsEnabled, hasCaptionsAvailable } = useYouTubePlayer('youtube-player', playerVideoId, handleStateChange, handleYtEnded, handleUnplayable);
 
   const audioBridge = useAudioBridge(role, () => {
-    unmute();
     toast({ title: 'Audio bridge disconnected', description: 'Using browser audio' });
   });
-  bridgeActiveRef.current = audioBridge.active;
+  // A song mpv could not play stays on browser audio; the next song tries the bridge again.
+  const [failedSongId, setFailedSongId] = useState<string | null>(null);
+  const bridgeOn = audioBridge.active && !(currentSong && currentSong.id === failedSongId);
+  bridgeActiveRef.current = bridgeOn;
+  useEffect(() => { setFailedSongId(null); }, [currentSong?.id, audioBridge.enabled]);
+  const bridgeStalledSinceRef = useRef<number | null>(null);
+  const failBridgeSong = useCallback((songId: string) => {
+    setFailedSongId(songId);
+    toast({ title: "Audio bridge couldn't play this song", description: 'Using browser audio' });
+  }, []);
+  // The user's mute choice, applied to whichever output is audible (the iframe stays muted while bridged).
+  const [userMuted, setUserMuted] = useState(false);
+  const toggleMute = useCallback(() => setUserMuted((m) => !m), []);
   const bridgeVideoIdRef = useRef<string | null>(null);
   const bridgeEndedRef = useRef<string | null>(null);
   const bridgeWasActiveRef = useRef(false);
@@ -205,7 +216,7 @@ const Room = () => {
   const handleEndedRef = useRef(handleVideoEnded);
   handleEndedRef.current = handleVideoEnded;
   const bridgeStatus = audioBridge.status;
-  const audioTime = (audioBridge.active ? interpolateBridgeTime(bridgeStatus?.timePos ?? null, bridgeStatus?.paused ?? true, audioBridge.polledAt, Date.now()) : null) ?? currentTime;
+  const audioTime = (bridgeOn ? interpolateBridgeTime(bridgeStatus?.timePos ?? null, bridgeStatus?.paused ?? true, audioBridge.polledAt, Date.now()) : null) ?? currentTime;
 
   const audioPlay = useCallback(() => {
     play();
@@ -222,17 +233,16 @@ const Room = () => {
 
   // Active bridge: iframe is muted video, mpv plays the audio.
   useEffect(() => {
-    if (!audioBridge.active || !isReady) {
+    if (!bridgeOn || !isReady) {
       if (bridgeWasActiveRef.current) {
         bridgeWasActiveRef.current = false;
         bridgeVideoIdRef.current = null;
-        unmute();
         bridgeApi.stop().catch(() => {});
       }
       return;
     }
     bridgeWasActiveRef.current = true;
-    mute();
+    bridgeStalledSinceRef.current = null;
     const vid = currentSong?.videoId ?? null;
     bridgeVideoIdRef.current = vid;
     bridgeEndedRef.current = null;
@@ -241,13 +251,29 @@ const Room = () => {
       return;
     }
     const start = expectedPosition(playbackState, Date.now());
-    bridgeApi.play(vid, start, !playbackState.isPlaying).catch(() => {});
+    const songId = currentSong.id;
+    bridgeApi.play(vid, start, !playbackState.isPlaying, volume, userMuted).catch(() => {
+      if (bridgeVideoIdRef.current === vid) failBridgeSong(songId);
+    });
     if (pitchRef.current !== 0) {
       pitchRef.current = 0;
       setPitch(0);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [audioBridge.active, isReady, currentSong?.id]);
+  }, [bridgeOn, isReady, currentSong?.id]);
+
+  // Route mute and volume to the audible output.
+  useEffect(() => {
+    if (!isReady) return;
+    if (bridgeOn) {
+      mute();
+      bridgeApi.volume(volume, userMuted).catch(() => {});
+    } else if (userMuted) {
+      mute();
+    } else {
+      unmute();
+    }
+  }, [isReady, bridgeOn, userMuted, volume, mute, unmute]);
 
   // Leaving the room page must not leave mpv playing (and holding the device exclusively).
   useEffect(() => () => {
@@ -257,7 +283,7 @@ const Room = () => {
   // Each poll: video follows mpv; mpv end-of-track advances the queue once.
   useEffect(() => {
     const s = audioBridge.status;
-    if (!audioBridge.active || !s) return;
+    if (!bridgeOn || !s) return;
     if (s.videoId === bridgeVideoIdRef.current && player) {
       const buffering = player.getPlayerState?.() === window.YT?.PlayerState?.BUFFERING;
       if (!buffering && s.timePos != null && videoNeedsCorrection(player.getCurrentTime(), s.timePos)) seekTo(s.timePos);
@@ -265,6 +291,13 @@ const Room = () => {
     if (isTrackFinished(s, bridgeVideoIdRef.current) && bridgeEndedRef.current !== s.videoId) {
       bridgeEndedRef.current = s.videoId;
       handleEndedRef.current();
+    }
+    const expected = bridgeVideoIdRef.current;
+    if (!currentSong || !expected || bridgeEndedRef.current === expected || isTrackLoaded(s, expected)) {
+      bridgeStalledSinceRef.current = null;
+    } else {
+      bridgeStalledSinceRef.current ??= Date.now();
+      if (isTrackStalled(s, expected, Date.now() - bridgeStalledSinceRef.current)) failBridgeSong(currentSong.id);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [audioBridge.status]);
@@ -699,7 +732,7 @@ const Room = () => {
           <section className="border-b border-white/10 py-4">
             <PlayerControls
               isPlaying={effectiveIsPlaying}
-              isMuted={isMuted}
+              isMuted={userMuted}
               volume={volume}
               currentTime={effectiveTime}
               duration={duration}
@@ -710,7 +743,7 @@ const Room = () => {
               onPrevious={handlePrevious}
               onSeek={handleSeek}
               onVolumeChange={handleVolumeChange}
-              onMuteToggle={isMuted ? unmute : mute}
+              onMuteToggle={toggleMute}
               onSync={handleResync}
               showVolume={false}
               disabled={!currentSong}
@@ -1118,10 +1151,10 @@ const Room = () => {
 
           <div className="flex items-center justify-end gap-1">
             <div className="mr-1 hidden items-center gap-1.5 md:flex">
-              <Button variant="ghost" size="icon" onClick={isMuted ? unmute : mute} className="h-8 w-8 rounded-full text-muted-foreground hover:text-foreground" aria-label={isMuted ? 'Unmute' : 'Mute'}>
-                {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              <Button variant="ghost" size="icon" onClick={toggleMute} className="h-8 w-8 rounded-full text-muted-foreground hover:text-foreground" aria-label={userMuted ? 'Unmute' : 'Mute'}>
+                {userMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </Button>
-              <Slider value={[isMuted ? 0 : volume]} max={100} step={1} onValueChange={([v]) => handleVolumeChange(v)} seek className="w-16" aria-label="Volume" />
+              <Slider value={[userMuted ? 0 : volume]} max={100} step={1} onValueChange={([v]) => handleVolumeChange(v)} seek className="w-16" aria-label="Volume" />
             </div>
             <Button
               variant="ghost"

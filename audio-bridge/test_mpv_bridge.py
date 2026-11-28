@@ -135,6 +135,8 @@ def test_play_ok(client, fake):
     assert fake.calls == [
         ["set_property", "af", "@pitch:rubberband=pitch-scale=1.0"],  # new song starts at the original key
         ["set_property", "start", "+12.5"],  # version-agnostic: no option arg on loadfile
+        ["set_property", "volume", 100.0],
+        ["set_property", "mute", False],
         ["loadfile", f"https://www.youtube.com/watch?v={VID}", "replace"],
         ["set_property", "pause", True],
     ]
@@ -151,6 +153,20 @@ def test_pause_seek_stop(client, fake):
     assert client.post("/seek", json={"time": -1}).status_code == 422
     assert client.post("/stop").status_code == 200
     assert fake.calls[-1] == ["stop"]
+
+
+def test_volume(client, fake):
+    assert client.post("/volume", json={"volume": 40, "muted": True}).status_code == 200
+    assert fake.calls == [["set_property", "volume", 40.0], ["set_property", "mute", True]]
+    assert client.post("/volume", json={"volume": 101, "muted": False}).status_code == 422
+    assert len(fake.calls) == 2
+
+
+def test_play_applies_volume_before_loading(client, fake):
+    client.post("/play", json={"videoId": VID, "volume": 30, "muted": True})
+    names = [c[:2] for c in fake.calls]
+    assert names.index(["set_property", "mute"]) < [c[0] for c in fake.calls].index("loadfile")
+    assert ["set_property", "volume", 30.0] in fake.calls
 
 
 def test_pitch(client, fake):
