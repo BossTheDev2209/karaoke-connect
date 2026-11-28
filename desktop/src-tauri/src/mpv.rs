@@ -565,4 +565,43 @@ mod tests {
         assert_eq!(h.cmds().last().unwrap(), &json!(["quit"]));
         assert!(h.flag(0, false) && !h.flag(0, true)); // exited on its own, not killed
     }
+
+    #[cfg(windows)]
+    async fn wait_for(m: &MpvManager, pred: fn(&Value) -> bool, secs: u64) -> Value {
+        for _ in 0..secs * 4 {
+            let s = handle(m, "/status", Value::Null).await.unwrap();
+            if pred(&s) { return s; }
+            sleep(Duration::from_millis(250)).await;
+        }
+        panic!("condition not met within {secs}s: {}", handle(m, "/status", Value::Null).await.unwrap());
+    }
+
+    /// Real mpv + yt-dlp + network, silent output. Run with: cargo test real_mpv -- --ignored
+    /// Binaries come from KC_MPV / KC_YTDLP, else PATH.
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore]
+    async fn real_mpv_end_to_end() {
+        let bin = |var: &str, name: &str| std::env::var(var).map(Into::into).unwrap_or_else(|_| std::path::PathBuf::from(name));
+        let m = MpvManager::new(bin("KC_MPV", "mpv.exe"), bin("KC_YTDLP", "yt-dlp.exe"), Some("null".into()));
+        handle(&m, "/play", json!({ "videoId": VID, "start": 30, "volume": 40 })).await.unwrap();
+        let s = wait_for(&m, |s| s["timePos"].as_f64().is_some(), 45).await;
+        assert_eq!(s["videoId"], VID);
+        assert!(s["timePos"].as_f64().unwrap() >= 29.0, "start ignored: {s}");
+        assert!(s["duration"].as_f64().unwrap() > 200.0);
+
+        handle(&m, "/pitch", json!({ "semitones": 2 })).await.unwrap();
+        handle(&m, "/volume", json!({ "volume": 20, "muted": true })).await.unwrap();
+        handle(&m, "/seek", json!({ "time": 100 })).await.unwrap();
+        let s = handle(&m, "/status", Value::Null).await.unwrap();
+        assert!((s["timePos"].as_f64().unwrap() - 100.0).abs() < 3.0, "seek: {s}");
+
+        handle(&m, "/pause", json!({ "paused": true })).await.unwrap();
+        assert_eq!(handle(&m, "/status", Value::Null).await.unwrap()["paused"], true);
+
+        handle(&m, "/stop", Value::Null).await.unwrap();
+        let s = wait_for(&m, |s| s["idle"] == true, 10).await;
+        assert!(s["timePos"].is_null() && s["videoId"].is_null());
+        m.shutdown().await;
+    }
 }
