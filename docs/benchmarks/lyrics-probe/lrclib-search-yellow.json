@@ -1,0 +1,67 @@
+[
+  {
+    "id": 7242265,
+    "name": "Yellow",
+    "trackName": "Yellow",
+    "artistName": "Coldplay",
+    "albumName": "Q Awards: The Album",
+    "duration": 271,
+    "instrumental": false,
+    "hasWordSync": false,
+    "plainLyrics": "Look at the stars\nLook how they shine for you\n\nAnd everything you do\n",
+    "syncedLyrics": "[00:33.44] Look at the stars\n[00:36.18] Look how they shine for you\n[00:41.85] And everything you do\n[00:47.03] Yeah, they were all yellow\n[00:50.13] I came along",
+    "lyricsfile": "[trimmed]"
+  },
+  {
+    "id": 7831633,
+    "name": "Yellow",
+    "trackName": "Yellow",
+    "artistName": "Coldplay",
+    "albumName": "2000's (Hi-Res Masters)",
+    "duration": 267,
+    "instrumental": false,
+    "hasWordSync": true,
+    "plainLyrics": "Look at the stars\nLook how they shine for you\n\nAnd everything you do\n",
+    "syncedLyrics": "[00:33.44] Look at the stars\n[00:36.19] Look how they shine for you\n[00:41.82] And everything you do\n[00:45.01] \n[00:47.04] Yeah, they were all yellow",
+    "lyricsfile": "[trimmed]"
+  },
+  {
+    "id": 8153736,
+    "name": "Yellow",
+    "trackName": "Yellow",
+    "artistName": "Coldplay",
+    "albumName": "100 Greatest Happy Songs",
+    "duration": 267,
+    "instrumental": false,
+    "hasWordSync": true,
+    "plainLyrics": "Look at the stars\nLook how they shine for you\n\nAnd everything you do\n",
+    "syncedLyrics": "[00:33.45] Look at the stars\n[00:36.14] Look how they shine for you\n[00:41.88] And everything you do\n[00:47.05] Yeah, they were all yellow\n[00:50.19] I came along",
+    "lyricsfile": "[trimmed]"
+  },
+  {
+    "id": 8188786,
+    "name": "Yellow",
+    "trackName": "Yellow",
+    "artistName": "Coldplay",
+    "albumName": "Now That's What I Call Music! 46 - CD 1",
+    "duration": 267,
+    "instrumental": false,
+    "hasWordSync": true,
+    "plainLyrics": "Look at the stars\nLook how they shine for you\n\nAnd everything you do\n",
+    "syncedLyrics": "[00:33.45] Look at the stars\n[00:36.15] Look how they shine for you\n[00:41.80] And everything you do\n[00:45.01] \n[00:47.06] Yeah, they were all yellow",
+    "lyricsfile": "[trimmed]"
+  },
+  {
+    "id": 7813918,
+    "name": "Yellow",
+    "trackName": "Yellow",
+    "artistName": "Coldplay",
+    "albumName": "Live 2003",
+    "duration": 270,
+    "instrumental": false,
+    "hasWordSync": false,
+    "plainLyrics": "Look at the stars\nLook how they shine for you\n\nAnd everything you do\n",
+    "syncedLyrics": "[00:33.40] Look at the stars\n[00:36.13] Look how they shine for you\n[00:41.84] And everything you do\n[00:47.06] Yeah, they were all yellow\n[00:50.19] I came along",
+    "lyricsfile": "[trimmed]"
+  }
+]

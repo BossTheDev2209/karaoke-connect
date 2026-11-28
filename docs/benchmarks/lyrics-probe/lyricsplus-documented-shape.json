@@ -1,0 +1,28 @@
+{
+  "_note": "SYNTHETIC. Not a live response. Shape follows PLAN.md / community clients; placeholder text, not real lyrics. Live 200 never observed.",
+  "type": "Word",
+  "lyrics": [
+    {
+      "time": 1000,
+      "duration": 900,
+      "text": "la la",
+      "syllabus": [
+        {
+          "time": 1000,
+          "duration": 400,
+          "text": "la "
+        },
+        {
+          "time": 1400,
+          "duration": 500,
+          "text": "la"
+        }
+      ]
+    },
+    {
+      "time": 3000,
+      "duration": 800,
+      "text": "do re"
+    }
+  ]
+}

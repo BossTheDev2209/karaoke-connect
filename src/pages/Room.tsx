@@ -6,6 +6,10 @@ import { useRoom } from '@/hooks/useRoom';
 import { useYouTubePlayer } from '@/hooks/useYouTubePlayer';
 import { useLyrics } from '@/hooks/useLyrics';
 import { useLyricsPreload } from '@/hooks/useLyricsPreload';
+import { useAudioBridge } from '@/hooks/useAudioBridge';
+import { bridge as bridgeApi, clampSemitones, interpolateBridgeTime, isTrackFinished, isTrackLoaded, isTrackStalled, videoNeedsCorrection } from '@/lib/audioBridge';
+import { sanitizeYouTubeMeta } from '../../supabase/functions/fetch-lyrics/lyricMatch';
+import { initRomanization, containsJapanese } from '@/lib/romanization';
 import { useTheme } from '@/contexts/ThemeContext';
 import { LyricsDisplay } from '@/components/LyricsDisplay';
 import { SingLyrics } from '@/components/SingLyrics';
@@ -179,8 +183,132 @@ const Room = () => {
     if (currentSong) removeSong(currentSong.id);
   }, [currentSong, isClock, removeSong]);
 
+  const bridgeActiveRef = useRef(false);
+  const handleYtEnded = useCallback(() => {
+    if (bridgeActiveRef.current) return; // mpv owns end-of-track while the bridge is active
+    handleVideoEnded();
+  }, [handleVideoEnded]);
+
   const playerVideoId = role === 'remote' ? null : (currentSong?.videoId || null);
-  const { player, isReady, currentTime, duration, isPlaying, play, pause, seekTo, setVolume: setPlayerVolume, mute, unmute, isMuted, enableCaptions, disableCaptions, areCaptionsEnabled, hasCaptionsAvailable } = useYouTubePlayer('youtube-player', playerVideoId, handleStateChange, handleVideoEnded, handleUnplayable);
+  const { player, isReady, currentTime, duration, isPlaying, play, pause, seekTo, setVolume: setPlayerVolume, mute, unmute, enableCaptions, disableCaptions, areCaptionsEnabled, hasCaptionsAvailable } = useYouTubePlayer('youtube-player', playerVideoId, handleStateChange, handleYtEnded, handleUnplayable);
+
+  const audioBridge = useAudioBridge(role, () => {
+    toast({ title: 'Audio bridge disconnected', description: 'Using browser audio' });
+  });
+  // A song mpv could not play stays on browser audio; the next song tries the bridge again.
+  const [failedSongId, setFailedSongId] = useState<string | null>(null);
+  const bridgeOn = audioBridge.active && !(currentSong && currentSong.id === failedSongId);
+  bridgeActiveRef.current = bridgeOn;
+  useEffect(() => { setFailedSongId(null); }, [currentSong?.id, audioBridge.enabled]);
+  const bridgeStalledSinceRef = useRef<number | null>(null);
+  const failBridgeSong = useCallback((songId: string) => {
+    setFailedSongId(songId);
+    toast({ title: "Audio bridge couldn't play this song", description: 'Using browser audio' });
+  }, []);
+  // The user's mute choice, applied to whichever output is audible (the iframe stays muted while bridged).
+  const [userMuted, setUserMuted] = useState(false);
+  const toggleMute = useCallback(() => setUserMuted((m) => !m), []);
+  const bridgeVideoIdRef = useRef<string | null>(null);
+  const bridgeEndedRef = useRef<string | null>(null);
+  const bridgeWasActiveRef = useRef(false);
+  const [pitch, setPitch] = useState(0);
+  const pitchRef = useRef(0);
+  const handleEndedRef = useRef(handleVideoEnded);
+  handleEndedRef.current = handleVideoEnded;
+  const bridgeStatus = audioBridge.status;
+  const audioTime = (bridgeOn ? interpolateBridgeTime(bridgeStatus?.timePos ?? null, bridgeStatus?.paused ?? true, audioBridge.polledAt, Date.now()) : null) ?? currentTime;
+
+  const audioPlay = useCallback(() => {
+    play();
+    if (bridgeActiveRef.current) bridgeApi.pause(false).catch(() => {});
+  }, [play]);
+  const audioPause = useCallback(() => {
+    pause();
+    if (bridgeActiveRef.current) bridgeApi.pause(true).catch(() => {});
+  }, [pause]);
+  const audioSeek = useCallback((t: number) => {
+    seekTo(t);
+    if (bridgeActiveRef.current) bridgeApi.seek(t).catch(() => {});
+  }, [seekTo]);
+
+  // Active bridge: iframe is muted video, mpv plays the audio.
+  useEffect(() => {
+    if (!bridgeOn || !isReady) {
+      if (bridgeWasActiveRef.current) {
+        bridgeWasActiveRef.current = false;
+        bridgeVideoIdRef.current = null;
+        bridgeApi.stop().catch(() => {});
+      }
+      return;
+    }
+    bridgeWasActiveRef.current = true;
+    bridgeStalledSinceRef.current = null;
+    const vid = currentSong?.videoId ?? null;
+    bridgeVideoIdRef.current = vid;
+    bridgeEndedRef.current = null;
+    if (!vid) {
+      bridgeApi.stop().catch(() => {});
+      return;
+    }
+    const start = expectedPosition(playbackState, Date.now());
+    const songId = currentSong.id;
+    bridgeApi.play(vid, start, !playbackState.isPlaying, volume, userMuted).catch(() => {
+      if (bridgeVideoIdRef.current === vid) failBridgeSong(songId);
+    });
+    if (pitchRef.current !== 0) {
+      pitchRef.current = 0;
+      setPitch(0);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bridgeOn, isReady, currentSong?.id]);
+
+  // Route mute and volume to the audible output.
+  useEffect(() => {
+    if (!isReady) return;
+    if (bridgeOn) {
+      mute();
+      bridgeApi.volume(volume, userMuted).catch(() => {});
+    } else if (userMuted) {
+      mute();
+    } else {
+      unmute();
+    }
+  }, [isReady, bridgeOn, userMuted, volume, mute, unmute]);
+
+  // Leaving the room page must not leave mpv playing (and holding the device exclusively).
+  useEffect(() => () => {
+    if (bridgeWasActiveRef.current) bridgeApi.stop().catch(() => {});
+  }, []);
+
+  // Each poll: video follows mpv; mpv end-of-track advances the queue once.
+  useEffect(() => {
+    const s = audioBridge.status;
+    if (!bridgeOn || !s) return;
+    if (s.videoId === bridgeVideoIdRef.current && player) {
+      const buffering = player.getPlayerState?.() === window.YT?.PlayerState?.BUFFERING;
+      if (!buffering && s.timePos != null && videoNeedsCorrection(player.getCurrentTime(), s.timePos)) seekTo(s.timePos);
+    }
+    if (isTrackFinished(s, bridgeVideoIdRef.current) && bridgeEndedRef.current !== s.videoId) {
+      bridgeEndedRef.current = s.videoId;
+      handleEndedRef.current();
+    }
+    const expected = bridgeVideoIdRef.current;
+    if (!currentSong || !expected || bridgeEndedRef.current === expected || isTrackLoaded(s, expected)) {
+      bridgeStalledSinceRef.current = null;
+    } else {
+      bridgeStalledSinceRef.current ??= Date.now();
+      if (isTrackStalled(s, expected, Date.now() - bridgeStalledSinceRef.current)) failBridgeSong(currentSong.id);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audioBridge.status]);
+
+  const handlePitch = useCallback((n: number) => {
+    const v = clampSemitones(n);
+    pitchRef.current = v;
+    setPitch(v);
+    if (bridgeActiveRef.current) bridgeApi.pitch(v).catch(() => {});
+  }, []);
+
   const currentTimeRef = useRef(currentTime);
   livePlaybackRef.current = () => ({
     ...playbackState,
@@ -189,8 +317,8 @@ const Room = () => {
   });
 
   useEffect(() => {
-    currentTimeRef.current = currentTime;
-  }, [currentTime]);
+    currentTimeRef.current = audioTime;
+  }, [audioTime]);
 
   // Remotes have no player; tick a local clock so lyrics + the scrubber advance.
   const [, setRemoteTick] = useState(0);
@@ -202,34 +330,34 @@ const Room = () => {
 
   const effectiveTime = role === 'remote'
     ? expectedPosition(playbackState, Date.now())
-    : currentTime;
+    : audioTime;
   const effectiveIsPlaying = role === 'remote' ? playbackState.isPlaying : isPlaying;
 
   // Players follow shared play/pause, including clock commands sent by remotes.
   useEffect(() => {
     if (role === 'remote' || !isReady) return;
-    if (playbackState.isPlaying && !isPlaying) play();
-    if (!playbackState.isPlaying && isPlaying) pause();
-  }, [role, isReady, playbackState.isPlaying, isPlaying, play, pause]);
+    if (playbackState.isPlaying && !isPlaying) audioPlay();
+    if (!playbackState.isPlaying && isPlaying) audioPause();
+  }, [role, isReady, playbackState.isPlaying, isPlaying, audioPlay, audioPause]);
 
   // Followers: seek back onto the shared timeline when drift is audible.
   useEffect(() => {
     if (isClock || role === 'remote' || !isReady || !playbackState.isPlaying) return;
     const id = window.setInterval(() => {
       const expected = expectedPosition(playbackState, Date.now());
-      const local = player?.getCurrentTime?.() ?? currentTimeRef.current;
+      const local = bridgeActiveRef.current ? currentTimeRef.current : (player?.getCurrentTime?.() ?? currentTimeRef.current);
       const buffering = player?.getPlayerState?.() === window.YT?.PlayerState?.BUFFERING;
       if (!buffering && shouldCorrect(local, expected)) {
-        seekTo(expected);
+        audioSeek(expected);
       }
     }, 1000);
     return () => clearInterval(id);
-  }, [isClock, role, isReady, playbackState, player, seekTo]);
+  }, [isClock, role, isReady, playbackState, player, audioSeek]);
 
   const remainingSeconds = duration > 0 ? Math.ceil(duration - currentTime) : null;
   const showCountdown = isPlaying && remainingSeconds !== null && remainingSeconds > 0 && remainingSeconds <= 5;
 
-  const { getStatusForSong, getLyricsForSong } = useLyricsPreload(queue, playbackState.currentSongIndex);
+  const { getStatusForSong, getLyricsForSong, refetch: refetchLyrics } = useLyricsPreload(queue, playbackState.currentSongIndex);
   const preloadedLyrics = currentSong ? getLyricsForSong(currentSong.id) : undefined;
 
   const { lyrics, currentLineIndex, isLoading: lyricsLoading, error: lyricsError, offset: lyricsOffset, setOffset: setLyricsOffset, isSynced: lyricsSynced, source: lyricsSource } = useLyrics(
@@ -238,9 +366,23 @@ const Room = () => {
     effectiveTime,
     preloadedLyrics
   );
+  const lyricsInitialQuery = useMemo(() => {
+    if (!currentSong) return undefined;
+    const m = sanitizeYouTubeMeta(currentSong.title, currentSong.artist, currentSong.duration);
+    return { title: m.title, artist: m.artist };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSong?.title, currentSong?.artist, currentSong?.duration]);
+  const handleLyricsResearch = (o: { provider?: string; query?: { title: string; artist?: string } }) => {
+    if (currentSong) refetchLyrics(currentSong, o);
+  };
   const fullscreenLyric = lyricsSynced && currentLineIndex >= 0
     ? lyrics[currentLineIndex]?.text
     : null;
+
+  // Start the ~5 s Kuromoji dictionary load before the user toggles Romaji
+  useEffect(() => {
+    if (lyrics.some((l) => containsJapanese(l.text))) initRomanization().catch(() => {});
+  }, [lyrics]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -325,37 +467,37 @@ const Room = () => {
 
   const applyPlayerCommand = useCallback((cmd: PlayerCommand) => {
     if (cmd.action === 'seek_to' && typeof cmd.value === 'number') {
-      seekTo(cmd.value);
+      audioSeek(cmd.value);
       if (isClock) updatePlayback({ currentTime: cmd.value });
     } else if (cmd.action === 'cinema') {
       setCinema(!!cmd.value);
     } else if (cmd.action === 'lyrics') {
       setShowStageLyrics(!!cmd.value);
     }
-  }, [isClock, seekTo, updatePlayback]);
+  }, [isClock, audioSeek, updatePlayback]);
   playerCommandHandlerRef.current = applyPlayerCommand;
 
   const handlePlayPause = useCallback(() => {
     if (!currentSong) return; // nothing to play with an empty queue
     if (effectiveIsPlaying) {
-      pause();
+      audioPause();
       updatePlayback({ isPlaying: false, currentTime: effectiveTime });
     } else {
-      play();
+      audioPlay();
       updatePlayback({ isPlaying: true, currentTime: effectiveTime });
     }
-  }, [currentSong, effectiveIsPlaying, effectiveTime, pause, play, updatePlayback]);
+  }, [currentSong, effectiveIsPlaying, effectiveTime, audioPause, audioPlay, updatePlayback]);
 
   const handleSeek = useCallback((time: number) => {
     if (!currentSong) return;
-    seekTo(time);
+    audioSeek(time);
     if (role === 'remote') {
       sendPlayerCommand({ action: 'seek_to', value: time });
     }
     if (isClock || role === 'remote') {
       updatePlayback({ currentTime: time });
     }
-  }, [currentSong, isClock, role, seekTo, sendPlayerCommand, updatePlayback]);
+  }, [currentSong, isClock, role, audioSeek, sendPlayerCommand, updatePlayback]);
 
   const handleRemoteCinemaToggle = useCallback(() => {
     const next = !remoteCinema;
@@ -492,6 +634,8 @@ const Room = () => {
             error={lyricsError}
             isSynced={lyricsSynced}
             source={lyricsSource}
+            onResearch={handleLyricsResearch}
+            initialQuery={lyricsInitialQuery}
             offset={lyricsOffset}
             onOffsetChange={setLyricsOffset}
             onSeek={handleSeek}
@@ -588,7 +732,7 @@ const Room = () => {
           <section className="border-b border-white/10 py-4">
             <PlayerControls
               isPlaying={effectiveIsPlaying}
-              isMuted={isMuted}
+              isMuted={userMuted}
               volume={volume}
               currentTime={effectiveTime}
               duration={duration}
@@ -599,7 +743,7 @@ const Room = () => {
               onPrevious={handlePrevious}
               onSeek={handleSeek}
               onVolumeChange={handleVolumeChange}
-              onMuteToggle={isMuted ? unmute : mute}
+              onMuteToggle={toggleMute}
               onSync={handleResync}
               showVolume={false}
               disabled={!currentSong}
@@ -683,6 +827,8 @@ const Room = () => {
               error={lyricsError}
               isSynced={lyricsSynced}
               source={lyricsSource}
+            onResearch={handleLyricsResearch}
+            initialQuery={lyricsInitialQuery}
               offset={lyricsOffset}
               onOffsetChange={setLyricsOffset}
               onSeek={handleSeek}
@@ -690,7 +836,7 @@ const Room = () => {
           </SheetContent>
         </Sheet>
 
-        <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} />
+        <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} pitch={pitch} onPitchChange={handlePitch} />
         <FloatingReactions reactions={reactions} />
       </div>
     );
@@ -1005,10 +1151,10 @@ const Room = () => {
 
           <div className="flex items-center justify-end gap-1">
             <div className="mr-1 hidden items-center gap-1.5 md:flex">
-              <Button variant="ghost" size="icon" onClick={isMuted ? unmute : mute} className="h-8 w-8 rounded-full text-muted-foreground hover:text-foreground" aria-label={isMuted ? 'Unmute' : 'Mute'}>
-                {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              <Button variant="ghost" size="icon" onClick={toggleMute} className="h-8 w-8 rounded-full text-muted-foreground hover:text-foreground" aria-label={userMuted ? 'Unmute' : 'Mute'}>
+                {userMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </Button>
-              <Slider value={[isMuted ? 0 : volume]} max={100} step={1} onValueChange={([v]) => handleVolumeChange(v)} seek className="w-16" aria-label="Volume" />
+              <Slider value={[userMuted ? 0 : volume]} max={100} step={1} onValueChange={([v]) => handleVolumeChange(v)} seek className="w-16" aria-label="Volume" />
             </div>
             <Button
               variant="ghost"
@@ -1047,7 +1193,7 @@ const Room = () => {
         </div>
       </section>
 
-      <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} />
+      <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} pitch={pitch} onPitchChange={handlePitch} />
     </div>
   );
 };

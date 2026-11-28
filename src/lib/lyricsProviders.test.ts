@@ -1,0 +1,193 @@
+import { describe, it, expect } from 'vitest';
+import {
+  msToLrcTag,
+  lyricsPlusToLrc,
+  paxsenixToLrc,
+  scoreLrclib,
+  pickLrclib,
+  withTimeout,
+  runChain,
+  type Fetcher,
+} from '../../supabase/functions/fetch-lyrics/providers';
+import lrclibGetIdol from '../../docs/benchmarks/lyrics-probe/lrclib-get-idol.json';
+import lrclibGetIdolJa from '../../docs/benchmarks/lyrics-probe/lrclib-get-idol-ja.json';
+import lrclibGetYellow from '../../docs/benchmarks/lyrics-probe/lrclib-get-yellow.json';
+import lrclibSearchIdol from '../../docs/benchmarks/lyrics-probe/lrclib-search-q-idol.json';
+import lrclibSearchYellow from '../../docs/benchmarks/lyrics-probe/lrclib-search-yellow.json';
+import lyricsplus404 from '../../docs/benchmarks/lyrics-probe/lyricsplus-404.json';
+import lyricsplusShape from '../../docs/benchmarks/lyrics-probe/lyricsplus-documented-shape.json';
+import paxShape from '../../docs/benchmarks/lyrics-probe/paxsenix-applemusic-documented-shape.json';
+import pax401 from '../../docs/benchmarks/lyrics-probe/paxsenix-401-key-required.json';
+
+describe('msToLrcTag', () => {
+  it('formats ms as [mm:ss.xx]', () => {
+    expect(msToLrcTag(0)).toBe('[00:00.00]');
+    expect(msToLrcTag(62340)).toBe('[01:02.34]');
+    expect(msToLrcTag(3_723_456)).toBe('[62:03.45]'); // minutes may exceed 59, centiseconds truncate
+  });
+  it('supports <> for word tags and clamps negatives', () => {
+    expect(msToLrcTag(1400, '<>')).toBe('<00:01.40>');
+    expect(msToLrcTag(-5)).toBe('[00:00.00]');
+  });
+});
+
+describe('lyricsPlusToLrc', () => {
+  it('converts line-timed lyrics', () => {
+    const lrc = lyricsPlusToLrc({
+      type: 'Line',
+      lyrics: [{ time: 1000, duration: 500, text: 'a' }, { time: 2500, duration: 500, text: 'b' }],
+    });
+    expect(lrc).toBe('[00:01.00]a\n[00:02.50]b');
+  });
+  it('returns null for type None, empty, or the real 404 error body', () => {
+    expect(lyricsPlusToLrc({ type: 'None', lyrics: [] })).toBeNull();
+    expect(lyricsPlusToLrc(null)).toBeNull();
+    expect(lyricsPlusToLrc(lyricsplus404 as never)).toBeNull();
+  });
+  it('builds word tags from syllabus for word-timed lyrics', () => {
+    const lrc = lyricsPlusToLrc({
+      type: 'Word',
+      lyrics: [{
+        time: 1000, duration: 900, text: 'hi you',
+        syllabus: [{ time: 1000, duration: 400, text: 'hi ' }, { time: 1400, duration: 500, text: 'you' }],
+      }],
+    });
+    expect(lrc).toBe('[00:01.00]<00:01.00>hi <00:01.40>you');
+  });
+  it('fixture (documented shape): first line carries word tags', () => {
+    expect(lyricsPlusToLrc(lyricsplusShape as never)?.split('\n')[0]).toBe('[00:01.00]<00:01.00>la <00:01.40>la');
+  });
+});
+
+describe('paxsenixToLrc', () => {
+  it('fixture (documented shape): joins syllable parts into LRC lines', () => {
+    expect(paxsenixToLrc(paxShape)).toBe('[00:01.00]la la\n[00:03.00]do re');
+  });
+  it('does not insert a space before continuation parts', () => {
+    const r = { content: [{ timestamp: 500, text: [{ text: 'Hel', part: false }, { text: 'lo', part: true }, { text: 'world' }] }] };
+    expect(paxsenixToLrc(r)).toBe('[00:00.50]Hello world');
+  });
+  it('returns null for the real 401 body, junk and empty content', () => {
+    expect(paxsenixToLrc(pax401)).toBeNull();
+    expect(paxsenixToLrc(null)).toBeNull();
+    expect(paxsenixToLrc({ content: [] })).toBeNull();
+    expect(paxsenixToLrc({ content: [{ timestamp: 1, text: [] }] })).toBeNull();
+  });
+});
+
+describe('scoreLrclib / pickLrclib', () => {
+  const a = { id: 1, syncedLyrics: null, plainLyrics: 'x', duration: 213 };
+  const b = { id: 2, syncedLyrics: '[00:01.00]x', plainLyrics: 'x', duration: 240 };
+  const c = { id: 3, syncedLyrics: '[00:01.00]x', plainLyrics: 'x', duration: 214 };
+  it('prefers synced, then closest duration', () => {
+    expect(pickLrclib([a, b, c], 213)?.id).toBe(3);
+  });
+  it('rejects synced results more than 10s off when duration is known', () => {
+    expect(scoreLrclib(b, 213)).toBeLessThan(scoreLrclib(a, 213));
+  });
+  it('returns null for an empty list', () => {
+    expect(pickLrclib([], 213)).toBeNull();
+  });
+  it('fixture lrclib-get: real records are synced with fractional-free durations', () => {
+    for (const f of [lrclibGetIdol, lrclibGetIdolJa, lrclibGetYellow]) {
+      expect(f.syncedLyrics.split('\n')[0]).toMatch(/^\[\d\d:\d\d\.\d\d\]/);
+      expect(scoreLrclib(f, 213)).toBeGreaterThan(-1000);
+    }
+    expect(lrclibGetIdol.syncedLyrics.split('\n')[0]).toBe("[00:00.58] Couldn't beat her smile; it stirred up all the media");
+    expect(lrclibGetIdolJa.syncedLyrics.split('\n')[0]).toBe('[00:00.87]無敵の笑顔で荒らすメディア');
+  });
+  it('fixture lrclib-search (Idol, 213s): picks the 213s synced cut over 214s and 226s', () => {
+    const p = pickLrclib(lrclibSearchIdol, 213);
+    expect(p?.duration).toBe(213);
+    expect(p?.syncedLyrics).toBeTruthy();
+  });
+  it('fixture lrclib-search (Yellow, 269s): picks the closest synced cut (270s)', () => {
+    expect(pickLrclib(lrclibSearchYellow, 269)?.duration).toBe(270);
+  });
+});
+
+describe('withTimeout', () => {
+  it('rejects with a timeout error after ms', async () => {
+    await expect(withTimeout((_s) => new Promise(() => {}), 20)).rejects.toThrow(/timeout/i);
+  });
+  it('passes an abort signal that fires on timeout and resolves fast runs', async () => {
+    let sig: AbortSignal | undefined;
+    await expect(withTimeout(async (s) => { sig = s; return 7; }, 50)).resolves.toBe(7);
+    await expect(withTimeout((s) => { sig = s; return new Promise(() => {}); }, 10)).rejects.toThrow();
+    expect(sig?.aborted).toBe(true);
+  });
+  it('aborts when the outer signal aborts', async () => {
+    const outer = new AbortController();
+    const p = withTimeout(() => new Promise(() => {}), 1000, outer.signal);
+    outer.abort();
+    await expect(p).rejects.toThrow();
+  });
+});
+
+describe('runChain', () => {
+  const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const lrc = (s: string) => ({ synced: s, plain: null });
+  const never: Fetcher = () => new Promise(() => {});
+  const miss: Fetcher = async () => null;
+
+  it('respects priority even when a lower-priority provider resolves first', async () => {
+    const out = await runChain(['lyricsplus', 'apple', 'lrclib'], {
+      lyricsplus: async () => { await delay(40); return lrc('LP'); },
+      apple: async () => lrc('AP'),
+      lrclib: async () => lrc('LB'),
+    }, 1000);
+    expect(out.result?.source).toBe('lyricsplus');
+    expect(out.attempts.map((a) => a.provider)).toEqual(['lyricsplus']);
+  });
+  it('falls through misses, errors and skips to the first synced hit', async () => {
+    const out = await runChain(['lyricsplus', 'apple', 'lrclib'], {
+      lyricsplus: async () => { throw new Error('HTTP 503'); },
+      apple: async () => 'skipped',
+      lrclib: async () => lrc('LB'),
+    }, 1000);
+    expect(out.result?.source).toBe('lrclib');
+    expect(out.attempts.map((a) => a.status)).toEqual(['error', 'skipped', 'hit']);
+  });
+  it('uses plain only after every synced attempt fails, earliest plain wins', async () => {
+    const out = await runChain(['lyricsplus', 'apple', 'lrclib'], {
+      lyricsplus: miss,
+      apple: async () => ({ synced: null, plain: 'plain-apple' }),
+      lrclib: async () => ({ synced: null, plain: 'plain-lb' }),
+    }, 1000);
+    expect(out.result).toMatchObject({ source: 'apple', plain: 'plain-apple', synced: null });
+    expect(out.attempts.map((a) => a.status)).toEqual(['miss', 'miss', 'miss']);
+  });
+  it('does not take plain from an earlier provider over a later synced hit', async () => {
+    const out = await runChain(['apple', 'lrclib'], {
+      lyricsplus: miss,
+      apple: async () => ({ synced: null, plain: 'plain' }),
+      lrclib: async () => lrc('LB'),
+    }, 1000);
+    expect(out.result?.source).toBe('lrclib');
+    expect(out.result?.synced).toBe('LB');
+  });
+  it('reports timeout and aborts the hung fetch signal', async () => {
+    let sig: AbortSignal | undefined;
+    const out = await runChain(['lyricsplus', 'lrclib'], {
+      lyricsplus: (s) => { sig = s; return never(s); },
+      apple: miss,
+      lrclib: async () => lrc('LB'),
+    }, 20);
+    expect(out.attempts.map((a) => a.status)).toEqual(['timeout', 'hit']);
+    expect(sig?.aborted).toBe(true);
+  });
+  it('aborts lower-priority providers once a synced hit wins', async () => {
+    let sig: AbortSignal | undefined;
+    await runChain(['lyricsplus', 'lrclib'], {
+      lyricsplus: async () => lrc('LP'),
+      apple: miss,
+      lrclib: (s) => { sig = s; return never(s); },
+    }, 1000);
+    expect(sig?.aborted).toBe(true);
+  });
+  it('returns null result with all attempts when nothing hits', async () => {
+    const out = await runChain(['apple', 'lrclib'], { lyricsplus: miss, apple: async () => 'skipped', lrclib: miss }, 1000);
+    expect(out.result).toBeNull();
+    expect(out.attempts.map((a) => a.status)).toEqual(['skipped', 'miss']);
+  });
+});

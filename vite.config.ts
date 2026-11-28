@@ -12,6 +12,11 @@ export default defineConfig(() => ({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      // kuromoji's DictionaryLoader calls path.join in the browser
+      path: "path-browserify",
     },
+  },
+  optimizeDeps: {
+    include: ["kuroshiro", "kuroshiro-analyzer-kuromoji", "kuromoji", "kuromoji/src/loader/BrowserDictionaryLoader"],
   },
 }));

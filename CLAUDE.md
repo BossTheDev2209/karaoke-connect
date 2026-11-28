@@ -15,13 +15,13 @@ bun run lint         # eslint over the repo
 bun run preview      # serve the built dist/
 ```
 
-There is **no test runner and no typecheck script** configured. `tsconfig` is intentionally loose (`strictNullChecks: false`, `noImplicitAny: false`, `noUnusedLocals: false`) — do not assume strict-mode guarantees.
+Tests run with **Vitest** (`bun run test`, `bun run test:watch`; files are `src/**/*.test.ts`, and they also import the pure edge-function helpers `lyricMatch.ts` / `providers.ts`). There is **no typecheck script**. `tsconfig` is intentionally loose (`strictNullChecks: false`, `noImplicitAny: false`, `noUnusedLocals: false`) — do not assume strict-mode guarantees.
 
 Supabase edge functions live in `supabase/functions/` and run on Deno (not bundled by Vite). They are deployed via the Supabase CLI (`supabase functions deploy <name>`), not built locally.
 
 ## Environment
 
-Frontend reads `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_SUPABASE_PROJECT_ID` from `.env`. Edge functions read secrets from the Deno env (set via Supabase, not `.env`): `YOUTUBE_API_KEY` (required for search) and `GENIUS_API_KEY` (optional lyrics fallback).
+Frontend reads `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_SUPABASE_PROJECT_ID` from `.env`. Edge functions read secrets from the Deno env (set via Supabase, not `.env`): `YOUTUBE_API_KEY` (required for search), `PAXSENIX_API_KEY` (optional; without it the Apple Music lyrics provider is skipped) and `LYRICS_PROVIDER_TIMEOUT_MS` (optional, per-provider timeout, default 12000).
 
 ## Architecture
 
@@ -45,14 +45,14 @@ When the local user plays/pauses/seeks/skips, Room calls the player method **and
 
 ### Lyrics pipeline (two-layer: preload + active)
 
-- [useLyricsPreload.ts](src/hooks/useLyricsPreload.ts) eagerly fetches lyrics for the current song, the next song, then up to ~5 ahead, keyed by `song.id`, with a `pending|loading|loaded|error|not_found` status map.
+- [useLyricsPreload.ts](src/hooks/useLyricsPreload.ts) eagerly fetches lyrics for the current song, the next song, then up to ~5 ahead, keyed by `song.id`, with a `pending|loading|loaded|error|not_found` status map. The shared `loadLyrics` checks the localStorage cache first ([lyricsCache.ts](src/lib/lyricsCache.ts), keys `kc:lyrics:v1:<videoId>`, 30-day TTL, 1-day TTL for not-found, 200-entry LRU). `refetch(song, { provider, query })` bypasses the cache for the manual "search again" popover in `LyricsDisplay`; a per-song ticket drops stale responses.
 - [useLyrics.ts](src/hooks/useLyrics.ts) consumes that preloaded data for the current song (falling back to a direct fetch only if no preload exists). It parses LRC synced timestamps (`[mm:ss.xx]`) vs. plain text, and finds the active line via **binary search** over `currentTime`, adjusted by a user `offset`. Plain (unsynced) lyrics get `time: 0` and won't highlight.
-- Both call the **`fetch-lyrics`** edge function ([supabase/functions/fetch-lyrics/index.ts](supabase/functions/fetch-lyrics/index.ts)): LRCLIB is primary, Genius is fallback. It contains a large Thai-artist romanization mapping table and Thai/non-Thai text splitting to improve matching of Thai songs.
+- Both call the **`fetch-lyrics`** edge function ([supabase/functions/fetch-lyrics/index.ts](supabase/functions/fetch-lyrics/index.ts)): it sanitizes the YouTube title/channel (`sanitizeYouTubeMeta` in `lyricMatch.ts`), then starts all providers in parallel, each with its own timeout, and takes the first synced hit in priority order: LyricsPlus, Paxsenix (Apple Music, needs `PAXSENIX_API_KEY`), LRCLIB; plain lyrics are used only if none is synced. The response includes `source` and per-provider `attempts`. LRCLIB must not be sent `Lrclib-App-Id` (401). Matching is algorithmic only; there is no per-artist table and no Genius.
 - Song search hits the **`youtube-search`** edge function ([supabase/functions/youtube-search/index.ts](supabase/functions/youtube-search/index.ts)).
 
 ### Client-side CJK romanization
 
-[romanization.ts](src/lib/romanization.ts) romanizes lyric lines in the browser. Japanese uses Kuroshiro (lazy-loaded, with a Kuromoji analyzer reading dictionaries from `/dict/` in `public/`) and falls back to Wanakana for kana when Kuroshiro init fails; Chinese uses `pinyin-pro`; Korean uses a hand-rolled Hangul-decomposition romanizer. All heavy libs are dynamically `import()`ed to keep them out of the initial bundle. `initRomanization` is a guarded singleton — don't add a second init path.
+[romanization.ts](src/lib/romanization.ts) romanizes lyric lines in the browser. Japanese uses Kuroshiro (lazy-loaded, with a Kuromoji analyzer reading dictionaries from `/dict/` in `public/`) and falls back to Wanakana for kana when Kuroshiro init fails; Chinese uses `pinyin-pro`; Korean uses a hand-rolled Hangul-decomposition romanizer. All heavy libs are dynamically `import()`ed to keep them out of the initial bundle. `initRomanization` is a guarded singleton — don't add a second init path. Dictionary files are copied to `public/dict/` by `scripts/copy-kuromoji-dict.mjs` (`postinstall`). `patchKuromojiLoader()` overrides kuromoji's `BrowserDictionaryLoader.loadArrayBuffer` so a `.gz` that the host already inflated is not gunzipped twice; it relies on the loader being one shared module instance (`optimizeDeps.include` in `vite.config.ts`, so after changing it run `vite --force`). `path` is aliased to `path-browserify` because kuromoji calls `path.join` in the browser.
 
 ### Theming derives from the video
 

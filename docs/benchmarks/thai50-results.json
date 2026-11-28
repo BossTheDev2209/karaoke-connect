@@ -1,0 +1,796 @@
+{
+  "summary": {
+    "artists": 50,
+    "withGroundTruth": 48,
+    "appFound": 48,
+    "appCorrect": 48,
+    "wrong": 0,
+    "missed": 0,
+    "noGroundTruth": 2,
+    "recallVsLrclibPct": 100
+  },
+  "rows": [
+    {
+      "artist": "Bodyslam",
+      "groundTruth": {
+        "artistName": "Bodyslam",
+        "trackName": "Sticker",
+        "synced": false
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Bodyslam",
+        "trackName": "Sticker",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Cocktail",
+      "groundTruth": {
+        "artistName": "The Stranglers",
+        "trackName": "Cocktail Nubiles",
+        "synced": false
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "The Stranglers",
+        "trackName": "Cocktail Nubiles",
+        "synced": false
+      },
+      "note": ""
+    },
+    {
+      "artist": "Three Man Down",
+      "groundTruth": {
+        "artistName": "Three Man Down",
+        "trackName": "พาเธอหนีไป",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Three Man Down",
+        "trackName": "พาเธอหนีไป",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Tilly Birds",
+      "groundTruth": {
+        "artistName": "Tilly Birds",
+        "trackName": "ขอให้เธอโชคดี (Send You Off)",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Tilly Birds",
+        "trackName": "ขอให้เธอโชคดี (Send You Off)",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Bowkylion",
+      "groundTruth": {
+        "artistName": "BOWKYLION",
+        "trackName": "ก่อนใคร",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "BOWKYLION",
+        "trackName": "ก่อนใคร",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Potato",
+      "groundTruth": {
+        "artistName": "LaToya Jackson",
+        "trackName": "Hot Potato",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "LaToya Jackson",
+        "trackName": "Hot Potato",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Getsunova",
+      "groundTruth": {
+        "artistName": "Getsunova",
+        "trackName": "แตกต่างเหมือนกัน",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Getsunova",
+        "trackName": "แตกต่างเหมือนกัน",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Scrubb",
+      "groundTruth": {
+        "artistName": "Scrubb",
+        "trackName": "อยู่อยู่ (JuJu)",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Scrubb",
+        "trackName": "อยู่อยู่ (JuJu)",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Slot Machine",
+      "groundTruth": {
+        "artistName": "Slot Machine",
+        "trackName": "Chan Chao (Goodbye)",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Slot Machine",
+        "trackName": "Chan Chao (Goodbye)",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Big Ass",
+      "groundTruth": {
+        "artistName": "Big Ass",
+        "trackName": "เล่นของสูง",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Big Ass",
+        "trackName": "เล่นของสูง",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Labanoon",
+      "groundTruth": {
+        "artistName": "Labanoon",
+        "trackName": "คนตัวดำ",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Labanoon",
+        "trackName": "คนตัวดำ",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Klear",
+      "groundTruth": {
+        "artistName": "KLEAR",
+        "trackName": "หนี",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "KLEAR",
+        "trackName": "หนี",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Paradox",
+      "groundTruth": {
+        "artistName": "Paradox",
+        "trackName": "Apophis",
+        "synced": false
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Paradox",
+        "trackName": "Apophis",
+        "synced": false
+      },
+      "note": ""
+    },
+    {
+      "artist": "Polycat",
+      "groundTruth": {
+        "artistName": "Polycat",
+        "trackName": "ดูดี (Pretty ...Good)",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Polycat",
+        "trackName": "ดูดี (Pretty ...Good)",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Lomosonic",
+      "groundTruth": {
+        "artistName": "F.HERO feat. BOY Lomosonic",
+        "trackName": "Michael Collins",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "F.HERO feat. BOY Lomosonic",
+        "trackName": "Michael Collins",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Season Five",
+      "groundTruth": {
+        "artistName": "Namm Ronnadet feat. เอก Season Five & Ink Waruntorn",
+        "trackName": "เพลงรักเพลงแรก",
+        "synced": false
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Namm Ronnadet feat. เอก Season Five & Ink Waruntorn",
+        "trackName": "เพลงรักเพลงแรก",
+        "synced": false
+      },
+      "note": ""
+    },
+    {
+      "artist": "25 Hours",
+      "groundTruth": {
+        "artistName": "25 Hours",
+        "trackName": "คิดเหมือนกันหรือเปล่า",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "25 Hours",
+        "trackName": "คิดเหมือนกันหรือเปล่า",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Singto Numchok",
+      "groundTruth": {
+        "artistName": "Singto Numchok",
+        "trackName": "อาย",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Singto Numchok",
+        "trackName": "อาย",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Stamp",
+      "groundTruth": {
+        "artistName": "Lilys",
+        "trackName": "Bring Up The Stamp",
+        "synced": false
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Lilys",
+        "trackName": "Bring Up The Stamp",
+        "synced": false
+      },
+      "note": ""
+    },
+    {
+      "artist": "Palmy",
+      "groundTruth": {
+        "artistName": "Palmy",
+        "trackName": "Butterfly",
+        "synced": false
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Palmy",
+        "trackName": "BUTTERFLY",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Ink Waruntorn",
+      "groundTruth": {
+        "artistName": "Ink Waruntorn",
+        "trackName": "CALL ME (JP Ver.)",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Ink Waruntorn",
+        "trackName": "CALL ME (JP Ver.)",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Violette Wautier",
+      "groundTruth": {
+        "artistName": "Violette Wautier",
+        "trackName": "เป็นเธอ ( Brighter Sky )",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Violette Wautier",
+        "trackName": "เป็นเธอ ( Brighter Sky )",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Phum Viphurit",
+      "groundTruth": {
+        "artistName": "So!YoON! feat. Phum Viphurit",
+        "trackName": "Wings",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "So!YoON! feat. Phum Viphurit",
+        "trackName": "Wings",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Jeff Satur",
+      "groundTruth": {
+        "artistName": "Jeff Satur",
+        "trackName": "Why Don't You Stay (WorldTour Ver.)",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Jeff Satur",
+        "trackName": "Why Don't You Stay (WorldTour Ver.)",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Billkin",
+      "groundTruth": {
+        "artistName": "Ink Waruntorn feat. Billkin",
+        "trackName": "แปลไม่ออก - LIVE SESSION",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Ink Waruntorn & Billkin",
+        "trackName": "แปลไม่ออก (LIVE SESSION)",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "PP Krit",
+      "groundTruth": {
+        "artistName": "PP Krit",
+        "trackName": "ห่มผ้า (Hold Me Tight) - From แปลรักฉันด้วยใจเธอ Part 2",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "PP KRIT",
+        "trackName": "ห่มผ้า (Hold Me Tight) (From แปลรักฉันด้วยใจเธอ Part 2)",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Nont Tanont",
+      "groundTruth": {
+        "artistName": "NONT TANONT",
+        "trackName": "คนใหม่ - New Me",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "NONT TANONT",
+        "trackName": "คนใหม่ (New Me)",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "The TOYS",
+      "groundTruth": {
+        "artistName": "The Toys",
+        "trackName": "What's Wrong With Me Baby",
+        "synced": false
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "The Toys",
+        "trackName": "What's Wrong With Me Baby",
+        "synced": false
+      },
+      "note": ""
+    },
+    {
+      "artist": "Whal & Dolph",
+      "groundTruth": {
+        "artistName": "Whal & Dolph",
+        "trackName": "ดีใจรึเปล่า",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Whal & Dolph",
+        "trackName": "ดีใจรึเปล่า",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Safeplanet",
+      "groundTruth": {
+        "artistName": "Safeplanet",
+        "trackName": "พริบตา",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Safeplanet",
+        "trackName": "พริบตา",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Mean",
+      "groundTruth": {
+        "artistName": "Wu-Tang Clan feat. Method Man, R-Mean & Mzee Jones",
+        "trackName": "G'd up (feat. Method Man, R-Mean and Mzee Jones)",
+        "synced": false
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Wu-Tang Clan",
+        "trackName": "G'd up (feat. Method Man, R-Mean and Mzee Jones)",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Tattoo Colour",
+      "groundTruth": {
+        "artistName": "Dept feat. RUZZY TATTOO COLOUR",
+        "trackName": "I Feel Something Like That",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Dept feat. RUZZY TATTOO COLOUR",
+        "trackName": "I Feel Something Like That",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "The Mousses",
+      "groundTruth": {
+        "artistName": "The Mousses",
+        "trackName": "ลัก",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "The Mousses",
+        "trackName": "ลัก",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Lipta",
+      "groundTruth": {
+        "artistName": "Lipta",
+        "trackName": "Bad Luck (feat. The TOYS)",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Lipta",
+        "trackName": "Bad Luck (feat. The TOYS)",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Gym and Swim",
+      "groundTruth": {
+        "artistName": "Gym and Swim",
+        "trackName": "Round and Round",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Gym and Swim",
+        "trackName": "Round and Round",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Da Endorphine",
+      "groundTruth": {
+        "artistName": "Pop Pongkool feat. Da Endorphine",
+        "trackName": "สลักจิต (feat. ดา เอ็นโดรฟิน)",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Pop Pongkool feat. Da Endorphine",
+        "trackName": "สลักจิต (feat. ดา เอ็นโดรฟิน)",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Peck Palitchoke",
+      "groundTruth": {
+        "artistName": "Peck Palitchoke",
+        "trackName": "มีหัวใจแต่ไม่อยากรัก",
+        "synced": false
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Peck Palitchoke",
+        "trackName": "มีหัวใจแต่ไม่อยากรัก",
+        "synced": false
+      },
+      "note": ""
+    },
+    {
+      "artist": "Bird Thongchai",
+      "groundTruth": {
+        "artistName": "Bird Thongchai",
+        "trackName": "ก็เลิกกันแล้ว",
+        "synced": false
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Bird Thongchai",
+        "trackName": "ก็เลิกกันแล้ว",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Serious Bacon",
+      "groundTruth": {
+        "artistName": "SERIOUS BACON",
+        "trackName": "1001 (You're Lovely)",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "SERIOUS BACON",
+        "trackName": "1001 (You're Lovely)",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Numcha",
+      "groundTruth": {
+        "artistName": "Numcha feat. Tseng Kuo Hung",
+        "trackName": "Merry Midnight (feat. Tseng Kuo Hung)",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Numcha feat. Tseng Kuo Hung",
+        "trackName": "Merry Midnight (feat. Tseng Kuo Hung)",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Valentina Ploy",
+      "groundTruth": {
+        "artistName": "Moira Dela Torre feat. Yura Yunita, Valentina Ploy, DOLLA, Haneri, Haven, Jayda, Jona, Kyla, KZ Tandingan, Lesha, Rinni Wulandari, Shalma Eliana & Xela",
+        "trackName": "Heal",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Moira Dela Torre feat. Yura Yunita, Valentina Ploy, DOLLA, Haneri, Haven, Jayda, Jona, Kyla, KZ Tandingan, Lesha, Rinni Wulandari, Shalma Eliana & Xela",
+        "trackName": "Heal",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Wonderframe",
+      "groundTruth": {
+        "artistName": "F.HERO feat. Wonderframe",
+        "trackName": "โสด up Skill",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "F.HERO feat. Wonderframe",
+        "trackName": "โสด up Skill",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Pop Pongkool",
+      "groundTruth": {
+        "artistName": "Pop Pongkool feat. Da Endorphine",
+        "trackName": "สลักจิต (feat. ดา เอ็นโดรฟิน)",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Pop Pongkool feat. Da Endorphine",
+        "trackName": "สลักจิต (feat. ดา เอ็นโดรฟิน)",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Zweed n' Roll",
+      "groundTruth": {
+        "artistName": "ZWEED N' ROLL",
+        "trackName": "Zweed n’ Roll - Diary [Bonus Track]",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Zweed n Roll",
+        "trackName": "Diary",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Only Monday",
+      "groundTruth": {
+        "artistName": "ALMOST MONDAY",
+        "trackName": "only wanna dance",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "almost monday",
+        "trackName": "only wanna dance",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": "Atom Chanagun",
+      "groundTruth": null,
+      "appFound": false,
+      "correct": false,
+      "note": "no LRCLIB ground truth"
+    },
+    {
+      "artist": "Musketeers",
+      "groundTruth": {
+        "artistName": "Musketeers feat. AzMo",
+        "trackName": "Danko",
+        "synced": false
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Musketeers",
+        "trackName": "Danko",
+        "synced": false
+      },
+      "note": ""
+    },
+    {
+      "artist": "Yes Indeed",
+      "groundTruth": {
+        "artistName": "Lil Baby feat. Drake",
+        "trackName": "Yes Indeed",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Lil Baby feat. Drake",
+        "trackName": "Yes Indeed",
+        "synced": true
+      },
+      "note": ""
+    },
+    {
+      "artist": " Punkko",
+      "groundTruth": null,
+      "appFound": false,
+      "correct": false,
+      "note": "no LRCLIB ground truth"
+    },
+    {
+      "artist": "Tian",
+      "groundTruth": {
+        "artistName": "Royal & the Serpent & Chri$tian Gate$",
+        "trackName": "overwhelmed",
+        "synced": true
+      },
+      "appFound": true,
+      "correct": true,
+      "appBest": {
+        "artistName": "Royal & the Serpent & Chri$tian Gate$",
+        "trackName": "overwhelmed",
+        "synced": true
+      },
+      "note": ""
+    }
+  ]
+}

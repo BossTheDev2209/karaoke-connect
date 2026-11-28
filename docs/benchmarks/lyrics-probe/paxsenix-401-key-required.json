@@ -1,0 +1,6 @@
+{
+  "creator": "@PaxSenix",
+  "ok": false,
+  "error": "key_required",
+  "message": "API key is required to create a request."
+}

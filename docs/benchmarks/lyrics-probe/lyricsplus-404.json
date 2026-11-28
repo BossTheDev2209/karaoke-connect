@@ -1,0 +1,37 @@
+{
+  "_note": "Real response from lyricsplus.binimum.org (title=Idol, artist=YOASOBI, duration=213) on 2026-11-28. Every query tried returned this 404 shape; a 200 success was never observed.",
+  "error": {
+    "message": "Lyrics not found in sources: qapple, qq, deezer",
+    "status": 404,
+    "details": {
+      "searchedSources": [
+        "qapple",
+        "qq",
+        "deezer"
+      ],
+      "songInfo": {
+        "title": "Idol",
+        "artist": "YOASOBI",
+        "album": ""
+      }
+    }
+  },
+  "processingTime": {
+    "timeElapsed": 375,
+    "totalElapsedMs": 375,
+    "sourcesStatus": {
+      "qapple": {
+        "status": "BAD",
+        "elapsedMs": 43
+      },
+      "qq": {
+        "status": "BAD",
+        "elapsedMs": 375
+      },
+      "deezer": {
+        "status": "BAD",
+        "elapsedMs": 253
+      }
+    }
+  }
+}

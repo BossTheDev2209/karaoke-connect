@@ -1,5 +1,8 @@
 import React from 'react';
-import { Search, Settings } from 'lucide-react';
+import { Minus, Plus, Search, Settings } from 'lucide-react';
+import type { UseAudioBridge } from '@/hooks/useAudioBridge';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -16,9 +19,13 @@ interface RoomSettingsProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   showTrigger?: boolean;
+  /** Player device only; omit on remotes. */
+  audioBridge?: UseAudioBridge;
+  pitch?: number;
+  onPitchChange?: (n: number) => void;
 }
 
-export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, showTrigger = true }) => {
+export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, showTrigger = true, audioBridge, pitch = 0, onPitchChange }) => {
   const { karaokeFilterEnabled, setKaraokeFilterEnabled } = useTheme();
 
   return (
@@ -58,6 +65,52 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
               aria-label="Toggle karaoke search filter"
             />
           </div>
+
+          {audioBridge && (
+            <div className="space-y-3 border-t border-white/10 py-4">
+              <div className="flex items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="text-sm font-medium">Bit-Perfect Audio (WASAPI)</div>
+                  {!audioBridge.available ? (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <p tabIndex={0} className="flex items-center gap-2 text-xs text-muted-foreground">
+                          <span className="h-2 w-2 rounded-full bg-muted-foreground/50" />
+                          Not running
+                        </p>
+                      </TooltipTrigger>
+                      <TooltipContent>Start KaraokeConnect-AudioBridge.exe on this PC</TooltipContent>
+                    </Tooltip>
+                  ) : (
+                    <p className={cn('flex items-center gap-2 text-xs', audioBridge.active ? 'text-neon-green' : 'text-muted-foreground')}>
+                      <span className={cn('h-2 w-2 rounded-full', audioBridge.active ? 'bg-neon-green' : 'bg-muted-foreground/50')} />
+                      {audioBridge.active ? 'Connected' : 'Off'}
+                    </p>
+                  )}
+                </div>
+                <Switch
+                  checked={audioBridge.enabled}
+                  onCheckedChange={audioBridge.setEnabled}
+                  disabled={!audioBridge.available}
+                  aria-label="Toggle bit-perfect audio"
+                />
+              </div>
+              {audioBridge.active && onPitchChange && (
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-xs text-muted-foreground">Pitch (semitones)</span>
+                  <div className="flex items-center gap-2">
+                    <Button variant="outline" size="icon" className="h-7 w-7" aria-label="Lower pitch" disabled={pitch <= -6} onClick={() => onPitchChange(pitch - 1)}>
+                      <Minus className="h-3 w-3" />
+                    </Button>
+                    <span className="w-8 text-center text-sm tabular-nums" aria-live="polite">{pitch > 0 ? `+${pitch}` : pitch}</span>
+                    <Button variant="outline" size="icon" className="h-7 w-7" aria-label="Raise pitch" disabled={pitch >= 6} onClick={() => onPitchChange(pitch + 1)}>
+                      <Plus className="h-3 w-3" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </SheetContent>
     </Sheet>

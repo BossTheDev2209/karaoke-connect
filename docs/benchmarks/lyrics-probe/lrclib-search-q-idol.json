@@ -1,0 +1,67 @@
+[
+  {
+    "id": 36090950,
+    "name": "Idol",
+    "trackName": "Idol",
+    "artistName": "YOASOBI",
+    "albumName": "Idol - YOASOBI",
+    "duration": 213,
+    "instrumental": false,
+    "hasWordSync": true,
+    "plainLyrics": "Couldn't beat her smile; it stirred up all the media\nSecret side, I wanna know it\nSo mysterious\nEven that elusive side, part of her controlled area\nComplete and perfect",
+    "syncedLyrics": "[00:00.58] Couldn't beat her smile; it stirred up all the media\n[00:03.54] Secret side, I wanna know it\n[00:04.89] So mysterious\n[00:06.12] Even that elusive side, part of her controlled area\n[00:09.14] Complete and perfect",
+    "lyricsfile": "[trimmed]"
+  },
+  {
+    "id": 35382007,
+    "name": "Idol",
+    "trackName": "Idol",
+    "artistName": "YOASOBI",
+    "albumName": "YOASOBI",
+    "duration": 214,
+    "instrumental": false,
+    "hasWordSync": true,
+    "plainLyrics": "Couldn't beat her smile; it stirred up all the media\nSecret side, I wanna know it\nSo mysterious\nEven that elusive side, part of her controlled area\nComplete and perfect",
+    "syncedLyrics": "[00:00.58] Couldn't beat her smile; it stirred up all the media\n[00:03.54] Secret side, I wanna know it\n[00:04.89] So mysterious\n[00:06.12] Even that elusive side, part of her controlled area\n[00:09.14] Complete and perfect",
+    "lyricsfile": "[trimmed]"
+  },
+  {
+    "id": 38238690,
+    "name": "アイドル - Idol",
+    "trackName": "アイドル - Idol",
+    "artistName": "YOASOBI",
+    "albumName": "YOASOBI",
+    "duration": 226,
+    "instrumental": false,
+    "hasWordSync": false,
+    "plainLyrics": "無敵の笑顔で荒らすメディア\n知りたいその秘密ミステリアス\n抜けてるとこさえ彼女のエリア\n完璧で嘘つきな君は\n天才的なアイドル様",
+    "syncedLyrics": "[00:00.61]無敵の笑顔で荒らすメディア\n[00:03.32]知りたいその秘密ミステリアス\n[00:05.92]抜けてるとこさえ彼女のエリア\n[00:09.10]完璧で嘘つきな君は\n[00:11.89]天才的なアイドル様",
+    "lyricsfile": "[trimmed]"
+  },
+  {
+    "id": 33357527,
+    "name": "Yoasobi",
+    "trackName": "Yoasobi",
+    "artistName": "IDOL",
+    "albumName": "Idol",
+    "duration": 213,
+    "instrumental": false,
+    "hasWordSync": true,
+    "plainLyrics": "Couldn't beat her smile, it stirred up all the media\nSecret side, I wanna know it\nSo mysterious\nEven that elusive side, part of her controlled area\nComplete and perfect, all you say is a bunch of lies",
+    "syncedLyrics": "[00:00.54] Couldn't beat her smile, it stirred up all the media\n[00:03.52] Secret side, I wanna know it\n[00:05.07] So mysterious\n[00:06.11] Even that elusive side, part of her controlled area\n[00:09.36] Complete and perfect, all you say is a bunch of lies",
+    "lyricsfile": "[trimmed]"
+  },
+  {
+    "id": 8022411,
+    "name": "Idol",
+    "trackName": "Idol",
+    "artistName": "YOASOBI",
+    "albumName": "YOASOBI Songs",
+    "duration": 226,
+    "instrumental": false,
+    "hasWordSync": false,
+    "plainLyrics": "無敵の笑顔で荒らすメディア\n知りたいその秘密ミステリアス\n抜けてるとこさえ彼女のエリア\n完璧で嘘つきな君は\n天才的なアイドル様",
+    "syncedLyrics": "[00:00.89] 無敵の笑顔で荒らすメディア\n[00:03.78] 知りたいその秘密ミステリアス\n[00:06.37] 抜けてるとこさえ彼女のエリア\n[00:09.45] 完璧で嘘つきな君は\n[00:11.80] 天才的なアイドル様",
+    "lyricsfile": "[trimmed]"
+  }
+]

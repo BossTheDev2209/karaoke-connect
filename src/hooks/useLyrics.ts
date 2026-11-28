@@ -1,8 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { LyricLine } from '@/types/karaoke';
-import { supabase } from '@/integrations/supabase/client';
-import { PreloadedLyrics } from './useLyricsPreload';
-import { parsePlainLyrics, parseSyncedLyrics } from '@/lib/lrc';
+import { PreloadedLyrics, loadLyrics } from './useLyricsPreload';
 
 interface UseLyricsReturn {
   lyrics: LyricLine[];
@@ -90,26 +88,11 @@ export const useLyrics = (
       setSource(null);
 
       try {
-        const { data, error: fnError } = await supabase.functions.invoke('fetch-lyrics', {
-          body: { artist, title },
-        });
-
-        if (fnError) throw fnError;
-
-        setSource(data?.source ?? null);
-        if (data.syncedLyrics) {
-          const parsed = parseSyncedLyrics(data.syncedLyrics);
-          setLyrics(parsed);
-          setIsSynced(true);
-        } else if (data.plainLyrics) {
-          const lines = parsePlainLyrics(data.plainLyrics);
-          setLyrics(lines);
-          setIsSynced(false);
-        } else {
-          setLyrics([]);
-          setIsSynced(false);
-          setError('No lyrics found');
-        }
+        const result = await loadLyrics({ artist, title });
+        setSource(result.source);
+        setLyrics(result.lyrics);
+        setIsSynced(result.isSynced);
+        if (result.status === 'not_found') setError('No lyrics found');
       } catch (err) {
         console.error('Error fetching lyrics:', err);
         setError('Could not load lyrics');
