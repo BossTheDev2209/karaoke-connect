@@ -4,7 +4,7 @@ mod navigation;
 mod mpv;
 
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use tauri::webview::NewWindowResponse;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
@@ -81,6 +81,38 @@ async fn bridge(
     mpv::handle(&state, &path, body.unwrap_or(serde_json::Value::Null)).await
 }
 
+/// A downloaded update waiting to be installed on exit.
+static PENDING_UPDATE: Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>> = Mutex::new(None);
+
+/// The updater plugin fails startup without its config, so only register it
+/// when the bundled config carries a non-empty `plugins.updater.pubkey`.
+fn updater_enabled(app: &tauri::App) -> bool {
+    app.config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|u| u.get("pubkey"))
+        .and_then(|k| k.as_str())
+        .is_some_and(|k| !k.trim().is_empty())
+}
+
+/// Background check + download; the install happens in `RunEvent::Exit`. Errors are only logged.
+async fn check_for_update(handle: tauri::AppHandle) {
+    use tauri_plugin_updater::UpdaterExt;
+    let result: Result<(), tauri_plugin_updater::Error> = async {
+        let Some(update) = handle.updater()?.check().await? else {
+            return Ok(());
+        };
+        let bytes = update.download(|_, _| {}, || {}).await?;
+        *PENDING_UPDATE.lock().unwrap() = Some((update, bytes));
+        Ok(())
+    }
+    .await;
+    if let Err(e) = result {
+        eprintln!("[updater] {e}");
+    }
+}
+
 fn main() {
     let app = tauri::Builder::default()
         // single-instance must be registered first
@@ -94,6 +126,9 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![bridge])
         .setup(|app| {
+            if updater_enabled(app) {
+                app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
             let url = app_url();
             let origin = url.origin().ascii_serialization();
             let _ = APP_ORIGIN.set(origin.clone());
@@ -130,6 +165,9 @@ fn main() {
                     NewWindowResponse::Deny
                 })
                 .build()?;
+            if updater_enabled(app) {
+                tauri::async_runtime::spawn(check_for_update(app.handle().clone()));
+            }
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -140,6 +178,11 @@ fn main() {
         if let RunEvent::Exit = event {
             if let Some(m) = handle.try_state::<mpv::MpvManager>() {
                 tauri::async_runtime::block_on(m.shutdown());
+            }
+            if let Some((update, bytes)) = PENDING_UPDATE.lock().unwrap().take() {
+                if let Err(e) = update.install(bytes) {
+                    eprintln!("[updater] install failed: {e}");
+                }
             }
         }
     });
