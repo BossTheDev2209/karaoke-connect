@@ -4,7 +4,7 @@
 
 **Goal:** Queue the original song and sing over it: the Windows app removes the vocals itself, so nobody has to hunt for an instrumental version.
 
-**Revision 2 (2026-12-20):** Agreed with the user: stream while playing instead of processing the whole song first, and offer a quality setting so it also works on a laptop. Tasks 1-5 build the whole-song version, with tested code. **Part 2 (Tasks P1-P5) turns it into the streaming version. Release only after Part 2.** Order: 1-5, P1-P4, 6, 7, 8, P5, 9.
+**Revision 2 (2026-12-20):** Agreed with the user: stream while playing instead of processing the whole song first, and offer a quality setting so it also works on a laptop. Tasks 1-5 build the whole-song version, with tested code. **Part 2 (Tasks P1-P5) turns it into the streaming version. Release only after Part 2.** Order: 1-5, P1-P4, 6, 7, 8, P5, 9. Part 2 was built on 2026-12-20 for the High model only; Balanced, Light, the quality setting and Auto are deferred until the model licences are cleared (Task P1).
 
 **Architecture (Tasks 1-5):** The bundled mpv + yt-dlp decode the song to 44.1 kHz float PCM. A child copy of the app (`--separate`) runs a Mel-Band RoFormer ONNX model on the GPU through DirectML and writes `mix − vocals` as a 32-bit float WAV. The player swaps to that file at the same position. The current song and the next two are prepared ahead, and the original plays until the file is ready.
 
@@ -1068,11 +1068,13 @@ Expected: 55 progress lines ending in `1`, exit code 0, about 45 s on an RTX 407
 
 ---
 
-## Part 2: streaming and quality levels
+## Part 2: streaming (High only built; quality levels deferred)
 
-**Status: design only.** Unlike Tasks 1-5, this code is not written yet. The facts under "Measured" are tested; everything else is design. Write each task test-first against the interfaces given here.
+**Status: High-only streaming is built** (commits on feat/vocal-removal: `dsp.rs` Separator, `vocals.rs` child + worker, `mpv.rs`/`main.rs` wiring). Balanced, Light, the quality setting and Auto are **deferred until the licences are cleared (P1)**; their design below is unchanged and untested. Part 2 replaced these parts of the Task 4/5 code: `Engine`/`running`/`queue` and `run_child`/`separate` in `vocals.rs` (now one worker that owns one long-lived child), the `.tmp` rename (the file has its final name from the start, plus an empty `<id>.ok` when done), `dsp::remove_vocals` (now only a test reference; `dsp::Separator` runs chunk by chunk, in any order) and the `instrumentals` folder in `mpv.rs` (now a closure `Vocals::playable_fn`). The one-shot `--separate <model> <in.pcm> <out.wav>` still works through the same code, so the Task 6 benchmark script is unaffected.
 
 ### Measured
+
+Only the High column is in use. The Balanced and Light columns are measurements for the deferred levels.
 
 | | High | Balanced | Light |
 |---|---|---|---|
@@ -1101,19 +1103,27 @@ Expected: 55 progress lines ending in `1`, exit code 0, about 45 s on an RTX 407
 
 Tested with the bundled mpv: writing while mpv has the file open works, seeking into finished audio works, and so does seeking back to a part rewritten after it was played. mpv reads about **1.2 s ahead**, so a segment must be finished at least that early. If the model falls behind, the singer hears the original vocals for a moment; playback never stalls.
 
-### Timing to expect on this PC, High (estimate)
+### Timing on this PC, High (measured, release exe, 2026-12-20)
 
-| Case | Vocals gone after |
+Machine: i5-13400F, RTX 4070 Ti. The GPU already held 3.6 GB for something else, so a game or browser may have been running. These are times, not limits.
+
+| Case | Time |
 |---|---|
-| Next song in the queue | immediately, already finished |
-| Song picked cold | ~10 s loading (the model loads at the same time) + 1 s for two chunks |
-| Seek into unfinished audio | ~1 s for two chunks + 1.2 s mpv read-ahead |
+| Cold song through the app (real mpv + yt-dlp), request to `live` | 13.6 s |
+| Same, request to `ready` (whole song, 213 s) | 51.2 s |
+| Child alone: start to first progress line (model load + reading the song) | 9.1 s |
+| Child alone: start to first `live` segment | 11.9 s |
+| Seek to 60 % (127.8 s) 5 s after it became live: until that segment is finished and `live` | 2.9 s |
+| Child alone: start to `ready` | 51.9 s |
+| Finished file against the whole-song result `rel.wav` | identical (no difference, better than -60 dB) |
 
-A cold song **starts after its first segments are ready**, as agreed. The old way also needs yt-dlp first, so this adds only about a second.
+The cold song waits for the slower of two things that run at the same time: yt-dlp + decode (about 10 s) and the model load (about 9 s), then about 3 s for the first segments. A song prepared ahead is already finished. Unit tests: 57 pass, 3 are ignored real-hardware tests (`real_mpv_end_to_end`, `real_child_streams_and_matches_the_whole_song`, `real_cold_song_through_the_parent`; they need `KC_REAL_OUT`, `KC_VOCALS_EXE`, `KC_MPV`, `KC_YTDLP`, see the test comments).
 
 ---
 
 ### Task P1: Licences and hosting
+
+**Open.** Needed before Balanced/Light can ship; High does not depend on it.
 
 - [ ] **Step 1: Find out whether the UVR models may be shipped.** UVR says its MIT licence covers the code only and that each model keeps its authors' licence, yet also asks third-party apps using its "code or models" to honour the MIT licence and credit UVR. `TRvlvr/model_repo`, which hosts them, states no licence. The owner should ask the UVR authors (Anjok07, aufr33) in writing.
 - [ ] **Step 2:** If allowed, add both files to the `vocal-model-v1` release with credits. If not, ship High only. For a Balanced replacement on GPUs, evaluate `musetric/mel-band-roformer-duality-kara2-student` (Apache-2.0). No licensed CPU replacement has been found.
@@ -1123,6 +1133,8 @@ Do not read the models from a user's UVR installation.
 ---
 
 ### Task P2: Describe each model in `dsp.rs`
+
+**Deferred** until P1 is cleared. Not built: `dsp.rs` still has the High constants only.
 
 Replace the constants with a value per model:
 
@@ -1147,54 +1159,48 @@ pub static LIGHT: ModelSpec;     // cpu: true
 
 ---
 
-### Task P3: Streaming child process
+### Task P3: Streaming child process (built)
 
-Replaces `separate_cli` and `run_child`. One long-lived child: `--separate-serve`, JSON lines on stdin and stdout.
+One long-lived child, `--separate-serve <model>`, JSON lines on stdin/stdout. It loads the model once. Closing its stdin makes it exit, so an app crash cannot leave it running. It reads commands on a thread and looks at them between chunks (about a second).
 
 | Direction | Line | Meaning |
 |---|---|---|
-| in | `{"open":"<id>","pcm":"…","wav":"…","level":"high"}` | Work on this song now. Replaces the current one |
-| in | `{"at":73.5}` | Playhead moved |
-| out | `{"id":"…","done":12,"of":55,"readyFrom":72.0,"readyTo":96.0}` | Progress, and the finished span around the playhead |
-| out | `{"id":"…","error":"…"}` | This song failed; the child stays up |
+| in | `{"open":"<id>","run":n,"pcm":"…","wav":"…","at":secs}` | Work on this song now. Replaces the current one. `run` is a counter chosen by the app. |
+| in | `{"at":secs}` | Playhead moved. The child answers with a progress line at once. |
+| in | `{"stop":true}` | Drop the current song. |
+| out | `{"run":n,"id":"…","done":d,"of":c,"end":secs,"from":secs,"to":secs}` | Progress. `from`/`to` = the finished span around the playhead, left out while that segment is unfinished. |
+| out | `{"run":n,"id":"…","ready":true}` | Every segment is done and `<id>.ok` is written. |
+| out | `{"run":n,"id":"…","error":"…"}` | This song failed. The child stays up. |
+| out | `{"fatal":"…"}` | The child cannot start (for example no Visual C++ runtime). It exits; the app does not retry. |
 
-- Segment `k` (one overlap step long) needs chunks `k` and `k + 1`. The next chunk is the first one needed at or after `playhead + 1.2 s`; after the end, wrap round to fill gaps.
-- Fade 10 ms between original and instrumental at the edge of an unfinished neighbour, so the switch does not click. Rewrite that edge when the neighbour is done.
-- Windows will not reliably rename a file mpv has open. Use the final name from the start and create an empty `<id>.ok` when every segment is done. At startup delete each `.wav` without `.ok`; eviction deletes both.
-- Put the level in the file name (`<id>.high.wav`), so changing quality never plays a stale file.
-- The song playing now always goes first; prepared songs run only when it is finished. An abandoned song restarts later.
-- The parent kills the child after 60 s without work, and on app exit (the updater must be able to replace the exe). Restart it once if it crashes.
+- Every song line carries `run`, so a stale line is told apart even when the same id was opened again (a deviation from the first design, which tagged by id only).
+- Segment `k` (4 s) needs chunks `k` and `k + 1`. `dsp::next_chunk(done, playhead_segment)` picks the first missing chunk from the playhead on, then wraps to the gaps. The result is bit-identical whatever the order.
+- On open the child writes `<id>.wav` at full length, holding the original mix. An existing file of the right size is kept, not truncated, because mpv may have it open. It then overwrites finished segments in place, flushing file data before a segment is reported.
+- A 10 ms fade joins the original and the instrumental wherever a neighbouring segment is unfinished. The edge is rewritten when the neighbour finishes, so the finished file equals the whole-song result.
+- The app's worker: the first id in the list is the song playing now and preempts anything unfinished. The others follow in order. For a cold song the child and the mpv decode start at the same time. A preempted song is decoded again later.
+- The child is killed after 60 s without work (it holds about 4.3 GB of GPU memory) and in `shutdown()`, which waits until it is gone.
+- A crash or a hung child (no line for 90 s, counted per chunk, not per song) gets one restart for that song. Then the song is `failed` and the rest go on. Asking again after dropping a failed song retries it.
+- Startup deletes `.wav` files without `.ok`, `.ok` files without `.wav`, and leftover `.pcm`. Eviction (oldest played first) deletes both files and never the song just made or the one at the top of the list.
 
-- [ ] **Step 1: Tests first,** for a pure `next_chunk(done: &[bool], playhead_segment: usize) -> Option<usize>`: start of song, after a seek forward, wrap to the gap, all done. With a fake model: every sample equals mix or instrumental at each step, and the final file equals the whole-song result from Task 3.
-- [ ] **Step 2: Implement.** Run the real model with a seek to 60 % after 5 s and log the time until that segment is ready.
+Tests (no GPU, no network): `next_chunk` cases; out-of-order equals in-order bit for bit; every sample is the original, the final value or inside a fade at each step; finished file equals the whole-song result; short songs; a fake-child worker suite (order, preemption, stale lines, live rules, no flapping after a seek, failure then continue, crash restart once, retry after drop, idle kill, per-chunk timeout, startup cleanup, eviction, shutdown). The real model check is in the Timing table above.
 
 ---
 
-### Task P4: Quality setting and Auto
+### Task P4: Contract (built) and quality setting (deferred)
 
-`POST /vocals` becomes `{videoIds, level: "auto"|"high"|"balanced"|"light", at}`. Songs gain the state `"live"` (first segments finished, playable) and the reply gains `level`, the one in use. `/play` with `instrumental: true` accepts `live` and `ready` songs.
+**Built: the contract.** `POST /vocals` takes `{videoIds, at?}`. `at` (a finite number, 0 or more, default 0) is the playhead in seconds for the FIRST id only. Older site code that sends only `videoIds` still works. At most 5 ids. Song states: `queued`, `working`, `live`, `ready`, `failed`. `live` means the finished span holds the playhead and reaches at least one whole segment (4 s) past it, or the end of the song. Once live, a song stays `live` while it is in the list, even after a seek (the file then plays the original vocals for a moment). It leaves that state when it is `ready`, `failed`, dropped from the list, or its file was evicted. `working` and `live` carry `progress` (0 to 1, chunks done). `failed` carries `error`. `modelProgress` is unchanged. A state may read `queued` for the first few milliseconds after a request, until the worker picks the song up.
 
-Auto, run once and remembered per PC:
+`/play` with `instrumental: true` uses the file only when the song is `live` or `ready` (`Vocals::playable_fn`). Otherwise it plays the original and replies `instrumental: false`. `/health` keeps `vocals`.
 
-1. Download Balanced (67 MB) and time three chunks on the GPU. At 20x or more, choose High: it costs about four times as much, plus overlap. This avoids a 460 MB download on PCs that cannot use it.
-2. GPU Balanced at 3x or more: choose Balanced on the GPU.
-3. Otherwise time the CPU with `min(4, physical cores)` threads. Balanced at 2x or more: Balanced. Else Light.
-4. If the chosen level falls behind the playhead during a song, use the next lower level from the next song on.
+**Site (Task 7/8 changes, not built):** `VocalsSong.state` gains `'live'`. `useVocalRemoval` sends the playhead as `at` with every poll and treats `live` as ready. A cold song: remember the start position, wait for `live`, `failed` or 15 s, then call `bridge.play` from that position.
 
-The "no CPU fallback" rule now applies to High only.
-
-- [ ] **Step 1: Tests first** for a pure `choose(gpu_balanced: Option<f32>, cpu_balanced: f32) -> (Level, Device)` covering each rule and its boundary.
-- [ ] **Step 2: Implement.** Test Auto with the GPU disabled (`KC_VOCALS_CPU=1`, debug builds only).
-
-Changes to Tasks 7 and 8:
-- `VocalsSong.state` gains `'live'`. `useVocalRemoval` sends the level and playhead, and `ready` becomes true at `live`.
-- Cold song: remember the start position, wait for `live`, `failed` or 15 s, then call `bridge.play` from that position. The existing drift correction pulls the video back to mpv.
-- `RoomSettings` gets a four-way quality choice under **Remove vocals**, showing what Auto picked and the download size.
+**Deferred until P1:** the `level` field, the four-way quality choice in `RoomSettings`, and Auto (benchmark Balanced on the GPU, then CPU; choose High at 20x or more, Balanced on GPU at 3x or more, else CPU Balanced at 2x or more, else Light; drop one level if a song falls behind). The rules written for them in the first design stay as the starting point: a pure `choose(gpu_balanced: Option<f32>, cpu_balanced: f32) -> (Level, Device)` tested at each boundary, and `KC_VOCALS_CPU=1` (debug builds only) to test Auto without the GPU. High never falls back to the CPU.
 
 ---
 
 ### Task P5: Check on real machines
 
+- [x] This PC, High, silent: a cold song, and a seek into unfinished audio (see Timing). Not done: a skip while a song is live, a game running during a whole song, the laptop, listening.
 - [ ] This PC, High: a cold song, a skip, and a seek into unfinished audio. Compare with the timing table.
 - [ ] This PC with a game running: no dropouts, and the game stays playable. The model shares the GPU and needs about 4.3 GB of its memory.
 - [ ] The laptop: write down its CPU and GPU, what Auto picks, the speed, and whether a live song keeps up.
