@@ -167,7 +167,8 @@ pub fn next_chunk(done: &[bool], playhead_segment: usize) -> Option<usize> {
     (s..done.len()).chain(0..s).find(|&c| !done[c])
 }
 
-/// The whole song at once: interleaved stereo in, interleaved stereo out with the vocals subtracted.
+/// The whole song at once, the reference for the tests: interleaved stereo in, interleaved stereo out with the vocals subtracted.
+#[cfg(test)]
 pub fn remove_vocals(
     mix: &[f32],
     mut model: impl FnMut(Vec<f32>) -> Result<Vec<f32>, String>,
