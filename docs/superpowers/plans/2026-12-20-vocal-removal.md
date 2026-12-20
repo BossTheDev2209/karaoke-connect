@@ -1314,6 +1314,8 @@ Pass: the app's median is at least 1 dB above SCNet's, and it wins on at least 4
 
 ### Task 7: Site logic
 
+> **Built 2026-12-21, adapted to streaming. The code in the repository replaces the blocks in Tasks 7 and 8.** Differences: the site sends the playhead with every `/vocals` poll and keeps polling while a song is `live`; a cold song waits silently (up to 25 s, with a notice on the stage) until it is playable, except while the model downloads; the last reply is kept when the queue moves on, so a prepared song starts at once; the karaoke search filter is hidden while vocals are removed. Tested in a browser with a simulated desktop app. Task 8 Step 3 (the real app) is still open.
+
 - [ ] **Step 1: Write the failing tests**
 
 `src/lib/vocals.test.ts`:

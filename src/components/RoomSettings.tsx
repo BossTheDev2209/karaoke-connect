@@ -1,6 +1,7 @@
 import React from 'react';
 import { Minus, Plus, Search, Settings } from 'lucide-react';
 import type { UseAudioBridge } from '@/hooks/useAudioBridge';
+import type { UseVocalRemoval } from '@/hooks/useVocalRemoval';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
@@ -21,11 +22,12 @@ interface RoomSettingsProps {
   showTrigger?: boolean;
   /** Player device only; omit on remotes. */
   audioBridge?: UseAudioBridge;
+  vocalRemoval?: UseVocalRemoval;
   pitch?: number;
   onPitchChange?: (n: number) => void;
 }
 
-export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, showTrigger = true, audioBridge, pitch = 0, onPitchChange }) => {
+export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, showTrigger = true, audioBridge, vocalRemoval, pitch = 0, onPitchChange }) => {
   const { karaokeFilterEnabled, setKaraokeFilterEnabled } = useTheme();
 
   return (
@@ -49,22 +51,25 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
         </SheetHeader>
 
         <div className="mt-6 space-y-6">
-          <div className="flex items-center justify-between gap-4 border-t border-white/10 py-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-sm font-medium">
-                <Search className="w-4 h-4 text-primary" />
-                Karaoke search filter
+          {/* with vocal removal on, searches look for originals */}
+          {!(vocalRemoval?.supported && vocalRemoval.enabled) && (
+            <div className="flex items-center justify-between gap-4 border-t border-white/10 py-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-sm font-medium">
+                  <Search className="w-4 h-4 text-primary" />
+                  Karaoke search filter
+                </div>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Add karaoke terms when searching songs.
+                </p>
               </div>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Add karaoke terms when searching songs.
-              </p>
+              <Switch
+                checked={karaokeFilterEnabled}
+                onCheckedChange={setKaraokeFilterEnabled}
+                aria-label="Toggle karaoke search filter"
+              />
             </div>
-            <Switch
-              checked={karaokeFilterEnabled}
-              onCheckedChange={setKaraokeFilterEnabled}
-              aria-label="Toggle karaoke search filter"
-            />
-          </div>
+          )}
 
           {audioBridge && (
             <div className="space-y-3 border-t border-white/10 py-4">
@@ -101,6 +106,21 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                   />
                 )}
               </div>
+              {vocalRemoval?.supported && (
+                <div className="flex items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="text-sm font-medium">Remove vocals</div>
+                    <p className="text-xs leading-relaxed text-muted-foreground" role="status">
+                      {vocalRemoval.label ?? 'Sing over the original recording. Downloads 460 MB the first time.'}
+                    </p>
+                  </div>
+                  <Switch
+                    checked={vocalRemoval.enabled}
+                    onCheckedChange={vocalRemoval.setEnabled}
+                    aria-label="Toggle vocal removal"
+                  />
+                </div>
+              )}
               {audioBridge.active && onPitchChange && (
                 <div className="flex items-center justify-between gap-4">
                   <span className="text-xs text-muted-foreground">Pitch (semitones)</span>

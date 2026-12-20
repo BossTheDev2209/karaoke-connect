@@ -7,6 +7,7 @@ import { useYouTubePlayer } from '@/hooks/useYouTubePlayer';
 import { useLyrics } from '@/hooks/useLyrics';
 import { useLyricsPreload } from '@/hooks/useLyricsPreload';
 import { useAudioBridge } from '@/hooks/useAudioBridge';
+import { useVocalRemoval } from '@/hooks/useVocalRemoval';
 import { bridge as bridgeApi, clampSemitones, interpolateBridgeTime, isTrackFinished, isTrackLoaded, isTrackStalled, videoNeedsCorrection } from '@/lib/audioBridge';
 import { lrclibSearchText, type LrclibTrack } from '@/lib/lrclib';
 import { initRomanization, containsJapanese } from '@/lib/romanization';
@@ -109,6 +110,7 @@ const Room = () => {
     requestSync,
     role,
     setRole,
+    setVocalRemoval,
     isClock,
     sendPlayerCommand,
   } = useRoom(code || '', user, getClockPlayback, initialRole, handlePlayerCommand);
@@ -199,6 +201,16 @@ const Room = () => {
   const audioBridge = useAudioBridge(role, () => {
     toast({ title: 'Audio bridge disconnected', description: 'Using browser audio' });
   });
+  // Where the current song starts (or waits to start) in mpv; kept until mpv reports a position for it.
+  const bridgeStartRef = useRef<{ songId: string; time: number } | null>(null);
+  const bridgeSongIdRef = useRef<string | null>(null);
+  const vocalRemoval = useVocalRemoval(audioBridge.vocals, queue, playbackState.currentSongIndex, () =>
+    // until this song is in the player, its position is the room's, not the previous song's
+    currentSong && bridgeSongIdRef.current === currentSong.id ? bridgeStartRef.current?.time ?? currentTimeRef.current : expectedPosition(playbackState, Date.now()));
+  const removingVocals = vocalRemoval.supported && vocalRemoval.enabled;
+  useEffect(() => { setVocalRemoval(removingVocals); }, [removingVocals, setVocalRemoval]);
+  // Phones search too, so they follow whichever player is in the room.
+  const searchOriginals = users.some((u) => u.vocalRemoval);
   // A song mpv could not play stays on browser audio; the next song tries the bridge again.
   const [failedSongId, setFailedSongId] = useState<string | null>(null);
   const bridgeOn = audioBridge.active && !(currentSong && currentSong.id === failedSongId);
@@ -213,6 +225,7 @@ const Room = () => {
   const [userMuted, setUserMuted] = useState(false);
   const toggleMute = useCallback(() => setUserMuted((m) => !m), []);
   const bridgeVideoIdRef = useRef<string | null>(null);
+  const bridgeInstrumentalRef = useRef(false);
   const bridgeEndedRef = useRef<string | null>(null);
   const bridgeWasActiveRef = useRef(false);
   const [pitch, setPitch] = useState(0);
@@ -220,7 +233,8 @@ const Room = () => {
   const handleEndedRef = useRef(handleVideoEnded);
   handleEndedRef.current = handleVideoEnded;
   const bridgeStatus = audioBridge.status;
-  const audioTime = (bridgeOn ? interpolateBridgeTime(bridgeStatus?.timePos ?? null, bridgeStatus?.paused ?? true, audioBridge.polledAt, Date.now()) : null) ?? currentTime;
+  const bridgeStart = bridgeOn && bridgeStartRef.current?.songId === currentSong?.id ? bridgeStartRef.current?.time : undefined;
+  const audioTime = bridgeStart ?? (bridgeOn ? interpolateBridgeTime(bridgeStatus?.timePos ?? null, bridgeStatus?.paused ?? true, audioBridge.polledAt, Date.now()) : null) ?? currentTime;
 
   const audioPlay = useCallback(() => {
     play();
@@ -232,6 +246,7 @@ const Room = () => {
   }, [pause]);
   const audioSeek = useCallback((t: number) => {
     seekTo(t);
+    if (bridgeStartRef.current) bridgeStartRef.current.time = t;
     if (bridgeActiveRef.current) bridgeApi.seek(t).catch(() => {});
   }, [seekTo]);
 
@@ -241,6 +256,8 @@ const Room = () => {
       if (bridgeWasActiveRef.current) {
         bridgeWasActiveRef.current = false;
         bridgeVideoIdRef.current = null;
+        bridgeSongIdRef.current = null;
+        bridgeStartRef.current = null;
         bridgeApi.stop().catch(() => {});
       }
       return;
@@ -248,23 +265,39 @@ const Room = () => {
     bridgeWasActiveRef.current = true;
     bridgeStalledSinceRef.current = null;
     const vid = currentSong?.videoId ?? null;
+    // Same song again: only the source can have changed (vocals on/off), so carry on from here in the same key.
+    const sameSong = !!currentSong && bridgeSongIdRef.current === currentSong.id;
+    const swap = sameSong && bridgeVideoIdRef.current === vid;
+    if (swap && (bridgeEndedRef.current || bridgeInstrumentalRef.current === vocalRemoval.ready)) return;
+    const start = sameSong ? bridgeStartRef.current?.time ?? currentTimeRef.current : expectedPosition(playbackState, Date.now());
+    bridgeSongIdRef.current = currentSong?.id ?? null;
+    if (currentSong) bridgeStartRef.current = { songId: currentSong.id, time: start };
+    if (!swap && vocalRemoval.hold) { // silent until its first seconds have no vocals
+      bridgeVideoIdRef.current = null;
+      bridgeEndedRef.current = null;
+      bridgeApi.stop().catch(() => {});
+      return;
+    }
     bridgeVideoIdRef.current = vid;
+    bridgeInstrumentalRef.current = vocalRemoval.ready;
     bridgeEndedRef.current = null;
     if (!vid) {
       bridgeApi.stop().catch(() => {});
       return;
     }
-    const start = expectedPosition(playbackState, Date.now());
     const songId = currentSong.id;
-    bridgeApi.play(vid, start, !playbackState.isPlaying, volume, userMuted).catch(() => {
+    bridgeApi.play(vid, start, !playbackState.isPlaying, volume, userMuted, vocalRemoval.ready).then(() => {
+      // /play always starts in the original key
+      if (swap && pitchRef.current !== 0) return bridgeApi.pitch(pitchRef.current);
+    }).catch(() => {
       if (bridgeVideoIdRef.current === vid) failBridgeSong(songId);
     });
-    if (pitchRef.current !== 0) {
+    if (!swap && pitchRef.current !== 0) {
       pitchRef.current = 0;
       setPitch(0);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bridgeOn, isReady, currentSong?.id]);
+  }, [bridgeOn, isReady, currentSong?.id, vocalRemoval.ready, vocalRemoval.hold]);
 
   // Route mute and volume to the audible output.
   useEffect(() => {
@@ -288,6 +321,7 @@ const Room = () => {
   useEffect(() => {
     const s = audioBridge.status;
     if (!bridgeOn || !s) return;
+    if (bridgeVideoIdRef.current && isTrackLoaded(s, bridgeVideoIdRef.current)) bridgeStartRef.current = null;
     if (s.videoId === bridgeVideoIdRef.current && player) {
       const buffering = player.getPlayerState?.() === window.YT?.PlayerState?.BUFFERING;
       if (!buffering && s.timePos != null && videoNeedsCorrection(player.getCurrentTime(), s.timePos)) seekTo(s.timePos);
@@ -622,7 +656,7 @@ const Room = () => {
     <div className="flex h-full flex-col bg-[hsl(var(--surface))]">
       {/* Search is always pinned to the top of the panel */}
       <div className="border-b border-white/10 p-4">
-        <SongSearch onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" />
+        <SongSearch originals={searchOriginals} onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" />
       </div>
 
       {/* Queue / Lyrics / Playlists tabs */}
@@ -843,7 +877,7 @@ const Room = () => {
               <SheetDescription>Search and add to the shared queue.</SheetDescription>
             </SheetHeader>
             <div className="flex min-h-0 flex-1 flex-col px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
-              <SongSearch onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" fill voiceSearch queueFeedback />
+              <SongSearch originals={searchOriginals} onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" fill voiceSearch queueFeedback />
             </div>
           </SheetContent>
         </Sheet>
@@ -872,7 +906,7 @@ const Room = () => {
           </SheetContent>
         </Sheet>
 
-        <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} pitch={pitch} onPitchChange={handlePitch} />
+        <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} pitch={pitch} onPitchChange={handlePitch} />
         <FloatingReactions reactions={reactions} />
       </div>
     );
@@ -974,6 +1008,14 @@ const Room = () => {
               </div>
             )}
 
+            {bridgeOn && vocalRemoval.hold && (
+              <div className="pointer-events-none absolute inset-x-0 top-4 z-20 flex justify-center">
+                <div role="status" className="flex items-center gap-2 rounded-full bg-black/70 px-4 py-2 text-sm text-white">
+                  <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+                  {vocalRemoval.label ?? 'Removing vocals…'}
+                </div>
+              </div>
+            )}
             {showCountdown && (
               <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
                 <div className="rounded-2xl bg-black/70 px-6 py-4">
@@ -1239,7 +1281,7 @@ const Room = () => {
         </div>
       </section>
 
-      <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} pitch={pitch} onPitchChange={handlePitch} />
+      <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} pitch={pitch} onPitchChange={handlePitch} />
     </div>
   );
 };

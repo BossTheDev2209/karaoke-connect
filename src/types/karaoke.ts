@@ -13,6 +13,8 @@ export interface User {
   role?: RoomRole;
   joinedAt?: number;
   hasAuthoritativeState?: boolean;
+  /** This player removes vocals itself, so searches in the room should return originals. */
+  vocalRemoval?: boolean;
   team?: 'left' | 'right';
   score?: number;
   discordId?: string;

@@ -21,6 +21,7 @@ interface UseRoomReturn {
   requestSync: () => void;
   role: RoomRole;
   setRole: (role: RoomRole) => void;
+  setVocalRemoval: (on: boolean) => void;
   isClock: boolean;
 }
 
@@ -49,6 +50,7 @@ export const useRoom = (
   const roleRef = useRef(role);
   const isClockRef = useRef(false);
   const hasAuthoritativeStateRef = useRef(false);
+  const vocalRemovalRef = useRef(false);
   const clockIdRef = useRef<string | null>(null);
   const usersRef = useRef(users);
   const getClockPlaybackRef = useRef(getClockPlayback);
@@ -78,6 +80,7 @@ export const useRoom = (
         ...user,
         role: roleRef.current,
         hasAuthoritativeState: true,
+        vocalRemoval: vocalRemovalRef.current,
       });
     }
   }, [user]);
@@ -147,6 +150,7 @@ export const useRoom = (
             ...user,
             role: roleRef.current,
             hasAuthoritativeState: hasAuthoritativeStateRef.current,
+            vocalRemoval: vocalRemovalRef.current,
           });
           setIsConnected(true);
           const { data } = await supabase
@@ -218,6 +222,20 @@ export const useRoom = (
         ...user,
         role: next,
         hasAuthoritativeState: hasAuthoritativeStateRef.current,
+        vocalRemoval: vocalRemovalRef.current,
+      });
+    }
+  }, [user]);
+
+  const setVocalRemoval = useCallback((on: boolean) => {
+    if (vocalRemovalRef.current === on) return;
+    vocalRemovalRef.current = on;
+    if (channelRef.current && user) {
+      void channelRef.current.track({
+        ...user,
+        role: roleRef.current,
+        hasAuthoritativeState: hasAuthoritativeStateRef.current,
+        vocalRemoval: on,
       });
     }
   }, [user]);
@@ -304,6 +322,7 @@ export const useRoom = (
     requestSync,
     role,
     setRole,
+    setVocalRemoval,
     isClock,
   };
 };
