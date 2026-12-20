@@ -3,6 +3,7 @@
 mod navigation;
 mod mpv;
 mod dsp;
+mod vocals;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
