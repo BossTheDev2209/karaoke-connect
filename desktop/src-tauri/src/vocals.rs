@@ -1360,4 +1360,82 @@ mod tests {
         assert_eq!(u32::from_le_bytes(b[40..44].try_into().unwrap()), 8);
         assert_eq!(f32::from_le_bytes(b[44..48].try_into().unwrap()), 0.5);
     }
+
+    // ---- real model, real exe, real mpv/yt-dlp. cargo test real_ -- --ignored --nocapture ----
+    // KC_VOCALS_EXE: the release exe. KC_REAL_OUT: a folder with mel_patched.onnx, yt.f32 (decoded song) and rel.wav
+    // (the whole-song result). KC_MPV / KC_YTDLP for the last test. Silent: nothing here plays audio.
+
+    fn real_out() -> PathBuf { std::env::var_os("KC_REAL_OUT").expect("KC_REAL_OUT").into() }
+
+    fn live(v: &Value, at: f64) -> bool {
+        let (end, at) = (v["end"].as_f64().unwrap(), at.min(v["end"].as_f64().unwrap()));
+        matches!((v["from"].as_f64(), v["to"].as_f64()), (Some(f), Some(t)) if f <= at && at <= t && (t >= at + 4.0 || t >= end))
+    }
+
+    #[test]
+    #[ignore]
+    fn real_child_streams_and_matches_the_whole_song() {
+        use std::io::BufRead;
+        let (out, exe, d) = (real_out(), std::env::var("KC_VOCALS_EXE").expect("KC_VOCALS_EXE"), tmp());
+        let wav = d.join("yt.wav");
+        let t0 = std::time::Instant::now();
+        let mut child = std::process::Command::new(exe).arg("--separate-serve").arg(out.join("mel_patched.onnx"))
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let stdout = child.stdout.take().unwrap();
+        std::thread::spawn(move || for l in std::io::BufReader::new(stdout).lines().map_while(Result::ok) { let _ = tx.send((t0.elapsed(), l)); });
+        let mut send = |v: Value| { writeln!(stdin, "{v}").unwrap(); stdin.flush().unwrap(); };
+        send(open("dQw4w9WgXcQ", 1, &out.join("yt.f32"), &wav, 0.0));
+        let (mut first_line, mut live0, mut seek_at, mut live_seek, mut ready) = (None, None, None, None, None);
+        let mut end = 0.0;
+        while let Ok((t, l)) = rx.recv_timeout(Duration::from_secs(120)) {
+            let v: Value = serde_json::from_str(&l).unwrap();
+            assert!(v["error"].is_null() && v["fatal"].is_null(), "{l}");
+            first_line.get_or_insert(t);
+            end = v["end"].as_f64().unwrap_or(end);
+            if v["ready"] == true { ready = Some(t); break; }
+            if live0.is_none() && live(&v, 0.0) { live0 = Some(t); }
+            if let Some(a) = seek_at { if live_seek.is_none() && live(&v, 0.6 * end) { live_seek = Some(t - a); } }
+            if seek_at.is_none() && live0.is_some_and(|l| t > l + Duration::from_secs(5)) { // 5 s after it became live
+                seek_at = Some(t);
+                send(json!({ "at": 0.6 * end }));
+            }
+        }
+        drop(stdin);
+        let status = child.wait().unwrap(); // closing stdin ends the child
+        let (got, want) = (read_wav(&wav), read_wav(&out.join("rel.wav")));
+        assert_eq!(got.len(), want.len());
+        let (num, den) = got.iter().zip(&want).fold((0f64, 0f64), |(n, d), (a, b)| (n + ((a - b) as f64).powi(2), d + (*b as f64).powi(2)));
+        println!("first line {:?}, first live {:?}, seek to 60% ({:.1}s) live after {:?}, ready {:?}, child exit {status}", first_line, live0, 0.6 * end, live_seek, ready);
+        println!("finished file vs rel.wav: {:.1} dB", 10.0 * (num / den).log10());
+        assert!(live0.is_some() && live_seek.is_some() && ready.is_some() && wav.with_extension("ok").exists());
+        assert!(10.0 * (num / den).log10() < -60.0);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn real_cold_song_through_the_parent() {
+        let (out, dir) = (real_out(), tmp());
+        let _ = fs::hard_link(out.join("mel_patched.onnx"), dir.join(MODEL_FILE)).or_else(|_| fs::copy(out.join("mel_patched.onnx"), dir.join(MODEL_FILE)).map(|_| ()));
+        let bin = |var: &str| PathBuf::from(std::env::var(var).unwrap_or_else(|_| panic!("{var}")));
+        let v = Vocals::new(dir.clone(), bin("KC_MPV"), bin("KC_YTDLP"));
+        let id = "dQw4w9WgXcQ";
+        let t0 = std::time::Instant::now();
+        let (mut live_at, mut ready_at) = (None, None);
+        while t0.elapsed() < Duration::from_secs(300) {
+            let r = v.handle(&json!({ "videoIds": [id], "at": 0 })).unwrap();
+            match r["songs"][id]["state"].as_str().unwrap() {
+                "live" => { live_at.get_or_insert(t0.elapsed()); }
+                "ready" => { ready_at = Some(t0.elapsed()); break; }
+                "failed" => panic!("{r}"),
+                _ => {}
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        println!("request to live {:?}, to ready {:?}", live_at, ready_at);
+        assert!(v.playable_fn()(id).is_some());
+        v.shutdown().await;
+        assert!(live_at.is_some() && ready_at.is_some());
+    }
 }
