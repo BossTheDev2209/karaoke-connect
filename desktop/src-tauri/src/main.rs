@@ -2,6 +2,7 @@
 
 mod navigation;
 mod mpv;
+mod dsp;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
