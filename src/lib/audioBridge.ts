@@ -1,3 +1,5 @@
+import type { VocalsReply } from '@/lib/vocals';
+
 export const BRIDGE_POLL_MS = 500;
 export const BRIDGE_DRIFT_SEC = 0.15;
 export const BRIDGE_IDLE_STALL_MS = 5000;
@@ -19,9 +21,11 @@ export async function bridgeFetch<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const bridge = {
-  health: () => bridgeFetch<{ ok: boolean }>('/health'),
-  play: (videoId: string, start = 0, paused = false, volume = 100, muted = false) =>
-    bridgeFetch('/play', { videoId, start, paused, volume, muted }),
+  health: () => bridgeFetch<{ ok: boolean; vocals?: boolean }>('/health'),
+  play: (videoId: string, start = 0, paused = false, volume = 100, muted = false, instrumental = false) =>
+    bridgeFetch('/play', { videoId, start, paused, volume, muted, instrumental }),
+  /** Songs wanted without vocals, most urgent first (`at` = playhead of the first); also returns their progress. */
+  vocals: (videoIds: string[], at = 0) => bridgeFetch<VocalsReply>('/vocals', { videoIds, at: Number.isFinite(at) ? Math.max(0, at) : 0 }),
   volume: (volume: number, muted: boolean) => bridgeFetch('/volume', { volume, muted }),
   pause: (paused: boolean) => bridgeFetch('/pause', { paused }),
   seek: (time: number) => bridgeFetch('/seek', { time }),

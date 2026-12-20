@@ -107,6 +107,19 @@ describe('bridgeFetch inside the desktop app', () => {
     expect(invoke).toHaveBeenCalledWith('bridge', { path: '/pitch', body: { semitones: 6 } });
   });
 
+  it('asks for songs without vocals and plays the instrumental when told to', async () => {
+    const invoke = vi.fn().mockResolvedValue({ songs: {}, modelProgress: null });
+    (globalThis as { window?: unknown }).window = { __TAURI__: { core: { invoke } } };
+    await bridge.vocals(['abc'], 12.5);
+    expect(invoke).toHaveBeenLastCalledWith('bridge', { path: '/vocals', body: { videoIds: ['abc'], at: 12.5 } });
+    await bridge.vocals(['abc'], NaN); // the app rejects anything that is not a number of seconds
+    expect(invoke).toHaveBeenLastCalledWith('bridge', { path: '/vocals', body: { videoIds: ['abc'], at: 0 } });
+    await bridge.play('abc', 3, false, 50, false, true);
+    expect(invoke).toHaveBeenLastCalledWith('bridge', {
+      path: '/play', body: { videoId: 'abc', start: 3, paused: false, volume: 50, muted: false, instrumental: true },
+    });
+  });
+
   it('desktopApp is undefined in a normal browser', () => {
     (globalThis as { window?: unknown }).window = {};
     expect(desktopApp()).toBeUndefined();

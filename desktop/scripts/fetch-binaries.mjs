@@ -1,4 +1,4 @@
-// Downloads pinned mpv + yt-dlp into src-tauri/bin as Tauri sidecars.
+// Downloads pinned mpv + yt-dlp (Tauri sidecars) and the ONNX Runtime DLLs (resources) into src-tauri/bin.
 // Every file is SHA-256 verified before it is written; reruns are no-ops.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -21,6 +21,24 @@ const MPV = {
   exeSha256: '3ea89fe7a4284b25dff3c72e1bde83e27324c90cfc4a074fe679293d19ee7c85',
 };
 
+// NuGet packages are zips. onnxruntime.dll must match the `api-24` feature of the `ort` crate.
+const DLLS = [
+  {
+    name: 'onnxruntime.dll',
+    url: 'https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg',
+    sha256: '57e9f11b73437bef7a309496135d4c1f96b1a8e9ddba60013fa27bfc1d788681',
+    entry: 'runtimes/win-x64/native/onnxruntime.dll',
+    fileSha256: 'e7eedec6a6f26dc39dc948276a75ef6d2bee3fff944d874ceed0bbd3b97bff40',
+  },
+  {
+    name: 'DirectML.dll',
+    url: 'https://api.nuget.org/v3-flatcontainer/microsoft.ai.directml/1.15.4/microsoft.ai.directml.1.15.4.nupkg',
+    sha256: '4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9',
+    entry: 'bin/x64-win/DirectML.dll',
+    fileSha256: '9c9e6d822561c6c41b90e6994b3e8857cf1d66dbfb1e0c4c799c7c89b4e92da1',
+  },
+];
+
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
 const matches = (file, hash) => existsSync(file) && sha(readFileSync(file)) === hash;
 
@@ -42,20 +60,25 @@ else {
   console.log('yt-dlp: downloaded and verified');
 }
 
-if (matches(mpvOut, MPV.exeSha256)) console.log('mpv: up to date');
-else {
-  const tmp = mkdtempSync(join(tmpdir(), 'kc-mpv-'));
+/** Extracts one file from a verified archive; refuses to write it if its own hash is off. */
+async function extract({ name, url, sha256, entry, fileSha256, out }) {
+  if (matches(out, fileSha256)) return console.log(`${name}: up to date`);
+  const tmp = mkdtempSync(join(tmpdir(), 'kc-bin-'));
   try {
-    const archive = join(tmp, 'mpv.7z');
-    writeFileSync(archive, await download(MPV.url, MPV.sha256));
-    // Windows' bsdtar reads 7z; only mpv.exe is needed (statically linked).
+    const archive = join(tmp, 'archive');
+    writeFileSync(archive, await download(url, sha256));
+    // Windows' bsdtar reads 7z and zip.
     // Full path: on CI, PATH finds Git's GNU tar first, which cannot read 7z and treats "C:" as a host.
-    execFileSync(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', archive, '-C', tmp, 'mpv.exe'], { stdio: 'inherit' });
-    const exe = readFileSync(join(tmp, 'mpv.exe'));
-    if (sha(exe) !== MPV.exeSha256) throw new Error(`extracted mpv.exe hash mismatch (got ${sha(exe)}), refusing to write`);
-    writeFileSync(mpvOut, exe);
-    console.log('mpv: downloaded, verified and extracted');
+    execFileSync(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', archive, '-C', tmp, entry], { stdio: 'inherit' });
+    const file = readFileSync(join(tmp, entry));
+    if (sha(file) !== fileSha256) throw new Error(`extracted ${name} hash mismatch (got ${sha(file)}), refusing to write`);
+    writeFileSync(out, file);
+    console.log(`${name}: downloaded, verified and extracted`);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
 }
+
+// only mpv.exe is needed (statically linked)
+await extract({ name: 'mpv', url: MPV.url, sha256: MPV.sha256, entry: 'mpv.exe', fileSha256: MPV.exeSha256, out: mpvOut });
+for (const dll of DLLS) await extract({ ...dll, out: join(binDir, dll.name) });

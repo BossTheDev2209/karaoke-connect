@@ -41,6 +41,8 @@ interface SongSearchProps {
   fill?: boolean;
   voiceSearch?: boolean;
   queueFeedback?: boolean;
+  /** The player removes vocals itself, so look for the original recording. */
+  originals?: boolean;
 }
 
 type SearchTab = 'songs' | 'artists';
@@ -52,6 +54,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   fill = false,
   voiceSearch = false,
   queueFeedback = false,
+  originals = false,
 }) => {
   const { karaokeFilterEnabled, setKaraokeFilterEnabled } = useTheme();
   const [query, setQuery] = useState('');
@@ -91,7 +94,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
         // The edge function biases the query and re-ranks known karaoke
         // providers to the top when the karaoke flag is set.
         const { data, error } = await supabase.functions.invoke('youtube-search', {
-          body: { query: trimmedQuery, type: 'video', karaoke: karaokeFilterEnabled },
+          body: { query: trimmedQuery, type: 'video', karaoke: karaokeFilterEnabled && !originals },
         });
         if (error) throw error;
         setResults(data.results || []);
@@ -325,7 +328,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
             <User className="w-3.5 h-3.5" />
             Artists
           </button>
-          <button
+          {!originals && <button
             onClick={() => setKaraokeFilterEnabled(!karaokeFilterEnabled)}
             title="Surface karaoke / instrumental versions first"
             className={cn(
@@ -337,7 +340,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
           >
             <Mic2 className="w-3.5 h-3.5" />
             Karaoke
-          </button>
+          </button>}
         </div>
       </div>
 

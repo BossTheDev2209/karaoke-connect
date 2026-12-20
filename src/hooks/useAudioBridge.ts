@@ -10,6 +10,8 @@ export interface UseAudioBridge {
   available: boolean;
   enabled: boolean;
   active: boolean;
+  /** The connected app can remove vocals (older apps cannot). */
+  vocals: boolean;
   setEnabled: (v: boolean) => void;
   status: BridgeStatus | null;
   polledAt: number;
@@ -23,6 +25,7 @@ function readEnabled(): boolean {
 export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioBridge {
   const isPlayer = role === 'player';
   const [available, setAvailable] = useState(false);
+  const [vocals, setVocals] = useState(false);
   const [enabled, setEnabledState] = useState(readEnabled);
   const [status, setStatus] = useState<BridgeStatus | null>(null);
   const [polledAt, setPolledAt] = useState(0);
@@ -41,7 +44,7 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
     let cancelled = false;
     const check = () => {
       bridge.health().then((h) => {
-        if (!cancelled && h?.ok) { setAvailable(true); setError(null); }
+        if (!cancelled && h?.ok) { setAvailable(true); setVocals(h.vocals === true); setError(null); }
       }).catch(() => { /* not ready */ });
     };
     check();
@@ -81,5 +84,5 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
     return () => { cancelled = true; clearInterval(id); };
   }, [active]);
 
-  return { available: isPlayer && available, enabled, active, setEnabled, status, polledAt, error };
+  return { available: isPlayer && available, enabled, active, vocals: active && vocals, setEnabled, status, polledAt, error };
 }

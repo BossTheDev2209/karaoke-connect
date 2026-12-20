@@ -1,0 +1,6 @@
+Vocal removal model (downloaded on first use, one node changed to FP32)
+
+Model:   https://huggingface.co/aaatmy/roformer-instrumental-ft (mel_roformer_inst_ft_fp16.onnx)
+Base:    https://huggingface.co/KimberleyJSN/melbandroformer (MIT, Kimberley Jensen)
+Code:    https://github.com/lucidrains/BS-RoFormer (MIT)
+Change:  desktop/scripts/patch-vocal-model.py

@@ -2,6 +2,8 @@
 
 mod navigation;
 mod mpv;
+mod dsp;
+mod vocals;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -72,13 +74,18 @@ fn authorize(page: &Url, origin: &str, path: &str) -> Result<(), String> {
 async fn bridge(
     webview: tauri::Webview,
     state: tauri::State<'_, mpv::MpvManager>,
+    vocals: tauri::State<'_, vocals::Vocals>,
     path: String,
     body: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
     let origin = APP_ORIGIN.get().ok_or("forbidden origin")?;
     let page = webview.url().map_err(|e| e.to_string())?;
     authorize(&page, origin, &path)?;
-    mpv::handle(&state, &path, body.unwrap_or(serde_json::Value::Null)).await
+    let body = body.unwrap_or(serde_json::Value::Null);
+    if path == "/vocals" {
+        return vocals.handle(&body);
+    }
+    mpv::handle(&state, &path, body).await
 }
 
 /// A downloaded update waiting to be installed on exit.
@@ -114,6 +121,17 @@ async fn check_for_update(handle: tauri::AppHandle) {
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if let [_, flag, model, input, output] = &args[..] {
+        if flag == "--separate" {
+            std::process::exit(vocals::separate_cli(model, input, output));
+        }
+    }
+    if let [_, flag, model] = &args[..] {
+        if flag == "--separate-serve" {
+            std::process::exit(vocals::serve_cli(model));
+        }
+    }
     let app = tauri::Builder::default()
         // single-instance must be registered first
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -134,11 +152,17 @@ fn main() {
             let _ = APP_ORIGIN.set(origin.clone());
             let ytdlp = find_binary("yt-dlp.exe");
             spawn_ytdlp_self_update(&ytdlp);
-            app.manage(mpv::MpvManager::new(
+            let instrumentals = app.path().app_local_data_dir()?.join("instrumentals");
+            let vocals = vocals::Vocals::new(instrumentals.clone(), find_binary("mpv.exe"), ytdlp.clone());
+            let playable = vocals.playable_fn();
+            app.manage(vocals);
+            let mut player = mpv::MpvManager::new(
                 find_binary("mpv.exe"),
                 ytdlp,
                 std::env::var("KC_BRIDGE_TEST_AO").ok(),
-            ));
+            );
+            player.instrumentals = Some(Box::new(playable));
+            app.manage(player);
             let nav_handle = app.handle().clone();
             let win_handle = nav_handle.clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
@@ -178,6 +202,9 @@ fn main() {
         if let RunEvent::Exit = event {
             if let Some(m) = handle.try_state::<mpv::MpvManager>() {
                 tauri::async_runtime::block_on(m.shutdown());
+            }
+            if let Some(v) = handle.try_state::<vocals::Vocals>() {
+                tauri::async_runtime::block_on(v.shutdown());
             }
             if let Some((update, bytes)) = PENDING_UPDATE.lock().unwrap().take() {
                 if let Err(e) = update.install(bytes) {
