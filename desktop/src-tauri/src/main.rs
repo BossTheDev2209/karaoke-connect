@@ -127,6 +127,11 @@ fn main() {
             std::process::exit(vocals::separate_cli(model, input, output));
         }
     }
+    if let [_, flag, model] = &args[..] {
+        if flag == "--separate-serve" {
+            std::process::exit(vocals::serve_cli(model));
+        }
+    }
     let app = tauri::Builder::default()
         // single-instance must be registered first
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -148,13 +153,15 @@ fn main() {
             let ytdlp = find_binary("yt-dlp.exe");
             spawn_ytdlp_self_update(&ytdlp);
             let instrumentals = app.path().app_local_data_dir()?.join("instrumentals");
-            app.manage(vocals::Vocals::new(instrumentals.clone(), find_binary("mpv.exe"), ytdlp.clone()));
+            let vocals = vocals::Vocals::new(instrumentals.clone(), find_binary("mpv.exe"), ytdlp.clone());
+            let playable = vocals.playable_fn();
+            app.manage(vocals);
             let mut player = mpv::MpvManager::new(
                 find_binary("mpv.exe"),
                 ytdlp,
                 std::env::var("KC_BRIDGE_TEST_AO").ok(),
             );
-            player.instrumentals = Some(instrumentals);
+            player.instrumentals = Some(Box::new(playable));
             app.manage(player);
             let nav_handle = app.handle().clone();
             let win_handle = nav_handle.clone();

@@ -66,6 +66,7 @@ impl Proc for tokio::process::Child {
 type Conn = BufReader<Box<dyn Io>>;
 type Spawn = Box<dyn Fn() -> Result<Box<dyn Proc>, String> + Send + Sync>;
 type Connect = Box<dyn Fn() -> Pin<Box<dyn Future<Output = Result<Box<dyn Io>, String>> + Send>> + Send + Sync>;
+pub type Playable = Box<dyn Fn(&str) -> Option<std::path::PathBuf> + Send + Sync>;
 
 enum Rt { Timeout(String), Io(String) }
 
@@ -82,8 +83,8 @@ pub struct MpvManager {
     timeout: Duration,
     mpv_found: bool,
     ytdlp_found: bool,
-    /// Folder of `<videoId>.wav` files with the vocals removed (see vocals.rs).
-    pub instrumentals: Option<std::path::PathBuf>,
+    /// Asks vocals.rs for the instrumental of a video id; None unless it is live or ready.
+    pub instrumentals: Option<Playable>,
 }
 
 impl MpvManager {
@@ -276,9 +277,8 @@ pub async fn handle(m: &MpvManager, path: &str, body: Value) -> Result<Value, St
             let (start, paused) = (num(&body, "start", Some(0.0), f64::MAX)?, flag(&body, "paused", Some(false))?);
             let (vol, muted) = (num(&body, "volume", Some(100.0), 100.0)?, flag(&body, "muted", Some(false))?);
             let url = youtube_url(id)?; // built here, never taken from the client
-            // the id is validated above, so it cannot leave the folder
-            let file = m.instrumentals.as_ref().map(|d| d.join(format!("{id}.wav")))
-                .filter(|f| body["instrumental"] == true && f.is_file());
+            // the id is validated above, so the closure only ever gets a safe id
+            let file = m.instrumentals.as_ref().filter(|_| body["instrumental"] == true).and_then(|playable| playable(id));
             if let Some(f) = &file { // "recently played" for the cache limit
                 let _ = std::fs::File::options().write(true).open(f).and_then(|f| f.set_modified(std::time::SystemTime::now()));
             }
@@ -470,7 +470,9 @@ mod tests {
         let mut h = harness(&[]);
         let dir = std::env::temp_dir().join(format!("kc-inst-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        h.m.instrumentals = Some(dir.clone());
+        let answer: Arc<StdMutex<Option<std::path::PathBuf>>> = Arc::new(StdMutex::new(None)); // what vocals.rs would answer
+        let shared = answer.clone();
+        h.m.instrumentals = Some(Box::new(move |_| shared.lock().unwrap().clone()));
         let url = json!(format!("https://www.youtube.com/watch?v={VID}"));
         let source = |h: &H| h.cmds().iter().rev().find(|c| c[0] == "loadfile").unwrap()[1].clone();
 
@@ -479,6 +481,7 @@ mod tests {
 
         let file = dir.join(format!("{VID}.wav"));
         std::fs::write(&file, b"x").unwrap();
+        *answer.lock().unwrap() = Some(file.clone());
         let r = h.post("/play", json!({ "videoId": VID, "instrumental": true })).await.unwrap();
         assert!(r["instrumental"] == true && source(&h) == json!(file.display().to_string()));
         h.post("/play", json!({ "videoId": VID })).await.unwrap();
