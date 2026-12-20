@@ -11,7 +11,10 @@ pub const FRAMES: usize = CHUNK / HOP + 1;
 pub const BINS: usize = N_FFT / 2 + 1;
 /// Length of one model input/output: [1, BINS * 2 channels, FRAMES, re/im].
 pub const SPEC_LEN: usize = BINS * 2 * FRAMES * 2;
-const STEP: usize = CHUNK / 2;
+/// One segment: half a chunk, 4 s.
+pub const STEP: usize = CHUNK / 2;
+/// 10 ms.
+pub const FADE: usize = 441;
 
 struct Stft { fwd: Arc<dyn RealToComplex<f32>>, inv: Arc<dyn ComplexToReal<f32>>, win: Vec<f32> }
 
@@ -67,21 +70,41 @@ impl Stft {
     }
 }
 
-/// Interleaved stereo in, interleaved stereo out with the vocals subtracted.
-/// `model` maps a mix spectrogram to the vocal spectrogram, both `SPEC_LEN` long.
-pub fn remove_vocals(
-    mix: &[f32],
-    mut model: impl FnMut(Vec<f32>) -> Result<Vec<f32>, String>,
-    mut progress: impl FnMut(f32),
-) -> Result<Vec<f32>, String> {
-    let n = mix.len() / 2;
-    let stft = Stft::new();
-    let mut vocals = vec![0f32; n * 2];
-    let mut weight = vec![0f32; n];
-    let chunks = n.div_ceil(STEP) + 1;
-    for c in 0..chunks {
+/// One song being separated chunk by chunk, in any order. A segment (one `STEP`) is final once both
+/// chunks that cover it are done, so playback can use the finished parts while the rest is still running.
+pub struct Separator {
+    mix: Vec<f32>,
+    n: usize,
+    stft: Stft,
+    vocals: Vec<f32>,
+    weight: Vec<f32>,
+    done: Vec<bool>,
+}
+
+impl Separator {
+    /// `mix` is interleaved stereo.
+    pub fn new(mix: Vec<f32>) -> Self {
+        let n = mix.len() / 2;
         // the first chunk starts half a chunk early, so every sample is covered twice
-        let start = c as isize * STEP as isize - STEP as isize;
+        let chunks = if n == 0 { 0 } else { n.div_ceil(STEP) + 1 };
+        Self { vocals: vec![0f32; n * 2], weight: vec![0f32; n], done: vec![false; chunks], stft: Stft::new(), mix, n }
+    }
+
+    pub fn samples(&self) -> usize { self.n }
+    pub fn mix(&self) -> &[f32] { &self.mix[..self.n * 2] }
+    pub fn segments(&self) -> usize { self.n.div_ceil(STEP) }
+    pub fn chunks_done(&self) -> &[bool] { &self.done }
+
+    /// The segment holding second `at`; past the end it is the last one.
+    pub fn segment_at(&self, at: f64) -> usize {
+        ((at * SAMPLE_RATE as f64) as usize / STEP).min(self.segments().saturating_sub(1))
+    }
+
+    /// `model` maps a mix spectrogram to the vocal spectrogram, both `SPEC_LEN` long.
+    pub fn run_chunk(&mut self, c: usize, model: impl FnOnce(Vec<f32>) -> Result<Vec<f32>, String>) -> Result<(), String> {
+        if self.done[c] { return Ok(()); }
+        let (n, start) = (self.n, c as isize * STEP as isize - STEP as isize);
+        let mix = &self.mix;
         let sample = |i: usize, ch: usize| {
             let p = start + i as isize;
             if p < 0 || p >= n as isize { 0.0 } else { mix[p as usize * 2 + ch] }
@@ -89,24 +112,74 @@ pub fn remove_vocals(
         let mut spec = vec![0f32; SPEC_LEN];
         for ch in 0..2 {
             let x: Vec<f32> = (0..CHUNK).map(|i| sample(i, ch)).collect();
-            stft.forward(&x, ch, &mut spec);
+            self.stft.forward(&x, ch, &mut spec);
         }
         let out = model(spec)?;
         if out.len() != SPEC_LEN || !out.iter().all(|v| v.is_finite()) {
             return Err("the vocal model returned an invalid result".into());
         }
         for ch in 0..2 {
-            for (i, v) in stft.inverse(&out, ch).into_iter().enumerate() {
+            for (i, v) in self.stft.inverse(&out, ch).into_iter().enumerate() {
                 let p = start + i as isize;
                 if p < 0 || p >= n as isize { continue; }
                 let w = (i + 1).min(CHUNK - i) as f32 / STEP as f32;
-                vocals[p as usize * 2 + ch] += v * w;
-                if ch == 0 { weight[p as usize] += w; }
+                self.vocals[p as usize * 2 + ch] += v * w;
+                if ch == 0 { self.weight[p as usize] += w; }
             }
         }
+        self.done[c] = true;
+        Ok(())
+    }
+
+    /// Segment `k` needs chunks `k` and `k + 1`.
+    pub fn segment_done(&self, k: usize) -> bool { self.done[k] && self.done[k + 1] }
+
+    /// The run of finished segments that holds `seg`; empty if `seg` itself is not finished.
+    pub fn finished_span(&self, seg: usize) -> std::ops::Range<usize> {
+        if seg >= self.segments() || !self.segment_done(seg) { return seg..seg; }
+        let a = (0..seg).rev().take_while(|&k| self.segment_done(k)).last().unwrap_or(seg);
+        let b = (seg + 1..self.segments()).take_while(|&k| self.segment_done(k)).last().unwrap_or(seg) + 1;
+        a..b
+    }
+
+    /// Samples (interleaved) of finished segment `k` as they should be in the file now. Where a neighbour is not
+    /// finished the instrumental fades in over `FADE` samples from the original, so the switch does not click;
+    /// once the neighbour is finished, render again to take the fade out.
+    pub fn render(&self, k: usize) -> Vec<f32> {
+        let (a, b) = (k * STEP, ((k + 1) * STEP).min(self.n));
+        let left = k > 0 && !self.segment_done(k - 1);
+        let right = k + 1 < self.segments() && !self.segment_done(k + 1);
+        (a * 2..b * 2).map(|i| {
+            let p = i / 2;
+            let inst = self.mix[i] - self.vocals[i] / self.weight[p];
+            let mut g = 1f32;
+            if left { g = g.min((p - a) as f32 / FADE as f32); }
+            if right { g = g.min((b - 1 - p) as f32 / FADE as f32); }
+            if g >= 1.0 { inst } else { self.mix[i] + g * (inst - self.mix[i]) }
+        }).collect()
+    }
+}
+
+/// The chunk to run next: the first missing one from the playhead's segment on (segment `s` needs chunks `s` and
+/// `s + 1`), then the gaps before it. `None` when every chunk is done.
+pub fn next_chunk(done: &[bool], playhead_segment: usize) -> Option<usize> {
+    let s = playhead_segment.min(done.len());
+    (s..done.len()).chain(0..s).find(|&c| !done[c])
+}
+
+/// The whole song at once: interleaved stereo in, interleaved stereo out with the vocals subtracted.
+pub fn remove_vocals(
+    mix: &[f32],
+    mut model: impl FnMut(Vec<f32>) -> Result<Vec<f32>, String>,
+    mut progress: impl FnMut(f32),
+) -> Result<Vec<f32>, String> {
+    let mut s = Separator::new(mix.to_vec());
+    let chunks = s.chunks_done().len();
+    for c in 0..chunks {
+        s.run_chunk(c, &mut model)?;
         progress((c + 1) as f32 / chunks as f32);
     }
-    Ok((0..n * 2).map(|i| mix[i] - vocals[i] / weight[i / 2]).collect())
+    Ok((0..s.segments()).flat_map(|k| s.render(k)).collect())
 }
 
 #[cfg(test)]
@@ -150,5 +223,103 @@ mod tests {
     #[test]
     fn empty_input_is_empty_output() {
         assert!(remove_vocals(&[], Ok, |_| {}).unwrap().is_empty());
+    }
+
+    /// A model that is not the identity, so chunks differ from each other and from the mix.
+    fn half(s: Vec<f32>) -> Result<Vec<f32>, String> { Ok(s.into_iter().map(|v| v * 0.5).collect()) }
+
+    fn run(s: &mut Separator, order: &[usize]) { for &c in order { s.run_chunk(c, half).unwrap(); } }
+
+    #[test]
+    fn next_chunk_follows_the_playhead_then_wraps() {
+        let mut done = vec![false; 5];
+        assert_eq!(next_chunk(&done, 0), Some(0)); // start of the song
+        done[0] = true;
+        done[1] = true;
+        assert_eq!(next_chunk(&done, 0), Some(2));
+        assert_eq!(next_chunk(&done, 3), Some(3)); // after a seek forward
+        done[3] = true;
+        done[4] = true;
+        assert_eq!(next_chunk(&done, 3), Some(2)); // wrap to the gap
+        assert_eq!(next_chunk(&done, 99), Some(2)); // past the end is the same as at the end
+        done[2] = true;
+        assert_eq!(next_chunk(&done, 3), None); // complete
+        assert_eq!(next_chunk(&[], 0), None);
+    }
+
+    #[test]
+    fn any_order_gives_the_same_bits_as_the_whole_song() {
+        let mix = song(10); // 3 segments, 4 chunks, the last segment is short
+        let whole = remove_vocals(&mix, half, |_| {}).unwrap();
+        for order in [[0, 1, 2, 3], [3, 2, 1, 0], [2, 0, 3, 1], [1, 3, 0, 2]] {
+            let mut s = Separator::new(mix.clone());
+            run(&mut s, &order);
+            let out: Vec<f32> = (0..s.segments()).flat_map(|k| s.render(k)).collect();
+            assert!(out == whole, "order {order:?}");
+        }
+        assert!(whole != mix);
+    }
+
+    #[test]
+    fn every_sample_is_the_mix_the_final_result_or_inside_a_fade() {
+        let mix = song(10);
+        let whole = remove_vocals(&mix, half, |_| {}).unwrap();
+        let mut s = Separator::new(mix.clone());
+        let mut file = mix.clone(); // what the file holds: the original, then finished segments written over it
+        for c in [2, 0, 3, 1] {
+            s.run_chunk(c, half).unwrap();
+            for k in (0..s.segments()).filter(|&k| s.segment_done(k)) {
+                file[k * STEP * 2..][..s.render(k).len()].copy_from_slice(&s.render(k));
+            }
+            for (i, v) in file.iter().enumerate() {
+                let p = i / 2;
+                // inside the fade of a finished segment whose neighbour is not
+                let near = (0..s.segments()).any(|k| k * STEP <= p && p < (k + 1) * STEP && s.segment_done(k) && (
+                    (k > 0 && !s.segment_done(k - 1) && p - k * STEP < FADE)
+                    || (k + 1 < s.segments() && !s.segment_done(k + 1) && ((k + 1) * STEP).min(s.samples()) - 1 - p < FADE)));
+                assert!(*v == mix[i] || *v == whole[i] || near, "chunk {c}, sample {p}");
+            }
+        }
+        assert!(file == whole); // the edges are rewritten once the neighbour is done
+    }
+
+    #[test]
+    fn fade_is_gradual_and_meets_the_original() {
+        let mix = song(10);
+        let mut s = Separator::new(mix.clone());
+        run(&mut s, &[0, 1]); // segment 0 is done, segment 1 is not
+        let seg = s.render(0);
+        let end = seg.len() / 2;
+        assert_eq!(seg[(end - 1) * 2], mix[(end - 1) * 2]); // the last sample is the original
+        assert!(seg[(end - FADE) * 2] != mix[(end - FADE) * 2]);
+        let whole = remove_vocals(&mix, half, |_| {}).unwrap();
+        assert_eq!(seg[..2 * (end - FADE)], whole[..2 * (end - FADE)]); // before the fade it is final
+    }
+
+    #[test]
+    fn a_song_shorter_than_one_segment() {
+        let mix = song(1);
+        let mut s = Separator::new(mix.clone());
+        assert_eq!((s.segments(), s.chunks_done().len(), s.segment_at(5.0)), (1, 2, 0));
+        assert_eq!(next_chunk(s.chunks_done(), 0), Some(0));
+        assert!(s.finished_span(0).is_empty());
+        run(&mut s, &[1, 0]);
+        assert_eq!(s.finished_span(0), 0..1);
+        assert!(s.render(0) == remove_vocals(&mix, half, |_| {}).unwrap());
+        assert_eq!(Separator::new(vec![]).segment_at(3.0), 0);
+    }
+
+    #[test]
+    fn finished_span_is_the_run_around_the_playhead() {
+        let mut s = Separator::new(song(30)); // 8 segments, 9 chunks
+        assert_eq!(s.segments(), 8);
+        run(&mut s, &[3, 4, 5, 6, 0, 1]);
+        assert_eq!(s.finished_span(0), 0..1);
+        assert_eq!(s.finished_span(2), 2..2);
+        assert_eq!(s.finished_span(3), 3..6);
+        assert_eq!(s.finished_span(5), 3..6);
+        assert_eq!(s.finished_span(7), 7..7);
+        assert_eq!(s.finished_span(99), 99..99);
+        assert_eq!(s.segment_at(13.0), 3);
     }
 }
