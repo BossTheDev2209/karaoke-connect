@@ -19,17 +19,16 @@ import { KaraokeLine } from '@/components/KaraokeLine';
 import { PlayerControls } from '@/components/PlayerControls';
 import { SongQueue } from '@/components/SongQueue';
 import { SongSearch } from '@/components/SongSearch';
+import { PlayerBar } from '@/components/PlayerBar';
 import { Playlists } from '@/components/Playlists';
 import { UserAvatars } from '@/components/ui/user-avatars';
 import { RoomCodeDisplay } from '@/components/RoomCodeDisplay';
 import { RoomSettings } from '@/components/RoomSettings';
 import { StageCover } from '@/components/StageCover';
 import { toast } from '@/hooks/use-toast';
-import { Captions, ChevronUp, Ellipsis, Library, ListMusic, Loader2, LogOut, Maximize2, Mic2, Minimize2, Monitor, PanelRight, Pause, Play, Plus, QrCode, RefreshCw, Settings, SkipBack, SkipForward, Smartphone, Subtitles, Volume2, VolumeX } from 'lucide-react';
+import { Captions, Ellipsis, Library, ListMusic, Loader2, LogOut, Maximize2, Minimize2, Monitor, Plus, QrCode, RefreshCw, Settings, Smartphone, Subtitles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Slider } from '@/components/ui/slider';
 import { expectedPosition, shouldCorrect } from '@/lib/playbackClock';
-import { INITIAL_RIBBON_VISIBILITY, RIBBON_HIDE_DELAY_MS, peekPointerEnterPatch, ribbonTransitionDuration, shouldShowRibbon } from '@/lib/ribbonVisibility';
 import { removeSongFromQueue } from '@/lib/queuePlayback';
 import { hasOnScreenLyrics } from '@/lib/karaokeVideo';
 import { parseDurationSec } from '../../supabase/functions/fetch-lyrics/lyricMatch';
@@ -56,13 +55,6 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { cn } from '@/lib/utils';
 
 type StageMode = 'video' | 'sing';
-
-const formatTime = (seconds: number) => {
-  const total = Math.max(0, Math.floor(seconds || 0));
-  const mins = Math.floor(total / 60);
-  const secs = total % 60;
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
-};
 
 const Room = () => {
   const { code } = useParams<{ code: string }>();
@@ -468,22 +460,6 @@ const Room = () => {
   const [remoteLyricsOpen, setRemoteLyricsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isWideDesktop, setIsWideDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
-  const [ribbonIntent, setRibbonIntent] = useState(INITIAL_RIBBON_VISIBILITY);
-  const [ribbonVisible, setRibbonVisible] = useState(false);
-  const ribbonTimerRef = useRef<number | null>(null);
-  const ribbonRef = useRef<HTMLElement>(null);
-  const touchHandleRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const updateMotionPreference = () => setPrefersReducedMotion(mediaQuery.matches);
-
-    updateMotionPreference();
-    mediaQuery.addEventListener('change', updateMotionPreference);
-    return () => mediaQuery.removeEventListener('change', updateMotionPreference);
-  }, []);
-
   useEffect(() => {
     const mediaQuery = window.matchMedia('(min-width: 1024px)');
     const updateLayout = () => setIsWideDesktop(mediaQuery.matches);
@@ -491,43 +467,6 @@ const Room = () => {
     updateLayout();
     return () => mediaQuery.removeEventListener('change', updateLayout);
   }, []);
-
-  const ribbonRequested = shouldShowRibbon(ribbonIntent);
-  useEffect(() => {
-    if (ribbonTimerRef.current !== null) {
-      window.clearTimeout(ribbonTimerRef.current);
-      ribbonTimerRef.current = null;
-    }
-
-    if (ribbonRequested) {
-      setRibbonVisible(true);
-      return;
-    }
-
-    ribbonTimerRef.current = window.setTimeout(() => setRibbonVisible(false), RIBBON_HIDE_DELAY_MS);
-    return () => {
-      if (ribbonTimerRef.current !== null) {
-        window.clearTimeout(ribbonTimerRef.current);
-      }
-    };
-  }, [ribbonRequested]);
-
-  useEffect(() => {
-    if (!ribbonIntent.touchOpen) return;
-
-    const handleOutsideTap = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (ribbonRef.current?.contains(target) || touchHandleRef.current?.contains(target)) return;
-      setRibbonIntent((current) => ({ ...current, touchOpen: false }));
-    };
-
-    document.addEventListener('pointerdown', handleOutsideTap);
-    return () => document.removeEventListener('pointerdown', handleOutsideTap);
-  }, [ribbonIntent.touchOpen]);
-
-  const setRibbonFlag = (key: keyof typeof ribbonIntent, value: boolean) => {
-    setRibbonIntent((current) => ({ ...current, [key]: value }));
-  };
 
   const applyPlayerCommand = useCallback((cmd: PlayerCommand) => {
     if (cmd.action === 'seek_to' && typeof cmd.value === 'number') {
@@ -929,7 +868,7 @@ const Room = () => {
   }
 
   return (
-    <div className="relative isolate h-dvh overflow-hidden bg-background">
+    <div className="relative isolate flex h-dvh flex-col overflow-hidden bg-background">
       <StageBackground />
       {!isConnected && (
         <div
@@ -941,7 +880,7 @@ const Room = () => {
         </div>
       )}
       <header
-        className="fixed inset-x-0 top-0 z-40 flex h-16 items-center justify-between border-b border-white/10 bg-background/95 px-3 sm:px-5"
+        className="relative z-40 flex h-16 shrink-0 items-center justify-between border-b border-white/10 bg-background/95 px-3 sm:px-5"
         style={{ display: cinema ? 'none' : undefined }}
       >
         <div className="flex items-center gap-1.5">
@@ -973,9 +912,6 @@ const Room = () => {
               <UserAvatars size={26} maxVisible={5} overlap={36} users={avatarUsers} />
             </div>
           )}
-          <Button variant="ghost" size="icon" className="rounded-full" onClick={handleVideoFullscreen} aria-label={isVideoFullscreen ? 'Exit fullscreen' : 'Watch fullscreen'}>
-            {isVideoFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-          </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" className="rounded-full" aria-label="Open room menu">
@@ -991,6 +927,10 @@ const Room = () => {
                 <Settings className="mr-2 h-4 w-4" />
                 Room settings
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={handleResync} className="rounded-lg">
+                <RefreshCw className="mr-2 h-4 w-4" />
+                Sync with the room
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={handleLeave} className="rounded-lg text-destructive focus:text-destructive">
                 <LogOut className="mr-2 h-4 w-4" />
@@ -1001,15 +941,15 @@ const Room = () => {
         </div>
       </header>
 
-      <div className={cn('flex h-full', cinema ? 'pt-0' : 'pt-16')}>
+      <div className="flex min-h-0 flex-1">
         <main className={cn(
           'flex min-w-0 flex-1 items-center justify-center',
-          cinema ? 'p-0' : 'px-3 pb-20 pt-3 sm:px-6 sm:pb-24'
+          cinema ? 'p-0' : 'p-3 sm:p-6'
         )}>
           <div
             ref={videoStageRef}
             className={cn(
-              'karaoke-fullscreen-stage relative aspect-video w-full max-w-[min(100vw,calc((100dvh-7rem)*16/9))] overflow-hidden rounded-lg bg-black',
+              'karaoke-fullscreen-stage relative aspect-video w-full max-w-[min(100%,calc((100dvh-12.5rem)*16/9))] overflow-hidden rounded-lg bg-black',
               cinema && 'cinema-stage'
             )}
           >
@@ -1110,6 +1050,32 @@ const Room = () => {
         </aside>
       </div>
 
+      {!cinema && (
+        <PlayerBar
+          song={currentSong}
+          isPlaying={effectiveIsPlaying}
+          currentTime={effectiveTime}
+          duration={songDuration}
+          volume={volume}
+          muted={userMuted}
+          canPrevious={playbackState.currentSongIndex > 0}
+          canNext={playbackState.currentSongIndex < queue.length - 1}
+          bigLyrics={stageMode === 'sing'}
+          subtitles={showStageLyrics}
+          fullscreen={isVideoFullscreen}
+          onPlayPause={handlePlayPause}
+          onPrevious={handlePrevious}
+          onNext={handleNext}
+          onSeek={handleSeek}
+          onVolumeChange={handleVolumeChange}
+          onMuteToggle={toggleMute}
+          onBigLyricsToggle={() => setStageMode(stageMode === 'video' ? 'sing' : 'video')}
+          onSubtitlesToggle={() => setShowStageLyrics((v) => !v)}
+          onFullscreenToggle={handleVideoFullscreen}
+          onOpenPanel={() => setUtilitySheetOpen(true)}
+        />
+      )}
+
       <Sheet open={!cinema && utilitySheetOpen} onOpenChange={setUtilitySheetOpen}>
         <SheetContent className="flex w-[min(92vw,30rem)] flex-col border-white/10 bg-[hsl(var(--surface))] p-0 shadow-2xl sm:max-w-md">
           <SheetTitle className="sr-only">Search, queue and lyrics</SheetTitle>
@@ -1127,175 +1093,6 @@ const Room = () => {
         <Plus className="h-4 w-4" />
         Add song
       </Button>
-
-      {/* Persistent control peek: always-visible at rest so the controls are
-          discoverable on a mouse-idle / TV screen; hovering or focusing it
-          expands the full ribbon below. Fades out once the ribbon is showing. */}
-      <div
-        className="fixed inset-x-0 bottom-0 z-30 hidden h-24 md:block lg:right-[24rem]"
-        onPointerEnter={() => setRibbonIntent((current) => ({ ...current, ...peekPointerEnterPatch() }))}
-        style={{ display: cinema ? 'none' : undefined }}
-      >
-        <div
-          className={cn(
-            'absolute inset-x-2 bottom-3 mx-auto flex max-w-7xl items-center gap-3 rounded-2xl border border-white/10 bg-[hsl(var(--surface)/0.9)] px-3 py-2 shadow-xl transition-opacity ease-out sm:inset-x-4 lg:left-4 lg:right-4 lg:mx-0 lg:max-w-none',
-            ribbonVisible ? 'pointer-events-none opacity-0' : 'opacity-100'
-          )}
-          style={{ transitionDuration: ribbonTransitionDuration(prefersReducedMotion) }}
-        >
-          {currentSong ? (
-            <>
-              <img src={currentSong.thumbnail} alt="" className="h-8 w-12 shrink-0 rounded object-cover" />
-              <p className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{currentSong.title}</p>
-            </>
-          ) : (
-            <p className="min-w-0 flex-1 text-sm text-muted-foreground">Queue waiting.</p>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-9 w-9 shrink-0 rounded-full"
-            onClick={handlePrevious}
-            disabled={playbackState.currentSongIndex <= 0}
-            aria-label="Previous song"
-          >
-            <SkipBack className="h-4 w-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-9 w-9 shrink-0 rounded-full"
-            onClick={handlePlayPause}
-            disabled={!currentSong}
-            aria-label={effectiveIsPlaying ? 'Pause' : 'Play'}
-          >
-            {effectiveIsPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-9 w-9 shrink-0 rounded-full"
-            onClick={handleNext}
-            disabled={playbackState.currentSongIndex >= queue.length - 1}
-            aria-label="Next song"
-          >
-            <SkipForward className="h-4 w-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-9 w-9 shrink-0 rounded-full text-muted-foreground"
-            onClick={() => setRibbonFlag('touchOpen', true)}
-            aria-label="Show full playback controls"
-          >
-            <ChevronUp className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
-
-      <button
-        ref={touchHandleRef}
-        type="button"
-        onClick={() => setRibbonFlag('touchOpen', !ribbonIntent.touchOpen)}
-        className="fixed bottom-2 left-1/2 z-50 h-1.5 w-12 -translate-x-1/2 rounded-full bg-white/40 md:hidden"
-        aria-label={ribbonIntent.touchOpen ? 'Hide playback controls' : 'Show playback controls'}
-        style={{ display: cinema ? 'none' : undefined }}
-      />
-
-      <section
-        ref={ribbonRef}
-        onPointerEnter={() => setRibbonFlag('ribbonHovered', true)}
-        onPointerLeave={() => setRibbonFlag('ribbonHovered', false)}
-        onFocusCapture={() => setRibbonFlag('focusWithin', true)}
-        onBlurCapture={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setRibbonFlag('focusWithin', false);
-        }}
-        className={cn(
-          'fixed inset-x-2 bottom-3 z-40 mx-auto flex max-w-7xl flex-col gap-1 rounded-2xl border border-white/10 bg-[hsl(var(--surface)/0.97)] px-4 py-2 shadow-2xl transition-[opacity,transform] ease-out sm:inset-x-4 lg:left-4 lg:right-[25rem] lg:mx-0 lg:max-w-none',
-          ribbonVisible ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-4 opacity-0'
-        )}
-        style={{ display: cinema ? 'none' : undefined, transitionDuration: ribbonTransitionDuration(prefersReducedMotion) }}
-      >
-        {/* Row 1: now playing, centered */}
-        <div className="flex min-w-0 items-center justify-center gap-2">
-          {currentSong ? (
-            <>
-              <img src={currentSong.thumbnail} alt="" className="h-6 w-9 shrink-0 rounded object-cover" />
-              <p className="truncate text-sm font-medium text-foreground">{currentSong.title}</p>
-              <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">&middot; {currentSong.artist}</span>
-            </>
-          ) : (
-            <p className="text-sm font-medium text-muted-foreground">Queue waiting.</p>
-          )}
-        </div>
-
-        {/* Row 2: sync (left) · transport (center) · volume + tools (right) */}
-        <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2 lg:grid-cols-[1fr_auto_1fr]">
-          <div className="flex items-center justify-start">
-            <Button variant="ghost" size="icon" onClick={handleResync} className="h-8 w-8 rounded-full text-muted-foreground hover:text-foreground" aria-label="Sync with room" title="Sync with room">
-              <RefreshCw className="h-4 w-4" />
-            </Button>
-          </div>
-
-          <div className="flex items-center justify-center gap-2">
-            <Button variant="ghost" size="icon" onClick={handlePrevious} disabled={playbackState.currentSongIndex <= 0} className="h-9 w-9 rounded-full" aria-label="Previous song">
-              <SkipBack className="h-4 w-4" />
-            </Button>
-            <Button
-              onClick={handlePlayPause}
-              disabled={!currentSong}
-              className="flex h-11 w-11 items-center justify-center rounded-full p-0 shadow-lg shadow-primary/30 transition-transform duration-150 ease-out hover:scale-105 active:scale-90 motion-reduce:transition-none motion-reduce:hover:scale-100"
-              aria-label={effectiveIsPlaying ? 'Pause' : 'Play'}
-            >
-              {effectiveIsPlaying ? <Pause className="h-5 w-5" /> : <Play className="ml-0.5 h-5 w-5" />}
-            </Button>
-            <Button variant="ghost" size="icon" onClick={handleNext} disabled={playbackState.currentSongIndex >= queue.length - 1} className="h-9 w-9 rounded-full" aria-label="Next song">
-              <SkipForward className="h-4 w-4" />
-            </Button>
-          </div>
-
-          <div className="flex items-center justify-end gap-1">
-            <div className="mr-1 hidden items-center gap-1.5 md:flex">
-              <Button variant="ghost" size="icon" onClick={toggleMute} className="h-8 w-8 rounded-full text-muted-foreground hover:text-foreground" aria-label={userMuted ? 'Unmute' : 'Mute'}>
-                {userMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-              </Button>
-              <Slider value={[userMuted ? 0 : volume]} max={100} step={1} onValueChange={([v]) => handleVolumeChange(v)} seek className="w-16" aria-label="Volume" />
-            </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              className={cn('rounded-full hover:bg-transparent', stageMode === 'sing' ? 'text-primary hover:text-primary' : 'text-foreground hover:text-foreground')}
-              onClick={() => setStageMode(stageMode === 'video' ? 'sing' : 'video')}
-              aria-label={stageMode === 'video' ? 'Big lyrics (full-screen sing mode)' : 'Back to video'}
-              aria-pressed={stageMode === 'sing'}
-              title={stageMode === 'video' ? 'Big lyrics (full-screen sing mode)' : 'Back to video'}
-            >
-              <Mic2 className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className={cn('rounded-full hover:bg-transparent', showStageLyrics ? 'text-primary hover:text-primary' : 'text-muted-foreground hover:text-muted-foreground')}
-              onClick={() => setShowStageLyrics((v) => !v)}
-              aria-label={showStageLyrics ? 'Hide subtitles on video' : 'Show subtitles on video'}
-              aria-pressed={showStageLyrics}
-              title={showStageLyrics ? 'Subtitles on video (on)' : 'Subtitles on video (off)'}
-            >
-              <Subtitles className="h-4 w-4" />
-            </Button>
-            <Button variant="ghost" size="icon" className="rounded-full text-foreground hover:bg-transparent hover:text-foreground lg:hidden" onClick={() => setUtilitySheetOpen(true)} aria-label="Open search, queue and lyrics">
-              <PanelRight className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-
-        {/* Row 3: seek rail, full width with inline times */}
-        <div className="flex items-center gap-2.5">
-          <span className="w-10 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground">{formatTime(currentSong ? effectiveTime : 0)}</span>
-          <Slider value={[currentSong ? effectiveTime : 0]} max={songDuration || 100} step={1} onValueChange={([v]) => handleSeek(v)} disabled={!currentSong} seek className="flex-1 cursor-pointer" />
-          <span className="w-10 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{formatTime(songDuration)}</span>
-        </div>
-      </section>
 
       <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} pitch={pitch} onPitchChange={handlePitch} />
     </div>
