@@ -66,14 +66,14 @@ impl Run {
 
     /// Runs the chunk the playhead needs next and writes what it finished. True once the whole song is done.
     fn step(&mut self, model: &mut impl FnMut(Vec<f32>) -> Result<Vec<f32>, String>) -> Result<bool, String> {
-        let Some(c) = dsp::next_chunk(self.sep.chunks_done(), self.sep.segment_at(self.at)) else { return Ok(true) };
+        let Some(c) = self.sep.next_chunk(self.sep.segment_at(self.at)) else { return Ok(true) };
         self.sep.run_chunk(c, &mut *model)?;
         // the finished segments, and their neighbours, whose edge no longer needs a fade
         for k in c.saturating_sub(2)..=(c + 1).min(self.sep.segments() - 1) {
             if self.sep.segment_done(k) { self.write(k).map_err(|e| e.to_string())?; }
         }
         self.file.sync_data().map_err(|e| e.to_string())?; // before anyone is told the segment is finished
-        if dsp::next_chunk(self.sep.chunks_done(), 0).is_some() { return Ok(false); }
+        if self.sep.next_chunk(0).is_some() { return Ok(false); }
         fs::File::create(&self.ok).map_err(|e| e.to_string())?;
         Ok(true)
     }
