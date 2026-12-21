@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parsePlaylistLink } from '../../supabase/functions/playlist-import/link';
 import { parseApplePage, parseSpotifyEmbed } from '../../supabase/functions/playlist-import/sources';
+import { rankKaraoke, rankSongs } from '../../supabase/functions/playlist-import/match';
 import spotifyFixture from '../../docs/benchmarks/playlist-probe/spotify-embed.json';
 import appleFixture from '../../docs/benchmarks/playlist-probe/apple-page.json';
 
@@ -49,5 +50,42 @@ describe.each([
 
   it('returns null when the page has no playlist data', () => {
     expect(parseEmpty()).toBeNull();
+  });
+});
+
+const t = (title: string, artist: string, durationSec: number) => ({ title, artist, durationSec });
+const c = (videoId: string, title: string, channelTitle: string, durationSec: number) => ({ videoId, title, channelTitle, durationSec });
+
+describe('rankSongs', () => {
+  it('prefers the same title over a closer length', () => {
+    const out = rankSongs(t('ถ้าเราเจอกันอีก (Until Then)', 'Tilly Birds', 264), [
+      c('winter', 'ฤดูหนาว (Bangkok Winter) (feat. PAAM)', 'Tilly Birds', 263),
+      c('until', 'ถ้าเราเจอกันอีก (Until Then)', 'Tilly Birds', 289),
+    ]);
+    expect(out.map((x) => x.videoId)).toEqual(['until']);
+  });
+  it('uses the artist, then the length, between equal titles', () => {
+    const out = rankSongs(t('Yellow', 'Coldplay', 267), [
+      c('cover', 'Yellow', 'Somebody Else', 267), c('live', 'Yellow', 'Coldplay', 330), c('song', 'Yellow', 'Coldplay', 267),
+    ]);
+    expect(out[0].videoId).toBe('song');
+  });
+  it('matches one artist out of several', () => {
+    const out = rankSongs(t('ขึ้นใจ (3am call)', 'Mirrr, BLVCKHEART', 262), [c('x', 'ขึ้นใจ (3am call) (feat. BLVCKHEART)', 'Mirrr', 262)]);
+    expect(out).toHaveLength(1);
+  });
+  it('returns nothing rather than another song', () => {
+    expect(rankSongs(t('Yellow', 'Coldplay', 267), [c('x', 'Clocks', 'Coldplay', 267)])).toEqual([]);
+  });
+});
+
+describe('rankKaraoke', () => {
+  it('keeps karaoke versions of this song only', () => {
+    const out = rankKaraoke(t('Airdrop', 'BLVCKHEART', 181), [
+      c('mv', 'BLVCKHEART - Airdrop [Official MV]', 'BLVCKHEART', 189),
+      c('other', 'Living Death - Karaoke', 'GMM Karaoke', 180),
+      c('kara', 'Airdrop - BLVCKHEART | Karaoke', 'Any', 185),
+    ]);
+    expect(out.map((x) => x.videoId)).toEqual(['kara']);
   });
 });
