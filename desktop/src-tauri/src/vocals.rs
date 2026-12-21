@@ -755,7 +755,7 @@ impl Worker {
 
     /// Makes the current song the wanted one, and tells the child what it must know.
     async fn reconcile(&mut self) {
-        let (q, enabled, epoch) = { let s = self.sh.st.lock().unwrap(); (s.quality, s.enabled, s.epoch) };
+        let (q, enabled, release, epoch) = { let s = self.sh.st.lock().unwrap(); (s.quality, s.enabled, s.release, s.epoch) };
         // finished, but the child's last line has not arrived yet: close the song the normal way
         if self.cur.as_ref().is_some_and(|c| own_ready(&self.dir, &c.id, c.q)) {
             if let Some(c) = self.cur.as_mut() { c.run = 0; }
@@ -775,6 +775,8 @@ impl Worker {
                 self.cur = Some(c);
             }
         }
+        // switched off while a device was still being looked for (or the model downloaded): dropping it stops its processes
+        if want.is_none() && release && self.spawning.take().is_some() { self.set_engine(|e| *e = Engine::default()); }
         if (want.is_some() || (enabled && self.warm_failed != Some(epoch))) && self.child.is_none() && self.spawning.is_none() {
             self.set_engine(|e| *e = Engine { state: EngineState::Starting, ..Default::default() });
             self.spawning = Some(Box::pin(find_engine(self.be.clone(), self.bad.clone(), self.t)));
@@ -940,8 +942,9 @@ impl Worker {
             let mut s = self.sh.st.lock().unwrap();
             s.progress.remove(&id);
             s.live.remove(&id);
-            s.list.iter().cloned().chain([id]).collect::<Vec<_>>() // the whole wanted list stays
+            s.list.iter().cloned().chain([id]).collect::<Vec<_>>()
         };
+        let keep = in_use(&self.dir, &keep, q);
         let dir = self.dir.clone();
         let _ = tokio::task::spawn_blocking(move || evict(&dir, &keep, CACHE_BYTES)).await;
     }
@@ -1036,17 +1039,20 @@ fn cleanup(dir: &Path) {
     for (p, _) in files(dir, &["ok"]) { if !p.with_extension("wav").is_file() { let _ = fs::remove_file(p); } }
 }
 
-/// `abc.fast.wav` is song `abc`: ids hold no dot.
-fn file_id(p: &Path) -> &str { p.file_name().and_then(|n| n.to_str()).and_then(|n| n.split('.').next()).unwrap_or_default() }
+/// The one file each wanted song plays from at level `q`. A wanted song's file is never deleted, even above the limit:
+/// the worker would make it again at once, over and over. MAX_IDS and MAX_SECONDS bound that to about 6 GB.
+fn in_use(dir: &Path, ids: &[String], q: Quality) -> Vec<PathBuf> {
+    ids.iter().map(|id| ready_file(dir, id, q).unwrap_or_else(|| wav(dir, id, q))).collect()
+}
 
-/// Deletes the least recently played instrumentals (both files) above `max` bytes, never those of the songs in `keep`.
-fn evict(dir: &Path, keep: &[String], max: u64) {
+/// Deletes the least recently played instrumentals (both files) above `max` bytes, never a file in `keep`.
+fn evict(dir: &Path, keep: &[PathBuf], max: u64) {
     let mut all = files(dir, &["wav"]);
     all.sort_by_key(|(_, m)| m.modified().ok());
     let mut total: u64 = all.iter().map(|(_, m)| m.len()).sum();
     for (p, m) in all {
         if total <= max { return; }
-        if keep.iter().any(|id| file_id(&p) == id) { continue; } // every level of a wanted song
+        if keep.contains(&p) { continue; }
         // a file mpv is playing cannot be deleted on Windows; it goes next time
         if fs::remove_file(&p).is_ok() { total -= m.len(); let _ = fs::remove_file(p.with_extension("ok")); }
     }
@@ -1704,7 +1710,7 @@ mod tests {
             fs::File::options().write(true).open(&p).unwrap().set_modified(when).unwrap();
         }
         fs::write(d.join(MODEL_FILE), [0u8; 99]).unwrap();
-        evict(&d, &["a".into()], 20);
+        evict(&d, &[d.join("a.wav")], 20);
         assert!(d.join("a.wav").exists() && d.join("a.ok").exists()); // kept, though the oldest
         assert!(!d.join("b.wav").exists() && !d.join("b.ok").exists() && !d.join("c.wav").exists());
         assert!(d.join("d.wav").exists() && d.join(MODEL_FILE).exists());
@@ -1881,6 +1887,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn switched_off_while_a_device_is_being_tried_it_stops_and_tries_no_other() {
+        let h = harness();
+        h.f.script.lock().unwrap().push_back(First::Silent);
+        h.v.handle(&json!({ "videoIds": [], "enabled": true })).unwrap();
+        engine_is(&h, &[], "starting").await;
+        for _ in 0..200 { if h.children() == 1 { break; } tokio::time::sleep(Duration::from_millis(1)).await; }
+        h.v.handle(&json!({ "videoIds": [], "enabled": false })).unwrap();
+        engine_is(&h, &[], "off").await;
+        tokio::time::sleep(Duration::from_millis(500)).await; // past the time a silent device is given
+        assert_eq!(h.children(), 1);
+        assert!(h.gone(0));
+        h.v.shutdown().await;
+    }
+
+    #[tokio::test]
     async fn without_enabled_the_child_still_goes_after_the_idle_time() {
         let h = harness_with(60_000, 80);
         h.permits(10);
@@ -1976,7 +1997,7 @@ mod tests {
     }
 
     #[test]
-    fn the_cache_clean_up_never_deletes_a_wanted_song_at_any_level() {
+    fn the_cache_clean_up_keeps_the_file_a_wanted_song_plays_from_and_not_its_other_levels() {
         let d = tmp();
         for (i, n) in ["a.wav", "a.fast.wav", "b.best.wav", "c.wav", "d.wav"].iter().enumerate() {
             let p = d.join(n);
@@ -1984,10 +2005,9 @@ mod tests {
             fs::write(p.with_extension("ok"), b"").unwrap();
             fs::File::options().write(true).open(&p).unwrap().set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1000 + i as u64)).unwrap();
         }
-        evict(&d, &["a".into(), "b".into()], 40);
-        for kept in ["a.wav", "a.fast.wav", "a.ok", "a.fast.ok", "b.best.wav", "b.best.ok", "d.wav"] { assert!(d.join(kept).exists(), "{kept}"); }
-        assert!(!d.join("c.wav").exists() && !d.join("c.ok").exists());
-        assert_eq!(file_id(&d.join("abc_-DEF123.best.wav")), "abc_-DEF123");
+        evict(&d, &in_use(&d, &["a".into(), "b".into()], Quality::High), 20);
+        for kept in ["a.wav", "a.ok", "b.best.wav", "b.best.ok"] { assert!(d.join(kept).exists(), "{kept}"); }
+        for gone in ["a.fast.wav", "a.fast.ok", "c.wav", "c.ok", "d.wav"] { assert!(!d.join(gone).exists(), "{gone}"); }
     }
 
     #[test]
