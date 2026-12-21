@@ -24,8 +24,6 @@ import { UserAvatars } from '@/components/ui/user-avatars';
 import { RoomCodeDisplay } from '@/components/RoomCodeDisplay';
 import { RoomSettings } from '@/components/RoomSettings';
 import { StageCover } from '@/components/StageCover';
-import { FloatingReactions, ReactionBar, ReactionPicker } from '@/components/Reactions';
-import { useReactions } from '@/hooks/useReactions';
 import { toast } from '@/hooks/use-toast';
 import { Captions, ChevronUp, Ellipsis, Library, ListMusic, Loader2, LogOut, Maximize2, Mic2, Minimize2, Monitor, PanelRight, Pause, Play, Plus, QrCode, RefreshCw, Settings, SkipBack, SkipForward, Smartphone, Subtitles, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -107,7 +105,6 @@ const Room = () => {
     queue,
     playbackState,
     isConnected,
-    channel,
     updatePlayback,
     updateQueue,
     requestSync,
@@ -149,7 +146,6 @@ const Room = () => {
     setVideoId(currentSong?.videoId || null);
   }, [currentSong?.videoId, setVideoId]);
 
-  const { reactions, sendReaction } = useReactions(channel, user?.id || '');
   const avatarUsers = useMemo(
     () =>
       users.map((u) => ({
@@ -872,11 +868,6 @@ const Room = () => {
             </Button>
           </section>
 
-          <section className="border-b border-white/10 py-3">
-            <p className="mb-1 px-1 text-xs font-medium text-muted-foreground">Quick reactions</p>
-            <ReactionBar onReact={sendReaction} />
-          </section>
-
           <section className="min-h-0 flex-1 py-4">
             <div className="mb-2 flex items-center justify-between px-1">
               <p className="text-sm font-semibold">Up Next</p>
@@ -933,7 +924,6 @@ const Room = () => {
         </Sheet>
 
         <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} pitch={pitch} onPitchChange={handlePitch} />
-        <FloatingReactions reactions={reactions} />
       </div>
     );
   }
@@ -950,8 +940,6 @@ const Room = () => {
           Reconnecting to the room…
         </div>
       )}
-      <FloatingReactions reactions={reactions} />
-
       <header
         className="fixed inset-x-0 top-0 z-40 flex h-16 items-center justify-between border-b border-white/10 bg-background/95 px-3 sm:px-5"
         style={{ display: cinema ? 'none' : undefined }}
@@ -1298,7 +1286,6 @@ const Room = () => {
             <Button variant="ghost" size="icon" className="rounded-full text-foreground hover:bg-transparent hover:text-foreground lg:hidden" onClick={() => setUtilitySheetOpen(true)} aria-label="Open search, queue and lyrics">
               <PanelRight className="h-4 w-4" />
             </Button>
-            <ReactionPicker onReact={sendReaction} />
           </div>
         </div>
 
