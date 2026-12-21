@@ -95,6 +95,7 @@ pub struct Separator {
 
 impl Separator {
     /// `mix` is interleaved stereo. High quality.
+    #[cfg(test)]
     pub fn new(mix: Vec<f32>) -> Self { Self::with_quality(mix, Quality::High) }
 
     pub fn with_quality(mix: Vec<f32>, q: Quality) -> Self {

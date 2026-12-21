@@ -3,10 +3,11 @@
 //!
 //! The child writes `<id>.wav` at full length holding the original mix, then overwrites finished 4 s segments with
 //! the instrumental. mpv plays that file while it is being filled, so a song becomes playable ("live") after its
-//! first segments. `<id>.ok` is created once every segment is done ("ready").
+//! first segments. `<id>.ok` is created once every segment is done ("ready"). Fast and Best songs live in
+//! `<id>.fast.wav` and `<id>.best.wav`; High keeps `<id>.wav`.
 //!
 //! Lines on the child's stdin (JSON, one per line):
-//!   {"open":"<id>","run":n,"pcm":"..","wav":"..","at":secs}   work on this song now; replaces the current one
+//!   {"open":"<id>","run":n,"pcm":"..","wav":"..","at":secs,"quality":"fast|high|best"}   work on this song now; replaces the current one
 //!   {"at":secs}                                                the playhead moved
 //!   {"stop":true}                                              drop the current song
 //! and on its stdout (every song line carries the `run` of its open, so a stale one is told apart even when the
@@ -14,9 +15,10 @@
 //!   {"run":n,"id":"..","done":d,"of":c,"end":secs,"from":secs,"to":secs}   progress; from/to = finished span around the playhead
 //!   {"run":n,"id":"..","ready":true}    all done, `.ok` written
 //!   {"run":n,"id":"..","error":".."}    this song failed; the child stays up
-//!   {"fatal":".."}                      the child cannot start (no model runtime); it exits
+//!   {"hello":true}                      the model is loaded and has answered a test chunk: the device works
+//!   {"fatal":"..","runtime":bool}       the child cannot start on this device (runtime: nothing could load the runtime); it exits
 //! Closing its stdin makes the child exit, so a crashed app cannot leave it running.
-use crate::{dsp::{self, Separator}, mpv::valid_video_id};
+use crate::{dsp::{self, Quality, Separator}, gpu::{self, Device}, mpv::valid_video_id};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -37,12 +39,17 @@ const MODEL_URL: &str =
 const MODEL_SHA256: &str = "80fdec17282ec1b0293642e12b4aba18aee184dd39c69ce8c3c5388390d60f08";
 const MODEL_BYTES: u64 = 459_796_456;
 const MODEL_FILE: &str = "mel-inst-dml-v1.onnx";
-const MAX_IDS: usize = 5;
+/// Songs the site may ask for at once; an app that predates this accepted 5.
+pub const MAX_IDS: usize = 20;
 const MAX_SECONDS: u64 = 15 * 60;
 /// About 48 four-minute songs (32-bit float WAV).
 const CACHE_BYTES: u64 = 4 << 30;
 const HIDDEN_LOW_PRIORITY: u32 = 0x0800_0000 | 0x0000_4000; // CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
 const WAV_HEADER: u64 = 44;
+const SETTINGS_FILE: &str = "settings.json";
+const ENGINE_FILE: &str = "engine.json";
+const LOG_FILE: &str = "vocals.log";
+const LOG_LINES: usize = 200;
 
 type Fut<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
@@ -52,14 +59,16 @@ type Fut<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 struct Run { id: String, run: u64, sep: Separator, file: fs::File, ok: PathBuf, at: f64 }
 
 impl Run {
-    fn open(id: String, run: u64, pcm: &Path, wav: &Path, at: f64) -> Result<Self, String> {
+    fn open(id: String, run: u64, pcm: &Path, wav: &Path, at: f64) -> Result<Self, String> { Self::open_at(id, run, pcm, wav, at, Quality::High) }
+
+    fn open_at(id: String, run: u64, pcm: &Path, wav: &Path, at: f64, quality: Quality) -> Result<Self, String> {
         let bytes = fs::read(pcm).map_err(|e| e.to_string())?;
         let mix: Vec<f32> = bytes.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
         drop(bytes);
         if mix.len() < 2 { return Err("the song has no audio".into()); }
         let ok = wav.with_extension("ok");
         let _ = fs::remove_file(&ok); // a stale marker must not claim this file is finished
-        let sep = Separator::new(mix);
+        let sep = Separator::with_quality(mix, quality);
         let file = open_wav(wav, sep.mix()).map_err(|e| e.to_string())?;
         Ok(Self { id, run, sep, file, ok, at })
     }
@@ -69,8 +78,11 @@ impl Run {
         let Some(c) = self.sep.next_chunk(self.sep.segment_at(self.at)) else { return Ok(true) };
         self.sep.run_chunk(c, &mut *model)?;
         // the finished segments, and their neighbours, whose edge no longer needs a fade
-        for k in c.saturating_sub(2)..=(c + 1).min(self.sep.segments() - 1) {
-            if self.sep.segment_done(k) { self.write(k).map_err(|e| e.to_string())?; }
+        let touched: Vec<usize> = (0..self.sep.segments()).filter(|&k| self.sep.chunks_of(k).contains(&c)).collect();
+        if let (Some(first), Some(last)) = (touched.first(), touched.last()) {
+            for k in first.saturating_sub(1)..=(last + 1).min(self.sep.segments() - 1) {
+                if self.sep.segment_done(k) { self.write(k).map_err(|e| e.to_string())?; }
+            }
         }
         self.file.sync_data().map_err(|e| e.to_string())?; // before anyone is told the segment is finished
         if self.sep.next_chunk(0).is_some() { return Ok(false); }
@@ -132,8 +144,9 @@ pub fn serve(input: impl BufRead + Send + 'static, out: &mut impl Write, mut mod
             cur = None; // closes the old file before the new one is opened
             let run = v["run"].as_u64().unwrap_or(0);
             let at = v["at"].as_f64().filter(|a| a.is_finite() && *a >= 0.0).unwrap_or(0.0);
+            let quality = v["quality"].as_str().and_then(Quality::parse).unwrap_or_default();
             let opened = match (v["pcm"].as_str(), v["wav"].as_str()) {
-                (Some(p), Some(w)) => Run::open(id.into(), run, p.as_ref(), w.as_ref(), at),
+                (Some(p), Some(w)) => Run::open_at(id.into(), run, p.as_ref(), w.as_ref(), at, quality),
                 _ => Err("open needs pcm and wav".into()),
             };
             match opened {
@@ -148,43 +161,72 @@ pub fn serve(input: impl BufRead + Send + 'static, out: &mut impl Write, mut mod
     }
 }
 
-fn load_model(model: &str) -> Result<impl FnMut(Vec<f32>) -> Result<Vec<f32>, String>, String> {
+/// What went wrong while loading, and whether nothing on this PC could load the runtime (every device would fail the same way).
+type LoadError = (String, bool);
+
+/// `device` None is the old behaviour: DirectML picks the card.
+fn load_model(model: &str, device: Option<&Device>) -> Result<impl FnMut(Vec<f32>) -> Result<Vec<f32>, String>, LoadError> {
     use ort::{ep, session::Session, value::Tensor};
-    let err = |e: ort::Error| e.to_string();
+    let err = |e: ort::Error| (e.to_string(), false);
     // loaded here, not linked: a PC without the VC++ runtime loses vocal removal, not the whole app
-    let dll = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("onnxruntime.dll");
-    let env = ort::init_from(dll).map_err(|_| "needs the Microsoft Visual C++ runtime (aka.ms/vc14/vc_redist.x64.exe)")?
+    let dll = std::env::current_exe().map_err(|e| (e.to_string(), false))?.with_file_name("onnxruntime.dll");
+    let env = ort::init_from(dll).map_err(|_| ("needs the Microsoft Visual C++ runtime (aka.ms/vc14/vc_redist.x64.exe)".to_string(), true))?
         .with_telemetry(false).build().map_err(err)?;
     let load = || -> ort::Result<Session> {
-        Ok(Session::builder(&env)?
+        let mut b = Session::builder(&env)?
             .with_memory_pattern(false)? // DirectML needs both of these
-            .with_parallel_execution(false)?
+            .with_parallel_execution(false)?;
+        if let Some(Device::Cpu) = device {
+            b = b.with_intra_threads(4)?; // measured best on the processor
+        } else {
+            let mut dml = ep::DirectML::default();
+            if let Some(Device::Gpu { index, safe }) = device {
+                dml = dml.with_device_id(*index as i32);
+                // some drivers get the fused graph wrong
+                if *safe { b = b.with_config_entry("ep.dml.disable_graph_fusion", "1")?; }
+            }
             // no CPU fallback: it runs at a tenth of realtime
-            .with_execution_providers([ep::DirectML::default().build().error_on_failure()])?
-            .commit_from_file(model)?)
+            b = b.with_execution_providers([dml.build().error_on_failure()])?;
+        }
+        Ok(b.commit_from_file(model)?)
     };
     let mut session = load().map_err(err)?;
     Ok(move |spec: Vec<f32>| {
         let _env = &env; // must outlive the session
-        let input = Tensor::from_array(([1usize, dsp::BINS * 2, dsp::FRAMES, 2], spec)).map_err(err)?;
-        let r = session.run(ort::inputs!["spec" => input]).map_err(err)?;
-        Ok(r[0].try_extract_tensor::<f32>().map_err(err)?.1.to_vec())
+        let input = Tensor::from_array(([1usize, dsp::BINS * 2, dsp::FRAMES, 2], spec)).map_err(|e| e.to_string())?;
+        let r = session.run(ort::inputs!["spec" => input]).map_err(|e| e.to_string())?;
+        Ok(r[0].try_extract_tensor::<f32>().map_err(|e| e.to_string())?.1.to_vec())
     })
 }
 
-/// Child entry point: `--separate-serve <model>`.
-pub fn serve_cli(model: &str) -> i32 {
+/// One chunk of quiet noise through the model: a driver that loads it but computes garbage or crashes is found here, not mid-song.
+fn prove(model: &mut impl FnMut(Vec<f32>) -> Result<Vec<f32>, String>) -> Result<(), String> {
+    let mut x = 12345u32;
+    let noise = (0..dsp::SPEC_LEN).map(|_| { x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); ((x >> 8) as f32 / 16_777_216.0 - 0.5) * 0.02 }).collect();
+    let out = model(noise)?;
+    if out.len() != dsp::SPEC_LEN || !out.iter().all(|v| v.is_finite()) { return Err("the device returned garbage instead of a result".into()); }
+    Ok(())
+}
+
+/// Child entry point: `--separate-serve <model> [gpu:<index>[:safe] | cpu]`.
+pub fn serve_cli(model: &str, device: Option<&str>) -> i32 {
     let mut out = std::io::stdout();
-    match load_model(model) {
-        Ok(m) => { serve(std::io::BufReader::new(std::io::stdin()), &mut out, m); 0 }
-        Err(e) => { emit(&mut out, json!({ "fatal": e })); 1 }
-    }
+    let fatal = |out: &mut std::io::Stdout, (e, runtime): LoadError| { emit(out, json!({ "fatal": e, "runtime": runtime })); 1 };
+    let device = match device {
+        None => None,
+        Some(d) => match Device::parse(d) { Some(d) => Some(d), None => return fatal(&mut out, (format!("unknown device {d}"), false)) },
+    };
+    let mut m = match load_model(model, device.as_ref()) { Ok(m) => m, Err(e) => return fatal(&mut out, e) };
+    if let Err(e) = prove(&mut m) { return fatal(&mut out, (e, false)); }
+    if !emit(&mut out, json!({ "hello": true })) { return 1; }
+    serve(std::io::BufReader::new(std::io::stdin()), &mut out, m);
+    0
 }
 
 /// `--separate <model> <in.pcm> <out.wav>`: one whole song, no protocol (the quality benchmark uses it).
 pub fn separate_cli(model: &str, input: &str, output: &str) -> i32 {
     let result = (|| -> Result<(), String> {
-        let mut model = load_model(model)?;
+        let mut model = load_model(model, None).map_err(|e| e.0)?;
         let mut run = Run::open(String::new(), 0, Path::new(input), Path::new(output), 0.0)?;
         while !run.step(&mut model)? {}
         Ok(())
@@ -290,12 +332,28 @@ fn link_process(mut child: tokio::process::Child) -> Link {
     Link { tx, rx, stop: Some(stop), task }
 }
 
+/// A device that was tried, and what it said.
+#[derive(Clone, Debug, PartialEq)]
+struct Attempt { device: String, error: String }
+
+/// A child that answered `hello`, the device it runs on, and the devices tried before it.
+struct Spawned { link: Link, device: String, slow: bool, tried: Vec<Attempt> }
+struct SpawnError { error: String, tried: Vec<Attempt> }
+
 /// What the worker needs from the outside. Replaced by a fake in tests.
 trait Backend: Send + Sync {
     /// Writes the song as 44.1 kHz float PCM to `pcm`. Must stop its process and return soon after `stop` is notified.
     fn decode(&self, id: String, pcm: PathBuf, stop: Arc<Notify>) -> Fut<Result<(), String>>;
-    /// Makes the model available (downloading it the first time) and starts the child.
-    fn spawn(&self) -> Fut<Result<Link, String>>;
+    /// Makes the model available (downloading it the first time).
+    fn model(&self) -> Fut<Result<PathBuf, String>>;
+    fn gpus(&self) -> Vec<gpu::Gpu>;
+    /// The device that worked last time: the card's name and whether safe mode was on.
+    fn last_good(&self) -> Option<(String, bool)>;
+    fn remember(&self, name: &str, safe: bool);
+    /// Starts a child on `device`. It has not said anything yet.
+    fn launch(&self, model: &Path, device: &Device) -> Result<Link, String>;
+    /// One line in `vocals.log`.
+    fn log(&self, line: &str);
 }
 
 struct Real { dir: PathBuf, mpv: PathBuf, ytdlp: PathBuf }
@@ -305,16 +363,30 @@ impl Backend for Real {
         Box::pin(decode(self.mpv.clone(), self.ytdlp.clone(), id, pcm, stop))
     }
 
-    fn spawn(&self) -> Fut<Result<Link, String>> {
+    fn model(&self) -> Fut<Result<PathBuf, String>> {
         let dir = self.dir.clone();
-        Box::pin(async move {
-            let model = ensure_model(&dir).await?;
-            let child = Command::new(exe()?).arg("--separate-serve").arg(&model)
-                .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
-                .creation_flags(HIDDEN_LOW_PRIORITY).kill_on_drop(true)
-                .spawn().map_err(|e| e.to_string())?;
-            Ok(link_process(child))
-        })
+        Box::pin(async move { ensure_model(&dir).await })
+    }
+
+    fn gpus(&self) -> Vec<gpu::Gpu> { gpu::list() }
+
+    fn last_good(&self) -> Option<(String, bool)> {
+        let v: Value = serde_json::from_slice(&fs::read(self.dir.join(ENGINE_FILE)).ok()?).ok()?;
+        Some((v["device"].as_str()?.into(), v["safe"] == true))
+    }
+
+    fn remember(&self, name: &str, safe: bool) { let _ = fs::write(self.dir.join(ENGINE_FILE), json!({ "device": name, "safe": safe }).to_string()); }
+
+    fn launch(&self, model: &Path, device: &Device) -> Result<Link, String> {
+        let child = Command::new(exe()?).arg("--separate-serve").arg(model).arg(device.arg())
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+            .creation_flags(HIDDEN_LOW_PRIORITY).kill_on_drop(true)
+            .spawn().map_err(|e| e.to_string())?;
+        Ok(link_process(child))
+    }
+
+    fn log(&self, line: &str) {
+        if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(self.dir.join(LOG_FILE)) { let _ = writeln!(f, "{line}"); }
     }
 }
 
@@ -325,13 +397,110 @@ fn exe() -> Result<PathBuf, String> {
     std::env::current_exe().map_err(|e| e.to_string())
 }
 
+/// Keeps the last 200 lines of `vocals.log`.
+fn trim_log(dir: &Path) {
+    let p = dir.join(LOG_FILE);
+    let Ok(text) = fs::read_to_string(&p) else { return };
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.len() > LOG_LINES { let _ = fs::write(&p, lines[lines.len() - LOG_LINES..].join("\n") + "\n"); }
+}
+
+/// `2026-12-21 14:03:09` UTC, without a date library.
+fn stamp() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let (days, rem) = ((secs / 86_400) as i64, secs % 86_400);
+    let z = days + 719_468; // days from 0000-03-01
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (day, month) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year}-{month:02}-{day:02} {:02}:{:02}:{:02}", rem / 3600, rem / 60 % 60, rem % 60)
+}
+
+/// Waits for the child's first word: `hello`, or why it cannot work. The bool says the runtime itself would not load.
+async fn hello(link: &mut Link, wait: Duration) -> Result<(), (String, bool)> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match tokio::time::timeout_at(deadline, link.rx.recv()).await {
+            Err(_) => return Err(("did not answer in time".into(), false)),
+            Ok(None) => return Err(("vocal removal stopped".into(), false)),
+            Ok(Some(Event::Exited(m))) => return Err((m, false)),
+            Ok(Some(Event::Line(v))) => {
+                if v["hello"] == true { return Ok(()); }
+                if let Some(m) = v["fatal"].as_str() { return Err((m.into(), v["runtime"] == true)); }
+            }
+        }
+    }
+}
+
+/// Starts the child on each candidate device in turn and keeps the first that answers. Stops at once when the runtime
+/// cannot load: every device would fail the same way.
+async fn find_engine(be: Arc<dyn Backend>, skip: Vec<String>, t: Timing) -> Result<Spawned, SpawnError> {
+    let mut tried = vec![];
+    let model = be.model().await.map_err(|error| SpawnError { error, tried: vec![] })?;
+    let gpus = be.gpus();
+    let candidates: Vec<_> = gpu::candidates(&gpus, be.last_good().as_ref()).into_iter().filter(|(_, label)| !skip.contains(label)).collect();
+    for (device, label) in candidates {
+        let (slow, wait) = (device == Device::Cpu, if device == Device::Cpu { t.hello_cpu } else { t.hello });
+        let memory = match &device { Device::Gpu { index, .. } => gpus.iter().find(|g| g.index == *index).map_or(0, |g| g.vram >> 20), Device::Cpu => 0 };
+        let started = Instant::now();
+        let result = match be.launch(&model, &device) {
+            Ok(mut link) => match hello(&mut link, wait).await {
+                Ok(()) => Ok(link),
+                Err(e) => { link.kill().await; Err(e) }
+            },
+            Err(e) => Err((e, false)),
+        };
+        let outcome = match &result { Ok(_) => "works".to_string(), Err((e, _)) => e.replace(['\r', '\n'], " ") };
+        be.log(&format!("{} | {label} | {memory} MB | {:.1}s | {outcome}", stamp(), started.elapsed().as_secs_f32()));
+        match result {
+            Ok(link) => {
+                let plain = label.strip_suffix(" (safe mode)").unwrap_or(&label);
+                be.remember(if slow { gpu::CPU_NAME } else { plain }, matches!(device, Device::Gpu { safe: true, .. }));
+                return Ok(Spawned { link, device: label, slow, tried });
+            }
+            Err((error, runtime)) => {
+                tried.push(Attempt { device: label, error: error.clone() });
+                if runtime { return Err(SpawnError { error, tried }); }
+            }
+        }
+    }
+    let last = tried.last().map_or("no device to try".to_string(), |a| a.error.clone());
+    Err(SpawnError { error: format!("vocal removal could not start on this PC ({last})"), tried })
+}
+
 /// How long to wait. Short in tests.
 #[derive(Clone, Copy)]
 struct Timing {
     /// With no word from the child: it is stuck. Counted from its last line, so a long song is fine.
     chunk: Duration,
-    /// With nothing to do, the child gives its GPU memory back.
+    /// The same on the processor, which is far slower.
+    chunk_cpu: Duration,
+    /// With nothing to do, the child gives its GPU memory back (unless vocal removal is switched on).
     idle: Duration,
+    /// A new child must load the model and prove the device within this.
+    hello: Duration,
+    hello_cpu: Duration,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum EngineState { #[default] Off, Starting, Ready, Failed }
+
+/// What the site is told about the child.
+#[derive(Clone, Default)]
+struct Engine { state: EngineState, device: Option<String>, slow: bool, error: Option<String>, tried: Vec<Attempt> }
+
+impl Engine {
+    fn json(&self) -> Value {
+        let mut v = json!({ "state": match self.state { EngineState::Off => "off", EngineState::Starting => "starting", EngineState::Ready => "ready", EngineState::Failed => "failed" } });
+        if let Some(d) = &self.device { v["device"] = json!(d); v["slow"] = json!(self.slow); }
+        if let Some(e) = &self.error { v["error"] = json!(e); }
+        if !self.tried.is_empty() { v["tried"] = self.tried.iter().map(|a| json!({ "device": a.device, "error": a.error })).collect(); }
+        v
+    }
 }
 
 #[derive(Default)]
@@ -347,27 +516,68 @@ struct State {
     working: Option<String>,
     closing: bool,
     task: Option<tokio::task::JoinHandle<()>>,
+    /// Vocal removal is switched on: the child starts with the app and stays up. Saved in `settings.json`.
+    enabled: bool,
+    quality: Quality,
+    /// Counts the times it was switched on, so a failed start is tried again after off and on.
+    epoch: u64,
+    /// Switched off just now: the child goes at once, not after the idle time.
+    release: bool,
+    engine: Engine,
 }
 
 struct Shared { st: Mutex<State>, wake: Notify }
 
 pub struct Vocals { dir: PathBuf, shared: Arc<Shared>, backend: Arc<dyn Backend>, timing: Timing }
 
+fn settings(dir: &Path) -> (bool, Quality) {
+    let v: Value = fs::read(dir.join(SETTINGS_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    (v["enabled"] == true, v["quality"].as_str().and_then(Quality::parse).unwrap_or_default())
+}
+
 impl Vocals {
     pub fn new(dir: PathBuf, mpv: PathBuf, ytdlp: PathBuf) -> Self {
         let _ = fs::create_dir_all(&dir);
         cleanup(&dir);
+        trim_log(&dir);
         let backend = Real { dir: dir.clone(), mpv, ytdlp };
-        Self::with_backend(dir, Arc::new(backend), Timing { chunk: Duration::from_secs(90), idle: Duration::from_secs(60) })
+        let timing = Timing {
+            chunk: Duration::from_secs(90), chunk_cpu: Duration::from_secs(600), idle: Duration::from_secs(60),
+            hello: Duration::from_secs(120), hello_cpu: Duration::from_secs(300),
+        };
+        Self::with_backend(dir, Arc::new(backend), timing)
     }
 
     fn with_backend(dir: PathBuf, backend: Arc<dyn Backend>, timing: Timing) -> Self {
-        Self { dir, shared: Arc::new(Shared { st: Default::default(), wake: Notify::new() }), backend, timing }
+        let (enabled, quality) = settings(&dir);
+        let st = State { enabled, quality, ..Default::default() };
+        Self { dir, shared: Arc::new(Shared { st: Mutex::new(st), wake: Notify::new() }), backend, timing }
     }
 
-    /// `POST /vocals {videoIds, at?}`: the songs wanted now, most urgent first (the first is the one playing, `at`
-    /// seconds in). Replaces the previous list and returns the state of each, so the site calls it repeatedly as
-    /// its status poll.
+    /// What `/health` adds. An app without it takes at most 5 songs and has one quality.
+    pub fn features() -> Value { json!({ "vocalsMax": MAX_IDS, "vocalQualities": ["fast", "high", "best"] }) }
+
+    /// At launch: when vocal removal is on, the model loads (and downloads, the first time) before anyone asks for a song.
+    /// Needs a tokio runtime.
+    pub fn start(&self) {
+        let mut s = self.shared.st.lock().unwrap();
+        self.ensure_worker(&mut s);
+        drop(s);
+        self.shared.wake.notify_one();
+    }
+
+    fn ensure_worker(&self, s: &mut State) {
+        if s.task.is_none() && !s.closing && (s.enabled || !s.list.is_empty()) {
+            let w = Worker::new(self.shared.clone(), self.backend.clone(), self.dir.clone(), self.timing);
+            s.task = Some(tokio::spawn(w.run()));
+        }
+    }
+
+    fn save(&self, s: &State) { let _ = fs::write(self.dir.join(SETTINGS_FILE), json!({ "enabled": s.enabled, "quality": s.quality.name() }).to_string()); }
+
+    /// `POST /vocals {videoIds, at?, enabled?, quality?}`: the songs wanted now, most urgent first (the first is the one
+    /// playing, `at` seconds in). Replaces the previous list and returns the state of each, so the site calls it
+    /// repeatedly as its status poll. `enabled` and `quality` are kept by the app; left out, they stay as they were.
     pub fn handle(&self, body: &Value) -> Result<Value, String> {
         let ids = body["videoIds"].as_array().ok_or("videoIds must be an array")?.iter()
             .map(|v| v.as_str().filter(|s| valid_video_id(s)).map(String::from).ok_or("invalid YouTube video id"))
@@ -377,26 +587,42 @@ impl Vocals {
             Value::Null => 0.0,
             v => v.as_f64().filter(|a| a.is_finite() && *a >= 0.0).ok_or("at must be a number of seconds, 0 or more")?,
         };
+        let enabled = match &body["enabled"] { Value::Null => None, Value::Bool(b) => Some(*b), _ => return Err("enabled must be true or false".into()) };
+        let quality = match &body["quality"] {
+            Value::Null => None,
+            v => Some(v.as_str().and_then(Quality::parse).ok_or("quality must be fast, high or best")?),
+        };
 
         let mut s = self.shared.st.lock().unwrap();
+        let before = (s.enabled, s.quality);
+        if let Some(e) = enabled.filter(|e| *e != s.enabled) {
+            s.enabled = e;
+            if e { s.epoch += 1; s.release = false; } else { s.release = true; }
+        }
+        if let Some(q) = quality.filter(|q| *q != s.quality) { // another level is another file: nothing known about the old one counts
+            s.quality = q;
+            (s.live.clear(), s.progress.clear(), s.failed.clear());
+        }
+        if (s.enabled, s.quality) != before { self.save(&s); }
+        let ids = if enabled == Some(false) { vec![] } else { ids }; // switched off: nothing is wanted
+        let q = s.quality;
+        if !ids.is_empty() { s.release = false; }
         s.failed.retain(|id, _| ids.contains(id)); // asking again later retries
         s.progress.retain(|id, _| ids.contains(id));
-        s.live.retain(|id| ids.contains(id) && self.file(id).is_file()); // an evicted file is not playable
+        s.live.retain(|id| ids.contains(id) && wav(&self.dir, id, q).is_file()); // an evicted file is not playable
         s.list = ids.clone();
         s.at = at;
-        if s.task.is_none() && !s.closing && !ids.is_empty() {
-            let w = Worker::new(self.shared.clone(), self.backend.clone(), self.dir.clone(), self.timing);
-            s.task = Some(tokio::spawn(w.run()));
-        }
+        self.ensure_worker(&mut s);
         let songs: serde_json::Map<String, Value> = ids.iter().map(|id| {
             let p = s.progress.get(id).copied().unwrap_or(0.0);
-            let v = if self.ready(id) { json!({ "state": "ready" }) }
+            let v = if ready(&self.dir, id, q) { json!({ "state": "ready" }) }
                 else if let Some(e) = s.failed.get(id) { json!({ "state": "failed", "error": e }) }
                 else if s.live.contains(id) { json!({ "state": "live", "progress": p }) }
                 else if s.working.as_ref() == Some(id) { json!({ "state": "working", "progress": p }) }
                 else { json!({ "state": "queued" }) };
             (id.clone(), v)
         }).collect();
+        let engine = s.engine.json();
         drop(s);
         self.shared.wake.notify_one(); // after the state is in place, so the worker cannot miss it
         // null once the model is on disk
@@ -404,19 +630,17 @@ impl Vocals {
             let got = fs::metadata(self.dir.join(MODEL_FILE).with_extension("part")).map_or(0, |m| m.len());
             json!(got as f64 / MODEL_BYTES as f64)
         };
-        Ok(json!({ "songs": songs, "modelProgress": model }))
+        Ok(json!({ "songs": songs, "modelProgress": model, "quality": q.name(), "engine": engine }))
     }
 
-    fn file(&self, id: &str) -> PathBuf { wav(&self.dir, id) }
-    fn ready(&self, id: &str) -> bool { ready(&self.dir, id) }
-
-    /// For the player: the instrumental of `id` if it can be played now, finished or live.
+    /// For the player: the instrumental of `id` if it can be played now: finished (at this level or a better one) or live.
     pub fn playable_fn(&self) -> impl Fn(&str) -> Option<PathBuf> + Send + Sync + 'static {
         let (dir, shared) = (self.dir.clone(), self.shared.clone());
         move |id| {
             if !valid_video_id(id) { return None; }
-            let f = wav(&dir, id);
-            (f.is_file() && (ready(&dir, id) || shared.st.lock().unwrap().live.contains(id))).then_some(f)
+            let s = shared.st.lock().unwrap();
+            let f = wav(&dir, id, s.quality);
+            ready_file(&dir, id, s.quality).or_else(|| (f.is_file() && s.live.contains(id)).then_some(f))
         }
     }
 
@@ -430,26 +654,37 @@ impl Vocals {
     }
 }
 
-fn wav(dir: &Path, id: &str) -> PathBuf { dir.join(format!("{id}.wav")) }
-fn ready(dir: &Path, id: &str) -> bool { wav(dir, id).is_file() && wav(dir, id).with_extension("ok").is_file() }
+/// High keeps `<id>.wav`, so the instrumentals of earlier versions stay valid.
+fn wav(dir: &Path, id: &str, q: Quality) -> PathBuf {
+    dir.join(if q == Quality::High { format!("{id}.wav") } else { format!("{id}.{}.wav", q.name()) })
+}
+/// This level's file is finished.
+fn own_ready(dir: &Path, id: &str, q: Quality) -> bool { wav(dir, id, q).is_file() && wav(dir, id, q).with_extension("ok").is_file() }
+/// A finished file at this level or a better one: Best answers a request for Fast or High, never the other way round.
+fn ready_file(dir: &Path, id: &str, q: Quality) -> Option<PathBuf> {
+    [Quality::Best, Quality::High, Quality::Fast].into_iter().filter(|b| *b >= q).find(|b| own_ready(dir, id, *b)).map(|b| wav(dir, id, b))
+}
+fn ready(dir: &Path, id: &str, q: Quality) -> bool { ready_file(dir, id, q).is_some() }
 
 /// The song the worker is on. The decode and the child start at the same time for a cold song.
 struct Cur {
     id: String,
+    q: Quality,
     pcm: PathBuf,
     decoding: Option<Fut<Result<(), String>>>,
     stop: Arc<Notify>,
     decoded: bool,
     /// 0 until the child has been told to open it.
     run: u64,
-    retried: bool,
+    /// Times the child died on this song.
+    losses: u8,
     /// Playhead last told to the child.
     at: f64,
     /// Last word from the child.
     last: Instant,
 }
 
-enum Out { Wake, Decoded(Result<(), String>), Spawned(Result<Link, String>), Event(Option<Event>), Timer }
+enum Out { Wake, Decoded(Result<(), String>), AheadDecoded(Result<(), String>), Spawned(Result<Spawned, SpawnError>), Event(Option<Event>), Timer }
 
 struct Worker {
     sh: Arc<Shared>,
@@ -457,15 +692,24 @@ struct Worker {
     dir: PathBuf,
     t: Timing,
     child: Option<Link>,
-    spawning: Option<Fut<Result<Link, String>>>,
+    spawning: Option<Fut<Result<Spawned, SpawnError>>>,
     cur: Option<Cur>,
+    /// The next song, decoded while the model works on `cur`, so the card never waits for yt-dlp.
+    ahead: Option<Cur>,
     count: u64,
     idle_since: Option<Instant>,
+    /// The device `child` runs on, and whether it is the processor.
+    device: Option<String>,
+    slow: bool,
+    /// Devices that died twice on one song: not tried again.
+    bad: Vec<String>,
+    /// The `epoch` for which starting with nothing to do failed: not retried until it is switched off and on.
+    warm_failed: Option<u64>,
 }
 
 impl Worker {
     fn new(sh: Arc<Shared>, be: Arc<dyn Backend>, dir: PathBuf, t: Timing) -> Self {
-        Self { sh, be, dir, t, child: None, spawning: None, cur: None, count: 0, idle_since: None }
+        Self { sh, be, dir, t, child: None, spawning: None, cur: None, ahead: None, count: 0, idle_since: None, device: None, slow: false, bad: vec![], warm_failed: None }
     }
 
     async fn run(mut self) {
@@ -475,6 +719,7 @@ impl Worker {
             match self.wait().await {
                 Out::Wake => {}
                 Out::Decoded(r) => self.decoded(r).await,
+                Out::AheadDecoded(r) => self.ahead_decoded(r).await,
                 Out::Spawned(r) => self.spawned(r).await,
                 Out::Event(Some(Event::Line(v))) => self.line(v).await,
                 Out::Event(Some(Event::Exited(m))) => self.child_lost(m).await,
@@ -484,56 +729,84 @@ impl Worker {
         }
     }
 
-    /// The first wanted song that is not finished or failed, and the playhead for it.
-    fn target(&self) -> Option<(String, f64)> {
-        let (list, at, failed) = { let s = self.sh.st.lock().unwrap(); (s.list.clone(), s.at, s.failed.clone()) };
-        list.into_iter().enumerate()
-            .find(|(_, id)| !failed.contains_key(id) && !ready(&self.dir, id))
-            .map(|(i, id)| (id, if i == 0 { at } else { 0.0 }))
+    /// The wanted songs that are not finished at level `q` or failed, most urgent first.
+    fn pending(&self, q: Quality) -> Vec<String> {
+        let (list, failed) = { let s = self.sh.st.lock().unwrap(); (s.list.clone(), s.failed.clone()) };
+        list.into_iter().filter(|id| !failed.contains_key(id) && !ready(&self.dir, id, q)).collect()
     }
+
+    /// The first of them, and the playhead for it.
+    fn target(&self, q: Quality) -> Option<(String, f64)> {
+        let (first, at) = { let s = self.sh.st.lock().unwrap(); (s.list.first().cloned(), s.at) };
+        let id = self.pending(q).into_iter().next()?;
+        Some((id.clone(), if first.as_ref() == Some(&id) { at } else { 0.0 }))
+    }
+
+    fn start_decode(&mut self, id: String, at: f64, q: Quality) -> Cur {
+        self.count += 1;
+        let (pcm, stop) = (self.dir.join(format!("{id}.{}.pcm", self.count)), Arc::new(Notify::new()));
+        let decoding = self.be.decode(id.clone(), pcm.clone(), stop.clone());
+        Cur { id, q, pcm, decoding: Some(decoding), stop, decoded: false, run: 0, losses: 0, at, last: Instant::now() }
+    }
+
+    fn set_engine(&self, f: impl FnOnce(&mut Engine)) { f(&mut self.sh.st.lock().unwrap().engine); }
 
     /// Makes the current song the wanted one, and tells the child what it must know.
     async fn reconcile(&mut self) {
+        let (q, enabled, epoch) = { let s = self.sh.st.lock().unwrap(); (s.quality, s.enabled, s.epoch) };
         // finished, but the child's last line has not arrived yet: close the song the normal way
-        if self.cur.as_ref().is_some_and(|c| ready(&self.dir, &c.id)) {
+        if self.cur.as_ref().is_some_and(|c| own_ready(&self.dir, &c.id, c.q)) {
             if let Some(c) = self.cur.as_mut() { c.run = 0; }
             self.complete().await;
         }
-        let want = self.target();
+        // the level was changed: what runs is for the old one
+        if self.cur.as_ref().is_some_and(|c| c.q != q) { self.abandon().await; }
+        if self.ahead.as_ref().is_some_and(|a| a.q != q) { self.drop_ahead().await; }
+        let want = self.target(q);
         if self.cur.as_ref().is_some_and(|c| Some(&c.id) != want.as_ref().map(|w| &w.0)) { self.abandon().await; }
-        if let Some((id, at)) = want {
+        if let Some((id, at)) = &want {
             if self.cur.is_none() {
-                self.count += 1;
-                let (pcm, stop) = (self.dir.join(format!("{id}.{}.pcm", self.count)), Arc::new(Notify::new()));
-                let decoding = self.be.decode(id.clone(), pcm.clone(), stop.clone());
+                if self.ahead.as_ref().is_some_and(|a| a.id != *id) { self.drop_ahead().await; }
+                let mut c = match self.ahead.take() { Some(a) => a, None => self.start_decode(id.clone(), *at, q) };
+                (c.at, c.last) = (*at, Instant::now());
                 self.sh.st.lock().unwrap().working = Some(id.clone());
-                self.cur = Some(Cur { id, pcm, decoding: Some(decoding), stop, decoded: false, run: 0, retried: false, at, last: Instant::now() });
+                self.cur = Some(c);
             }
-            if self.child.is_none() && self.spawning.is_none() { self.spawning = Some(self.be.spawn()); }
-            if let (Some(c), Some(l)) = (self.cur.as_mut(), self.child.as_ref()) {
-                if c.decoded && c.run == 0 {
-                    self.count += 1;
-                    (c.run, c.at, c.last) = (self.count, at, Instant::now());
-                    l.send(json!({ "open": c.id, "run": c.run, "pcm": c.pcm.display().to_string(), "wav": wav(&self.dir, &c.id).display().to_string(), "at": at }));
-                } else if c.run > 0 && c.at != at {
-                    c.at = at;
-                    l.send(json!({ "at": at }));
-                }
+        }
+        if (want.is_some() || (enabled && self.warm_failed != Some(epoch))) && self.child.is_none() && self.spawning.is_none() {
+            self.set_engine(|e| *e = Engine { state: EngineState::Starting, ..Default::default() });
+            self.spawning = Some(Box::pin(find_engine(self.be.clone(), self.bad.clone(), self.t)));
+        }
+        if let (Some((_, at)), Some(c), Some(l)) = (&want, self.cur.as_mut(), self.child.as_ref()) {
+            if c.decoded && c.run == 0 {
+                self.count += 1;
+                (c.run, c.at, c.last) = (self.count, *at, Instant::now());
+                l.send(json!({ "open": c.id, "run": c.run, "pcm": c.pcm.display().to_string(), "wav": wav(&self.dir, &c.id, c.q).display().to_string(), "at": at, "quality": c.q.name() }));
+            } else if c.run > 0 && c.at != *at {
+                c.at = *at;
+                l.send(json!({ "at": at }));
             }
+        }
+        // the song after this one is decoded while the model works, one ahead at most
+        if self.ahead.is_none() && self.cur.as_ref().is_some_and(|c| c.decoded) {
+            if let Some(next) = self.pending(q).into_iter().nth(1) { self.ahead = Some(self.start_decode(next, 0.0, q)); }
         }
         self.idle_since = if self.cur.is_none() && self.child.is_some() { self.idle_since.or(Some(Instant::now())) } else { None };
     }
 
     async fn wait(&mut self) -> Out {
+        let idle = { let s = self.sh.st.lock().unwrap(); if s.enabled { None } else if s.release { Some(Duration::ZERO) } else { Some(self.t.idle) } };
+        let chunk = if self.slow { self.t.chunk_cpu } else { self.t.chunk };
         let timer = match &self.cur {
-            Some(c) if c.run > 0 => Some(c.last + self.t.chunk),
+            Some(c) if c.run > 0 => Some(c.last + chunk),
             Some(_) => None,
-            None => self.idle_since.map(|t| t + self.t.idle),
+            None => self.idle_since.zip(idle).map(|(t, d)| t + d),
         };
-        let Self { sh, child, spawning, cur, .. } = self;
+        let Self { sh, child, spawning, cur, ahead, .. } = self;
         tokio::select! {
             _ = sh.wake.notified() => Out::Wake,
             r = async { match cur.as_mut().and_then(|c| c.decoding.as_mut()) { Some(f) => f.await, None => std::future::pending().await } } => Out::Decoded(r),
+            r = async { match ahead.as_mut().and_then(|c| c.decoding.as_mut()) { Some(f) => f.await, None => std::future::pending().await } } => Out::AheadDecoded(r),
             r = async { match spawning.as_mut() { Some(f) => f.await, None => std::future::pending().await } } => Out::Spawned(r),
             e = async { match child.as_mut() { Some(l) => l.rx.recv().await, None => std::future::pending().await } } => Out::Event(e),
             _ = async { match timer { Some(t) => tokio::time::sleep_until(t).await, None => std::future::pending().await } } => Out::Timer,
@@ -546,18 +819,48 @@ impl Worker {
         match r { Ok(()) => c.decoded = true, Err(e) => self.fail(e).await }
     }
 
-    async fn spawned(&mut self, r: Result<Link, String>) {
+    async fn ahead_decoded(&mut self, r: Result<(), String>) {
+        let Some(a) = self.ahead.as_mut() else { return };
+        a.decoding = None;
+        match r {
+            Ok(()) => a.decoded = true,
+            Err(e) => { // its turn will not come: say so now
+                let a = self.ahead.take().expect("there");
+                eprintln!("[vocals] {}: {e}", a.id);
+                self.sh.st.lock().unwrap().failed.insert(a.id, e);
+                remove_file(a.pcm).await;
+            }
+        }
+    }
+
+    async fn spawned(&mut self, r: Result<Spawned, SpawnError>) {
         self.spawning = None;
         match r {
-            Ok(l) => self.child = Some(l),
-            Err(e) if self.cur.is_some() => self.fail(e).await,
-            Err(e) => eprintln!("[vocals] {e}"),
+            Ok(sp) => {
+                self.child = Some(sp.link);
+                (self.device, self.slow) = (Some(sp.device.clone()), sp.slow);
+                self.set_engine(|e| *e = Engine { state: EngineState::Ready, device: Some(sp.device), slow: sp.slow, error: None, tried: sp.tried });
+            }
+            Err(e) => {
+                eprintln!("[vocals] {}", e.error);
+                let epoch = {
+                    let mut s = self.sh.st.lock().unwrap();
+                    s.engine = Engine { state: EngineState::Failed, error: Some(e.error.clone()), tried: e.tried, ..Default::default() };
+                    // every device failed: the songs cannot wait for a child that will not come
+                    for id in s.list.clone() { s.failed.entry(id).or_insert_with(|| e.error.clone()); }
+                    s.epoch
+                };
+                self.warm_failed = Some(epoch);
+                self.fail(e.error).await;
+                self.drop_ahead().await;
+            }
         }
     }
 
     async fn line(&mut self, v: Value) {
         if let Some(m) = v["fatal"].as_str() { // it exits by itself, and would fail the same way again
             if let Some(l) = self.child.take() { l.kill().await; }
+            self.set_engine(|e| e.state = EngineState::Off);
             return self.fail(m.into()).await;
         }
         let Some(c) = self.cur.as_mut().filter(|c| v["run"] == c.run) else { return }; // not about this open: stale
@@ -578,12 +881,19 @@ impl Worker {
         if live { s.live.insert(c.id.clone()); }
     }
 
-    /// The child exited, hung, or never started. The song gets one more try.
+    /// The child exited, hung, or never started. The song gets another try, and when the same device has died twice on
+    /// it, the next device gets it.
     async fn child_lost(&mut self, msg: String) {
         if let Some(l) = self.child.take() { l.kill().await; }
-        let Some(c) = self.cur.as_mut() else { return };
-        if c.retried { return self.fail(msg).await; }
-        (c.retried, c.run) = (true, 0); // the next pass starts a new child and opens the song again
+        self.set_engine(|e| e.state = EngineState::Off);
+        let Some(c) = self.cur.as_mut() else {
+            self.warm_failed = Some(self.sh.st.lock().unwrap().epoch); // nothing to do for it: no restart loop
+            return;
+        };
+        c.losses += 1;
+        if c.losses >= 3 { return self.fail(msg).await; }
+        if c.losses == 2 { if let Some(d) = self.device.take() { self.bad.push(d); } }
+        c.run = 0; // the next pass starts a new child and opens the song again
     }
 
     async fn timer(&mut self) {
@@ -591,6 +901,7 @@ impl Worker {
             self.child_lost("vocal removal stopped responding".into()).await;
         } else if self.cur.is_none() {
             if let Some(l) = self.child.take() { l.kill().await; } // gives the GPU memory back
+            self.set_engine(|e| e.state = EngineState::Off);
             self.idle_since = None;
         }
     }
@@ -605,6 +916,12 @@ impl Worker {
         Some(c)
     }
 
+    async fn drop_ahead(&mut self) {
+        let Some(mut a) = self.ahead.take() else { return };
+        if let Some(f) = a.decoding.take() { a.stop.notify_one(); let _ = f.await; }
+        remove_file(a.pcm).await;
+    }
+
     async fn fail(&mut self, msg: String) {
         let Some(c) = self.abandon().await else { return };
         eprintln!("[vocals] {}: {msg}", c.id);
@@ -614,14 +931,14 @@ impl Worker {
     }
 
     async fn complete(&mut self) {
-        let Some(id) = self.cur.as_ref().map(|c| c.id.clone()) else { return };
-        if !ready(&self.dir, &id) { return self.fail("the instrumental file is missing".into()).await; }
+        let Some((id, q)) = self.cur.as_ref().map(|c| (c.id.clone(), c.q)) else { return };
+        if !own_ready(&self.dir, &id, q) { return self.fail("the instrumental file is missing".into()).await; }
         self.abandon().await;
         let keep = {
             let mut s = self.sh.st.lock().unwrap();
             s.progress.remove(&id);
             s.live.remove(&id);
-            [Some(id), s.list.first().cloned()].into_iter().flatten().collect::<Vec<_>>()
+            s.list.iter().cloned().chain([id]).collect::<Vec<_>>() // the whole wanted list stays
         };
         let dir = self.dir.clone();
         let _ = tokio::task::spawn_blocking(move || evict(&dir, &keep, CACHE_BYTES)).await;
@@ -629,6 +946,7 @@ impl Worker {
 
     async fn close(&mut self) {
         self.abandon().await;
+        self.drop_ahead().await;
         self.spawning = None;
         if let Some(l) = self.child.take() { l.kill().await; }
     }
@@ -716,6 +1034,9 @@ fn cleanup(dir: &Path) {
     for (p, _) in files(dir, &["ok"]) { if !p.with_extension("wav").is_file() { let _ = fs::remove_file(p); } }
 }
 
+/// `abc.fast.wav` is song `abc`: ids hold no dot.
+fn file_id(p: &Path) -> &str { p.file_name().and_then(|n| n.to_str()).and_then(|n| n.split('.').next()).unwrap_or_default() }
+
 /// Deletes the least recently played instrumentals (both files) above `max` bytes, never those of the songs in `keep`.
 fn evict(dir: &Path, keep: &[String], max: u64) {
     let mut all = files(dir, &["wav"]);
@@ -723,7 +1044,7 @@ fn evict(dir: &Path, keep: &[String], max: u64) {
     let mut total: u64 = all.iter().map(|(_, m)| m.len()).sum();
     for (p, m) in all {
         if total <= max { return; }
-        if keep.iter().any(|id| p == wav(dir, id)) { continue; }
+        if keep.iter().any(|id| file_id(&p) == id) { continue; } // every level of a wanted song
         // a file mpv is playing cannot be deleted on Windows; it goes next time
         if fs::remove_file(&p).is_ok() { total -= m.len(); let _ = fs::remove_file(p.with_extension("ok")); }
     }
@@ -733,6 +1054,7 @@ fn evict(dir: &Path, keep: &[String], max: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dsp::{Quality, Separator};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
     use tokio::sync::Semaphore;
 
@@ -866,7 +1188,9 @@ mod tests {
         }
         fn send(&self, v: Value) { self.stdin.as_ref().unwrap().send(format!("{v}\n").into_bytes()).unwrap(); }
         fn lines(&self) -> Vec<Value> {
-            String::from_utf8(self.out.0.lock().unwrap().clone()).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+            let all = String::from_utf8(self.out.0.lock().unwrap().clone()).unwrap();
+            let done = &all[..all.rfind('\n').map_or(0, |i| i + 1)]; // a line still being written is not there yet
+            done.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
         }
         fn until(&self, what: &str, pred: impl Fn(&[Value]) -> bool) -> Vec<Value> {
             for _ in 0..4000 {
@@ -960,13 +1284,28 @@ mod tests {
         decodes: Mutex<Vec<String>>,
         gate: Arc<Semaphore>,
         ends: Mutex<Vec<Ends>>,
-        spawn_error: Mutex<Option<String>>,
+        model_error: Mutex<Option<String>>,
         decode_errors: Mutex<HashSet<String>>,
+        gpus: Mutex<Vec<gpu::Gpu>>,
+        /// What each new child says first, in order; a missing entry is `Hello`.
+        script: Mutex<std::collections::VecDeque<First>>,
+        /// The device argument of each child started.
+        launched: Mutex<Vec<String>>,
+        remembered: Mutex<Option<(String, bool)>>,
+        log: Mutex<Vec<String>>,
     }
+    enum First { Hello, Fatal(String), Exit(String), Silent }
     impl FakeInner {
         fn new() -> Self {
-            Self { decodes: Default::default(), gate: Arc::new(Semaphore::new(0)), ends: Default::default(), spawn_error: Default::default(), decode_errors: Default::default() }
+            Self {
+                decodes: Default::default(), gate: Arc::new(Semaphore::new(0)), ends: Default::default(), model_error: Default::default(),
+                decode_errors: Default::default(), gpus: Mutex::new(vec![gpu::Gpu { index: 0, name: "Test Card".into(), vram: 8 << 30 }]),
+                script: Default::default(), launched: Default::default(), remembered: Default::default(), log: Default::default(),
+            }
         }
+    }
+    impl FakeInner {
+        fn gone_first_link(&self) -> bool { self.ends.lock().unwrap().first().is_some_and(|e| e.gone.load(SeqCst)) }
     }
     struct Fake(Arc<FakeInner>);
     impl Backend for Fake {
@@ -981,22 +1320,36 @@ mod tests {
                 if i.decode_errors.lock().unwrap().contains(&id) { Err("no such video".into()) } else { Ok(()) }
             })
         }
-        fn spawn(&self) -> Fut<Result<Link, String>> {
-            let i = self.0.clone();
-            Box::pin(async move {
-                if let Some(e) = i.spawn_error.lock().unwrap().clone() { return Err(e); }
-                let (link, ends) = fake_link();
-                i.ends.lock().unwrap().push(ends);
-                Ok(link)
-            })
+        fn model(&self) -> Fut<Result<PathBuf, String>> {
+            let e = self.0.model_error.lock().unwrap().clone();
+            Box::pin(async move { e.map_or(Ok(PathBuf::from("model.onnx")), Err) })
         }
+        fn gpus(&self) -> Vec<gpu::Gpu> { self.0.gpus.lock().unwrap().clone() }
+        fn last_good(&self) -> Option<(String, bool)> { self.0.remembered.lock().unwrap().clone() }
+        fn remember(&self, name: &str, safe: bool) { *self.0.remembered.lock().unwrap() = Some((name.into(), safe)); }
+        fn launch(&self, _model: &Path, device: &Device) -> Result<Link, String> {
+            let (link, ends) = fake_link();
+            match self.0.script.lock().unwrap().pop_front().unwrap_or(First::Hello) {
+                First::Hello => { let _ = ends.ev.send(Event::Line(json!({ "hello": true }))); }
+                First::Fatal(m) => { let _ = ends.ev.send(Event::Line(json!({ "fatal": m, "runtime": m.contains("runtime") }))); }
+                First::Exit(m) => { let _ = ends.ev.send(Event::Exited(m)); }
+                First::Silent => {}
+            }
+            self.0.launched.lock().unwrap().push(device.arg());
+            self.0.ends.lock().unwrap().push(ends);
+            Ok(link)
+        }
+        fn log(&self, line: &str) { self.0.log.lock().unwrap().push(line.into()); }
     }
 
     struct H { v: Vocals, f: Arc<FakeInner>, dir: PathBuf }
 
     fn harness_with(chunk_ms: u64, idle_ms: u64) -> H {
         let (dir, f) = (tmp(), Arc::new(FakeInner::new()));
-        let timing = Timing { chunk: Duration::from_millis(chunk_ms), idle: Duration::from_millis(idle_ms) };
+        let timing = Timing {
+            chunk: Duration::from_millis(chunk_ms), chunk_cpu: Duration::from_millis(chunk_ms * 4), idle: Duration::from_millis(idle_ms),
+            hello: Duration::from_millis(300), hello_cpu: Duration::from_millis(600),
+        };
         H { v: Vocals::with_backend(dir.clone(), Arc::new(Fake(f.clone())), timing), f, dir }
     }
     fn harness() -> H { harness_with(60_000, 60_000) }
@@ -1039,8 +1392,8 @@ mod tests {
         fn decodes(&self) -> Vec<String> { self.f.decodes.lock().unwrap().clone() }
         /// What the real child leaves behind for a finished song.
         fn finish(&self, id: &str, n: usize, run: u64) {
-            fs::write(wav(&self.dir, id), b"x").unwrap();
-            fs::write(wav(&self.dir, id).with_extension("ok"), b"").unwrap();
+            fs::write(wav(&self.dir, id, Quality::High), b"x").unwrap();
+            fs::write(wav(&self.dir, id, Quality::High).with_extension("ok"), b"").unwrap();
             self.say(n, json!({ "run": run, "id": id, "ready": true }));
         }
     }
@@ -1049,7 +1402,7 @@ mod tests {
     async fn rejects_bad_input() {
         let h = harness();
         for b in [json!({}), json!({ "videoIds": "x" }), json!({ "videoIds": ["../../evil"] }), json!({ "videoIds": [1] }),
-                  json!({ "videoIds": [A, A, A, A, A, A] }), json!({ "videoIds": [A], "at": -1 }), json!({ "videoIds": [A], "at": "3" })] {
+                  json!({ "videoIds": vec![A; 21] }), json!({ "videoIds": [A], "enabled": "yes" }), json!({ "videoIds": [A], "quality": "ultra" }), json!({ "videoIds": [A], "at": -1 }), json!({ "videoIds": [A], "at": "3" })] {
             assert!(h.v.handle(&b).is_err(), "{b}");
         }
         assert!(h.decodes().is_empty());
@@ -1091,7 +1444,7 @@ mod tests {
         h.poll(&[A, B], None);
         let first = h.cmd(0).await;
         for _ in 0..20 { h.poll(&[A, B], None); tokio::time::sleep(Duration::from_millis(2)).await; }
-        assert_eq!(h.decodes(), [A]);
+        assert_eq!(h.decodes(), [A, B]); // B is decoded ahead, once
         assert!(h.f.ends.lock().unwrap()[0].cmds.try_recv().is_err(), "a second command went out");
         assert_eq!(first["open"], A);
         h.v.shutdown().await;
@@ -1119,7 +1472,7 @@ mod tests {
         h.say(0, prog(a1["run"].as_u64().unwrap(), A, 4, 4, 10.0, Some((0.0, 10.0))));
         tokio::time::sleep(Duration::from_millis(30)).await;
         assert_eq!(h.poll(&[C, A, B], None)["songs"][A], json!({ "state": "working", "progress": 0.0 }));
-        assert_eq!(h.decodes(), [A, C, A]); // the preempted song is decoded again later
+        assert_eq!(h.decodes(), [A, B, C, A, B]); // the preempted songs are decoded again, A ahead while C ran
         h.v.shutdown().await;
     }
 
@@ -1145,7 +1498,7 @@ mod tests {
         h.permits(10);
         h.poll(&[A], Some(30.0));
         let run = h.cmd(0).await["run"].as_u64().unwrap();
-        fs::write(h.v.file(A), b"x").unwrap();
+        fs::write(wav(&h.dir, A, Quality::High), b"x").unwrap();
         let play = h.v.playable_fn();
         for (span, live) in [(None, false), (Some((28.0, 31.0)), false), (Some((0.0, 4.0)), false), (Some((28.0, 33.9)), false),
                              (Some((40.0, 50.0)), false), (Some((26.0, 34.0)), true)] {
@@ -1175,7 +1528,7 @@ mod tests {
         h.permits(10);
         h.poll(&[B], Some(500.0));
         let run = h.cmd(0).await["run"].as_u64().unwrap();
-        fs::write(h.v.file(B), b"x").unwrap(); // the child creates it when it opens the song
+        fs::write(wav(&h.dir, B, Quality::High), b"x").unwrap(); // the child creates it when it opens the song
         h.say(0, prog(run, B, 1, 4, 10.0, Some((4.0, 8.0))));
         tokio::time::sleep(Duration::from_millis(40)).await;
         assert_eq!(h.poll(&[B], Some(500.0))["songs"][B]["state"], "working");
@@ -1191,7 +1544,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_crash_restarts_the_song_once_then_fails_it_and_goes_on() {
+    async fn a_crash_restarts_the_song_on_the_same_device_then_on_the_next_and_then_fails_it() {
         let h = harness();
         h.permits(10);
         let ids = [A, B];
@@ -1203,13 +1556,18 @@ mod tests {
         assert_ne!(o1["run"], o2["run"]);
         assert!(h.gone(0));
         h.exit(1, "boom again");
+        let o3 = h.cmd(2).await; // the same card died twice on this song: the next candidate
+        assert_eq!(o3["open"], A);
+        assert_eq!(*h.f.launched.lock().unwrap(), ["gpu:0", "gpu:0", "gpu:0:safe"]);
+        assert_eq!(h.poll(&ids, None)["engine"]["device"], "Test Card (safe mode)");
+        h.exit(2, "boom 3");
         let r = h.until(&ids, A, "failed").await;
-        assert_eq!(r["songs"][A]["error"], "boom again");
-        let o3 = h.cmd(2).await;
-        assert_eq!(o3["open"], B);
-        h.finish(B, 2, o3["run"].as_u64().unwrap());
+        assert_eq!(r["songs"][A]["error"], "boom 3");
+        let o4 = h.cmd(3).await;
+        assert_eq!(o4["open"], B);
+        h.finish(B, 3, o4["run"].as_u64().unwrap());
         h.until(&ids, B, "ready").await;
-        assert_eq!(h.decodes(), [A, B]); // the retry did not decode again
+        assert_eq!(h.decodes(), [A, B]); // the retries did not decode again, and B was decoded ahead
         h.v.shutdown().await;
     }
 
@@ -1257,7 +1615,7 @@ mod tests {
 
         let h = harness();
         h.permits(10);
-        *h.f.spawn_error.lock().unwrap() = Some("model download failed".into());
+        *h.f.model_error.lock().unwrap() = Some("model download failed".into());
         h.poll(&[A], None);
         let r = h.until(&[A], A, "failed").await;
         assert_eq!(r["songs"][A]["error"], "model download failed");
@@ -1320,7 +1678,7 @@ mod tests {
         let h = harness(); // no permits: the decode never finishes by itself
         h.poll(&[A], None);
         timeout(Duration::from_secs(2), h.v.shutdown()).await.unwrap();
-        assert!(!h.v.file(A).exists());
+        assert!(!wav(&h.dir, A, Quality::High).exists());
     }
 
     #[test]
@@ -1361,6 +1719,320 @@ mod tests {
         assert_eq!(f32::from_le_bytes(b[44..48].try_into().unwrap()), 0.5);
     }
 
+    // ---- devices, quality and the app's own settings ----
+
+    #[test]
+    fn a_run_at_every_quality_ends_equal_to_the_whole_song() {
+        let mix = song(30.0);
+        for q in [Quality::Fast, Quality::High, Quality::Best] {
+            let d = tmp();
+            let mut want = Separator::with_quality(mix.clone(), q);
+            for c in 0..want.chunks_done().len() { want.run_chunk(c, half).unwrap(); }
+            let want: Vec<f32> = (0..want.segments()).flat_map(|k| want.render(k)).collect();
+            let wav = d.join("a.wav");
+            let mut run = Run::open_at("a".into(), 1, &write_pcm(&d, "a.pcm", &mix), &wav, 20.0, q).unwrap();
+            loop {
+                let finished = run.step(&mut half).unwrap();
+                assert_eq!(finished, wav.with_extension("ok").exists(), "{q:?}"); // the marker comes with the last segment only
+                if finished { break; }
+            }
+            // the chunks ran in another order than the reference: sums of 3 or 4 passes differ in the last bit
+            let worst = read_wav(&wav).iter().zip(&want).fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+            assert!(worst < 1e-5, "{q:?}: {worst}");
+        }
+    }
+
+    #[test]
+    fn the_child_opens_a_song_at_the_quality_it_is_told() {
+        let (d, mix) = (tmp(), song(20.0));
+        let c = Served::start(0);
+        let mut o = open(A, 1, &write_pcm(&d, "a.pcm", &mix), &d.join("a.fast.wav"), 0.0);
+        o["quality"] = json!("fast");
+        c.send(o);
+        let l = c.until("ready", |l| is(l, 1, "ready"));
+        let chunks = Separator::with_quality(mix, Quality::Fast).chunks_done().len() as u64;
+        assert!(chunks < 5 && l.iter().any(|v| v["of"] == chunks), "{l:?}"); // 3 chunks, not the 6 of High
+        c.end();
+    }
+
+    #[test]
+    fn a_device_is_proved_with_a_chunk_of_noise() {
+        assert!(prove(&mut |s: Vec<f32>| Ok(s)).is_ok());
+        assert!(prove(&mut |s: Vec<f32>| Ok(vec![f32::NAN; s.len()])).is_err());
+        assert!(prove(&mut |_: Vec<f32>| Ok(vec![0.0; 10])).is_err());
+        assert_eq!(prove(&mut |_: Vec<f32>| Err("device lost".into())), Err("device lost".into()));
+        let mut seen = 0;
+        prove(&mut |s: Vec<f32>| { seen = s.len(); assert!(s.iter().any(|v| *v != 0.0)); Ok(s) }).unwrap();
+        assert_eq!(seen, dsp::SPEC_LEN);
+    }
+
+    fn engine(h: &H, ids: &[&str]) -> Value { h.poll(ids, None)["engine"].clone() }
+
+    async fn engine_is(h: &H, ids: &[&str], state: &str) -> Value {
+        for _ in 0..600 {
+            let e = engine(h, ids);
+            if e["state"] == state { return e; }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("the engine never became {state}: {}", engine(h, ids));
+    }
+
+    #[tokio::test]
+    async fn a_card_that_fails_its_test_gives_way_to_the_next_device_and_the_one_that_works_is_remembered() {
+        let h = harness();
+        h.permits(10);
+        h.f.script.lock().unwrap().push_back(First::Fatal("the device returned garbage instead of a result".into()));
+        h.poll(&[A], None);
+        let e = engine_is(&h, &[A], "ready").await;
+        assert_eq!(e["device"], "Test Card (safe mode)");
+        assert_eq!((e["slow"].clone(), e["tried"].as_array().unwrap().len()), (json!(false), 1));
+        assert_eq!(e["tried"][0], json!({ "device": "Test Card", "error": "the device returned garbage instead of a result" }));
+        assert_eq!(*h.f.launched.lock().unwrap(), ["gpu:0", "gpu:0:safe"]);
+        assert_eq!(*h.f.remembered.lock().unwrap(), Some(("Test Card".to_string(), true)));
+        assert!(h.f.gone_first_link());
+        assert_eq!(h.cmd(1).await["open"], A); // the song opens on the child that works
+        assert_eq!(h.f.log.lock().unwrap().len(), 2); // one line per attempt
+        assert!(h.f.log.lock().unwrap()[1].contains("Test Card (safe mode) | 8192 MB") && h.f.log.lock().unwrap()[1].ends_with("works"));
+        h.v.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn when_every_device_fails_the_songs_fail_with_every_attempt_listed() {
+        let h = harness();
+        h.permits(10);
+        for m in ["one", "two"] { h.f.script.lock().unwrap().push_back(First::Fatal(m.into())); }
+        h.f.script.lock().unwrap().push_back(First::Exit("vocal removal stopped (exit code: 0xc0000005)".into()));
+        h.poll(&[A, B], None);
+        let e = engine_is(&h, &[A, B], "failed").await;
+        assert_eq!(e["tried"].as_array().unwrap().len(), 3);
+        assert_eq!(e["tried"][2], json!({ "device": gpu::CPU_NAME, "error": "vocal removal stopped (exit code: 0xc0000005)" }));
+        assert_eq!(*h.f.launched.lock().unwrap(), ["gpu:0", "gpu:0:safe", "cpu"]);
+        assert!(e["error"].as_str().unwrap().contains("0xc0000005") && e.get("device").is_none());
+        let r = h.until(&[A, B], A, "failed").await;
+        assert_eq!(r["songs"][B]["state"], "failed"); // not stuck in the queue
+        assert_eq!(h.children(), 3);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(h.children(), 3); // and no endless restarting
+        h.v.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn slow_is_reported_only_on_the_processor_and_a_silent_child_is_given_up_on() {
+        let h = harness();
+        h.permits(10);
+        h.f.script.lock().unwrap().push_back(First::Silent);
+        h.f.script.lock().unwrap().push_back(First::Fatal("boom".into()));
+        h.poll(&[A], None);
+        let e = engine_is(&h, &[A], "ready").await;
+        assert_eq!((e["device"].clone(), e["slow"].clone()), (json!(gpu::CPU_NAME), json!(true)));
+        assert_eq!(e["tried"][0]["error"], "did not answer in time");
+        assert!(h.gone(0) && h.gone(1) && !h.gone(2));
+        assert_eq!(*h.f.remembered.lock().unwrap(), Some((gpu::CPU_NAME.to_string(), false)));
+        h.v.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_missing_runtime_stops_the_search_at_once() {
+        let h = harness();
+        h.permits(10);
+        h.f.script.lock().unwrap().push_back(First::Fatal("needs the Microsoft Visual C++ runtime".into()));
+        h.poll(&[A], None);
+        let r = h.until(&[A], A, "failed").await;
+        assert_eq!(r["songs"][A]["error"], "needs the Microsoft Visual C++ runtime");
+        assert_eq!(*h.f.launched.lock().unwrap(), ["gpu:0"]); // the other devices would fail the same way
+        assert_eq!(r["engine"]["tried"].as_array().unwrap().len(), 1);
+        h.v.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_pc_without_a_card_uses_the_processor() {
+        let h = harness();
+        h.permits(10);
+        h.f.gpus.lock().unwrap().clear();
+        h.poll(&[A], None);
+        let e = engine_is(&h, &[A], "ready").await;
+        assert_eq!((e["device"].clone(), e["slow"].clone()), (json!(gpu::CPU_NAME), json!(true)));
+        assert_eq!(*h.f.launched.lock().unwrap(), ["cpu"]);
+        h.v.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn switched_on_it_starts_without_a_song_and_stays_up_and_off_it_goes_and_the_list_is_cleared() {
+        let h = harness_with(60_000, 80);
+        h.permits(10);
+        assert_eq!(h.poll(&[], None)["engine"]["state"], "off"); // not enabled: nothing starts
+        assert_eq!(h.children(), 0);
+        let r = h.v.handle(&json!({ "videoIds": [], "enabled": true })).unwrap();
+        assert_eq!(r["quality"], "high");
+        engine_is(&h, &[], "ready").await;
+        assert_eq!(h.children(), 1);
+        tokio::time::sleep(Duration::from_millis(400)).await; // five times the idle time
+        assert!(!h.gone(0), "an enabled child is not stopped for being idle");
+        h.v.handle(&json!({ "videoIds": [A], "enabled": true })).unwrap();
+        assert_eq!(h.cmd(0).await["open"], A);
+        let r = h.v.handle(&json!({ "videoIds": [A], "enabled": false })).unwrap();
+        assert_eq!(r["songs"], json!({})); // nothing is wanted any more
+        for _ in 0..200 { if h.gone(0) { break; } tokio::time::sleep(Duration::from_millis(5)).await; }
+        assert!(h.gone(0));
+        assert_eq!(engine_is(&h, &[], "off").await["state"], "off");
+        h.v.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn without_enabled_the_child_still_goes_after_the_idle_time() {
+        let h = harness_with(60_000, 80);
+        h.permits(10);
+        h.poll(&[A], None);
+        let o = h.cmd(0).await;
+        h.finish(A, 0, o["run"].as_u64().unwrap());
+        h.until(&[A], A, "ready").await;
+        for _ in 0..100 { if h.gone(0) { break; } tokio::time::sleep(Duration::from_millis(10)).await; }
+        assert!(h.gone(0));
+        assert!(!h.dir.join(SETTINGS_FILE).exists()); // nothing was switched, nothing is written
+        h.v.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn the_settings_survive_a_new_vocals_that_then_starts_without_a_request() {
+        let h = harness();
+        h.v.handle(&json!({ "videoIds": [], "enabled": true, "quality": "best" })).unwrap();
+        engine_is(&h, &[], "ready").await;
+        h.v.shutdown().await;
+        assert_eq!(fs::read_to_string(h.dir.join(SETTINGS_FILE)).unwrap(), r#"{"enabled":true,"quality":"best"}"#);
+        let f = Arc::new(FakeInner::new());
+        let again = Vocals::with_backend(h.dir.clone(), Arc::new(Fake(f.clone())), Timing { chunk: Duration::from_secs(60), chunk_cpu: Duration::from_secs(60), idle: Duration::from_secs(60), hello: Duration::from_secs(1), hello_cpu: Duration::from_secs(1) });
+        assert_eq!(f.ends.lock().unwrap().len(), 0);
+        again.start();
+        for _ in 0..400 { if !f.ends.lock().unwrap().is_empty() { break; } tokio::time::sleep(Duration::from_millis(5)).await; }
+        assert_eq!(f.ends.lock().unwrap().len(), 1);
+        let r = again.handle(&json!({ "videoIds": [] })).unwrap(); // a body without enabled and quality leaves them
+        assert_eq!(r["quality"], "best");
+        again.shutdown().await;
+        // a settings file that is garbage means defaults
+        fs::write(h.dir.join(SETTINGS_FILE), b"{{").unwrap();
+        assert_eq!(settings(&h.dir), (false, Quality::High));
+    }
+
+    #[tokio::test]
+    async fn twenty_songs_are_accepted_and_twenty_one_are_not() {
+        let h = harness();
+        let ids: Vec<String> = (0..21).map(|i| format!("song{i:07}")).collect();
+        assert!(h.v.handle(&json!({ "videoIds": &ids[..20] })).is_ok());
+        assert!(h.v.handle(&json!({ "videoIds": &ids })).is_err());
+        assert_eq!(Vocals::features(), json!({ "vocalsMax": 20, "vocalQualities": ["fast", "high", "best"] }));
+        h.v.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn changing_the_quality_mid_song_drops_the_run_and_starts_the_new_level() {
+        let h = harness();
+        h.permits(10);
+        h.poll(&[A], None);
+        let o1 = h.cmd(0).await;
+        assert_eq!(o1["quality"], "high");
+        assert!(o1["wav"].as_str().unwrap().ends_with("aaaaaaaaaaa.wav"));
+        fs::write(wav(&h.dir, A, Quality::High), b"x").unwrap(); // the child creates it when it opens the song
+        h.say(0, prog(o1["run"].as_u64().unwrap(), A, 1, 4, 10.0, Some((0.0, 8.0))));
+        h.until(&[A], A, "live").await;
+        let r = h.v.handle(&json!({ "videoIds": [A], "quality": "fast" })).unwrap();
+        assert_eq!(r["quality"], "fast");
+        assert_eq!(r["songs"][A], json!({ "state": "working", "progress": 0.0 })); // what was known about the other level (live) does not count
+        assert_eq!(h.cmd(0).await, json!({ "stop": true }));
+        let o2 = h.cmd(0).await;
+        assert_eq!((o2["open"].as_str(), o2["quality"].as_str()), (Some(A), Some("fast")));
+        assert!(o2["wav"].as_str().unwrap().ends_with("aaaaaaaaaaa.fast.wav"));
+        assert_ne!(o1["run"], o2["run"]);
+        assert_eq!(fs::read_to_string(h.dir.join(SETTINGS_FILE)).unwrap(), r#"{"enabled":false,"quality":"fast"}"#);
+        h.say(0, json!({ "run": o1["run"], "id": A, "ready": true })); // the old run's word is stale
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_ne!(h.poll(&[A], None)["songs"][A]["state"], "ready");
+        h.v.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_finished_best_file_answers_a_fast_or_high_request_but_not_the_other_way_round() {
+        let h = harness();
+        let touch = |q: Quality| { fs::write(wav(&h.dir, A, q), b"x").unwrap(); fs::write(wav(&h.dir, A, q).with_extension("ok"), b"").unwrap(); };
+        let play = h.v.playable_fn();
+        touch(Quality::Best);
+        for q in ["fast", "high", "best"] {
+            let r = h.v.handle(&json!({ "videoIds": [A], "quality": q })).unwrap();
+            assert_eq!(r["songs"][A]["state"], "ready", "{q}");
+            assert!(play(A).unwrap().ends_with("aaaaaaaaaaa.best.wav"));
+        }
+        fs::remove_file(wav(&h.dir, A, Quality::Best)).unwrap();
+        touch(Quality::Fast);
+        let r = h.v.handle(&json!({ "videoIds": [A], "quality": "fast" })).unwrap();
+        assert_eq!((r["songs"][A]["state"].clone(), play(A).unwrap().file_name().unwrap().to_str().unwrap().to_string()), (json!("ready"), "aaaaaaaaaaa.fast.wav".to_string()));
+        for q in ["high", "best"] {
+            let r = h.v.handle(&json!({ "videoIds": [A], "quality": q })).unwrap();
+            assert_ne!(r["songs"][A]["state"], "ready", "{q}");
+            assert!(play(A).is_none(), "{q}"); // a Fast file is not played in place of a better one
+        }
+        assert!(ready(&h.dir, A, Quality::Fast) && !ready(&h.dir, A, Quality::High));
+        h.v.shutdown().await;
+    }
+
+    #[test]
+    fn the_cache_clean_up_never_deletes_a_wanted_song_at_any_level() {
+        let d = tmp();
+        for (i, n) in ["a.wav", "a.fast.wav", "b.best.wav", "c.wav", "d.wav"].iter().enumerate() {
+            let p = d.join(n);
+            fs::write(&p, [0u8; 10]).unwrap();
+            fs::write(p.with_extension("ok"), b"").unwrap();
+            fs::File::options().write(true).open(&p).unwrap().set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1000 + i as u64)).unwrap();
+        }
+        evict(&d, &["a".into(), "b".into()], 40);
+        for kept in ["a.wav", "a.fast.wav", "a.ok", "a.fast.ok", "b.best.wav", "b.best.ok", "d.wav"] { assert!(d.join(kept).exists(), "{kept}"); }
+        assert!(!d.join("c.wav").exists() && !d.join("c.ok").exists());
+        assert_eq!(file_id(&d.join("abc_-DEF123.best.wav")), "abc_-DEF123");
+    }
+
+    #[test]
+    fn the_log_keeps_its_last_200_lines_and_a_time_reads_like_one() {
+        let d = tmp();
+        fs::write(d.join(LOG_FILE), (0..500).map(|i| format!("line {i}\n")).collect::<String>()).unwrap();
+        trim_log(&d);
+        let text = fs::read_to_string(d.join(LOG_FILE)).unwrap();
+        assert_eq!((text.lines().count(), text.lines().next()), (200, Some("line 300")));
+        trim_log(&tmp()); // no file: nothing happens
+        let t = stamp();
+        assert!(t.starts_with("20") && t.len() == 19 && t.as_bytes()[10] == b' ', "{t}");
+    }
+
+    #[tokio::test]
+    async fn the_next_song_is_decoded_while_the_model_works_on_this_one() {
+        let h = harness();
+        h.permits(10);
+        h.poll(&[A, B, C], None);
+        let a = h.cmd(0).await;
+        for _ in 0..200 { if h.decodes().len() >= 2 { break; } tokio::time::sleep(Duration::from_millis(5)).await; }
+        assert_eq!(h.decodes(), [A, B]); // B started before A finished, and only one ahead
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(h.decodes(), [A, B]);
+        h.finish(A, 0, a["run"].as_u64().unwrap());
+        let b = h.cmd(0).await;
+        assert_eq!(b["open"], B); // opens at once: its decode is done
+        for _ in 0..200 { if h.decodes().len() >= 3 { break; } tokio::time::sleep(Duration::from_millis(5)).await; }
+        assert_eq!(h.decodes(), [A, B, C]); // and not decoded a second time
+        h.v.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_song_that_cannot_be_decoded_ahead_fails_without_stopping_the_current_one() {
+        let h = harness();
+        h.permits(10);
+        h.f.decode_errors.lock().unwrap().insert(B.into());
+        h.poll(&[A, B], None);
+        let a = h.cmd(0).await;
+        let r = h.until(&[A, B], B, "failed").await;
+        assert_eq!(r["songs"][B]["error"], "no such video");
+        assert_eq!(r["songs"][A]["state"], "working");
+        h.finish(A, 0, a["run"].as_u64().unwrap());
+        h.until(&[A, B], A, "ready").await;
+        h.v.shutdown().await;
+    }
+
     // ---- real model, real exe, real mpv/yt-dlp. cargo test real_ -- --ignored --nocapture ----
     // KC_VOCALS_EXE: the release exe. KC_REAL_OUT: a folder with mel_patched.onnx, yt.f32 (decoded song) and rel.wav
     // (the whole-song result). KC_MPV / KC_YTDLP for the last test. Silent: nothing here plays audio.
@@ -1392,6 +2064,7 @@ mod tests {
         while let Ok((t, l)) = rx.recv_timeout(Duration::from_secs(120)) {
             let v: Value = serde_json::from_str(&l).unwrap();
             assert!(v["error"].is_null() && v["fatal"].is_null(), "{l}");
+            if v["hello"] == true { continue; }
             first_line.get_or_insert(t);
             end = v["end"].as_f64().unwrap_or(end);
             if v["ready"] == true { ready = Some(t); break; }
@@ -1411,6 +2084,43 @@ mod tests {
         println!("finished file vs rel.wav: {:.1} dB", 10.0 * (num / den).log10());
         assert!(live0.is_some() && live_seek.is_some() && ready.is_some() && wav.with_extension("ok").exists());
         assert!(10.0 * (num / den).log10() < -60.0);
+    }
+
+    /// KC_REAL_IDS (comma separated, default two songs) and KC_REAL_QUALITY: the queue through the real parent, child,
+    /// mpv and yt-dlp, with vocal removal switched on and no room open.
+    #[tokio::test]
+    #[ignore]
+    async fn real_queue_through_the_parent() {
+        let (out, dir) = (real_out(), tmp());
+        let _ = fs::hard_link(out.join("mel_patched.onnx"), dir.join(MODEL_FILE)).or_else(|_| fs::copy(out.join("mel_patched.onnx"), dir.join(MODEL_FILE)).map(|_| ()));
+        let bin = |var: &str| PathBuf::from(std::env::var(var).unwrap_or_else(|_| panic!("{var}")));
+        let ids = std::env::var("KC_REAL_IDS").unwrap_or("dQw4w9WgXcQ,9bZkp7q19f0".into());
+        let ids: Vec<&str> = ids.split(',').collect();
+        let quality = std::env::var("KC_REAL_QUALITY").unwrap_or("high".into());
+        let v = Vocals::new(dir.clone(), bin("KC_MPV"), bin("KC_YTDLP"));
+        let t0 = std::time::Instant::now();
+        let mut at: HashMap<(String, String), Duration> = HashMap::new();
+        let mut engine_ready = None;
+        while t0.elapsed() < Duration::from_secs(900) {
+            let r = v.handle(&json!({ "videoIds": ids, "at": 0, "enabled": true, "quality": quality })).unwrap();
+            if r["engine"]["state"] == "ready" { engine_ready.get_or_insert((t0.elapsed(), r["engine"].clone())); }
+            for id in &ids {
+                let st = r["songs"][id]["state"].as_str().unwrap().to_string();
+                assert_ne!(st, "failed", "{r}");
+                at.entry((id.to_string(), st)).or_insert(t0.elapsed());
+            }
+            if ids.iter().all(|id| r["songs"][id]["state"] == "ready") { break; }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        println!("quality {quality}, engine ready {engine_ready:?}");
+        for id in &ids {
+            let t = |s: &str| at.get(&(id.to_string(), s.to_string())).map(|d| format!("{:.1}s", d.as_secs_f32()));
+            println!("{id}: working {:?}, live {:?}, ready {:?}", t("working"), t("live"), t("ready"));
+        }
+        let play = v.playable_fn();
+        assert!(ids.iter().all(|id| play(id).is_some()));
+        println!("log:\n{}", fs::read_to_string(dir.join(LOG_FILE)).unwrap_or_default());
+        v.shutdown().await;
     }
 
     #[tokio::test]
