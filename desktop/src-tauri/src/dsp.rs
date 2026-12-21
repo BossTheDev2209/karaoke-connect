@@ -16,6 +16,17 @@ pub const STEP: usize = CHUNK / 2;
 /// 10 ms.
 pub const FADE: usize = 441;
 
+/// How much neighbouring chunks overlap. The model is the same; more overlap means more passes per sample.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum Quality { Fast, #[default] High, Best }
+
+impl Quality {
+    /// Samples between the starts of two neighbouring chunks.
+    pub fn hop(self) -> usize { match self { Self::Fast => CHUNK * 7 / 8, Self::High => CHUNK / 2, Self::Best => CHUNK / 4 } }
+    pub fn name(self) -> &'static str { match self { Self::Fast => "fast", Self::High => "high", Self::Best => "best" } }
+    pub fn parse(s: &str) -> Option<Self> { [Self::Fast, Self::High, Self::Best].into_iter().find(|q| q.name() == s) }
+}
+
 struct Stft { fwd: Arc<dyn RealToComplex<f32>>, inv: Arc<dyn ComplexToReal<f32>>, win: Vec<f32> }
 
 impl Stft {
@@ -70,11 +81,12 @@ impl Stft {
     }
 }
 
-/// One song being separated chunk by chunk, in any order. A segment (one `STEP`) is final once both
-/// chunks that cover it are done, so playback can use the finished parts while the rest is still running.
+/// One song being separated chunk by chunk, in any order. A segment (one `STEP`) is final once every
+/// chunk that overlaps it is done, so playback can use the finished parts while the rest is still running.
 pub struct Separator {
     mix: Vec<f32>,
     n: usize,
+    hop: usize,
     stft: Stft,
     vocals: Vec<f32>,
     weight: Vec<f32>,
@@ -82,12 +94,25 @@ pub struct Separator {
 }
 
 impl Separator {
-    /// `mix` is interleaved stereo.
-    pub fn new(mix: Vec<f32>) -> Self {
+    /// `mix` is interleaved stereo. High quality.
+    #[cfg(test)]
+    pub fn new(mix: Vec<f32>) -> Self { Self::with_quality(mix, Quality::High) }
+
+    pub fn with_quality(mix: Vec<f32>, q: Quality) -> Self {
         let n = mix.len() / 2;
-        // the first chunk starts half a chunk early, so every sample is covered twice
-        let chunks = if n == 0 { 0 } else { n.div_ceil(STEP) + 1 };
-        Self { vocals: vec![0f32; n * 2], weight: vec![0f32; n], done: vec![false; chunks], stft: Stft::new(), mix, n }
+        let hop = q.hop();
+        // the first chunk starts CHUNK - hop early, so the first samples are covered by every chunk that overlaps them
+        let chunks = if n == 0 { 0 } else { (n + CHUNK - hop).div_ceil(hop) };
+        Self { vocals: vec![0f32; n * 2], weight: vec![0f32; n], done: vec![false; chunks], stft: Stft::new(), mix, n, hop }
+    }
+
+    /// Where chunk `c` starts in the song; it can begin before the song does.
+    pub fn chunk_start(&self, c: usize) -> isize { (c * self.hop) as isize - (CHUNK - self.hop) as isize }
+
+    /// The chunks that overlap segment `k`.
+    pub fn chunks_of(&self, k: usize) -> std::ops::Range<usize> {
+        let (a, b) = (k * STEP, ((k + 1) * STEP).min(self.n));
+        (a / self.hop)..(b + CHUNK - self.hop).div_ceil(self.hop)
     }
 
     pub fn samples(&self) -> usize { self.n }
@@ -103,7 +128,7 @@ impl Separator {
     /// `model` maps a mix spectrogram to the vocal spectrogram, both `SPEC_LEN` long.
     pub fn run_chunk(&mut self, c: usize, model: impl FnOnce(Vec<f32>) -> Result<Vec<f32>, String>) -> Result<(), String> {
         if self.done[c] { return Ok(()); }
-        let (n, start) = (self.n, c as isize * STEP as isize - STEP as isize);
+        let (n, start) = (self.n, self.chunk_start(c));
         let mix = &self.mix;
         let sample = |i: usize, ch: usize| {
             let p = start + i as isize;
@@ -118,11 +143,13 @@ impl Separator {
         if out.len() != SPEC_LEN || !out.iter().all(|v| v.is_finite()) {
             return Err("the vocal model returned an invalid result".into());
         }
+        // a triangle that peaks mid-chunk; quality Fast is flat in the middle and fades over the one-second overlap
+        let ov = CHUNK - self.hop;
         for ch in 0..2 {
             for (i, v) in self.stft.inverse(&out, ch).into_iter().enumerate() {
                 let p = start + i as isize;
                 if p < 0 || p >= n as isize { continue; }
-                let w = (i + 1).min(CHUNK - i) as f32 / STEP as f32;
+                let w = (i + 1).min(CHUNK - i).min(ov) as f32 / ov as f32;
                 self.vocals[p as usize * 2 + ch] += v * w;
                 if ch == 0 { self.weight[p as usize] += w; }
             }
@@ -131,8 +158,15 @@ impl Separator {
         Ok(())
     }
 
-    /// Segment `k` needs chunks `k` and `k + 1`.
-    pub fn segment_done(&self, k: usize) -> bool { self.done[k] && self.done[k + 1] }
+    /// The chunk to run next: the first missing one from the playhead's segment on, then the gaps before it.
+    /// `None` when every chunk is done.
+    pub fn next_chunk(&self, playhead_segment: usize) -> Option<usize> {
+        let s = self.chunks_of(playhead_segment.min(self.segments().saturating_sub(1))).start.min(self.done.len());
+        (s..self.done.len()).chain(0..s).find(|&c| !self.done[c])
+    }
+
+    /// Segment `k` needs every chunk that overlaps it.
+    pub fn segment_done(&self, k: usize) -> bool { self.chunks_of(k).all(|c| self.done[c]) }
 
     /// The run of finished segments that holds `seg`; empty if `seg` itself is not finished.
     pub fn finished_span(&self, seg: usize) -> std::ops::Range<usize> {
@@ -158,13 +192,6 @@ impl Separator {
             if g >= 1.0 { inst } else { self.mix[i] + g * (inst - self.mix[i]) }
         }).collect()
     }
-}
-
-/// The chunk to run next: the first missing one from the playhead's segment on (segment `s` needs chunks `s` and
-/// `s + 1`), then the gaps before it. `None` when every chunk is done.
-pub fn next_chunk(done: &[bool], playhead_segment: usize) -> Option<usize> {
-    let s = playhead_segment.min(done.len());
-    (s..done.len()).chain(0..s).find(|&c| !done[c])
 }
 
 /// The whole song at once, the reference for the tests: interleaved stereo in, interleaved stereo out with the vocals subtracted.
@@ -233,19 +260,20 @@ mod tests {
 
     #[test]
     fn next_chunk_follows_the_playhead_then_wraps() {
-        let mut done = vec![false; 5];
-        assert_eq!(next_chunk(&done, 0), Some(0)); // start of the song
-        done[0] = true;
-        done[1] = true;
-        assert_eq!(next_chunk(&done, 0), Some(2));
-        assert_eq!(next_chunk(&done, 3), Some(3)); // after a seek forward
-        done[3] = true;
-        done[4] = true;
-        assert_eq!(next_chunk(&done, 3), Some(2)); // wrap to the gap
-        assert_eq!(next_chunk(&done, 99), Some(2)); // past the end is the same as at the end
-        done[2] = true;
-        assert_eq!(next_chunk(&done, 3), None); // complete
-        assert_eq!(next_chunk(&[], 0), None);
+        let mut s = Separator::new(song(15)); // 5 chunks, 4 segments
+        assert_eq!(s.done.len(), 5);
+        assert_eq!(s.next_chunk(0), Some(0)); // start of the song
+        s.done[0] = true;
+        s.done[1] = true;
+        assert_eq!(s.next_chunk(0), Some(2));
+        assert_eq!(s.next_chunk(3), Some(3)); // after a seek forward
+        s.done[3] = true;
+        s.done[4] = true;
+        assert_eq!(s.next_chunk(3), Some(2)); // wrap to the gap
+        assert_eq!(s.next_chunk(99), Some(2)); // past the end is the same as at the end
+        s.done[2] = true;
+        assert_eq!(s.next_chunk(3), None); // complete
+        assert_eq!(Separator::new(vec![]).next_chunk(0), None);
     }
 
     #[test]
@@ -302,7 +330,7 @@ mod tests {
         let mix = song(1);
         let mut s = Separator::new(mix.clone());
         assert_eq!((s.segments(), s.chunks_done().len(), s.segment_at(5.0)), (1, 2, 0));
-        assert_eq!(next_chunk(s.chunks_done(), 0), Some(0));
+        assert_eq!(s.next_chunk(0), Some(0));
         assert!(s.finished_span(0).is_empty());
         run(&mut s, &[1, 0]);
         assert_eq!(s.finished_span(0), 0..1);
@@ -322,5 +350,97 @@ mod tests {
         assert_eq!(s.finished_span(7), 7..7);
         assert_eq!(s.finished_span(99), 99..99);
         assert_eq!(s.segment_at(13.0), 3);
+    }
+
+    #[test]
+    fn every_quality_covers_the_song_and_a_silent_model_leaves_it_untouched() {
+        let mix = song(20);
+        for q in [Quality::Fast, Quality::High, Quality::Best] {
+            let mut s = Separator::with_quality(mix.clone(), q);
+            for c in 0..s.chunks_done().len() { s.run_chunk(c, |v| Ok(vec![0.0; v.len()])).unwrap(); }
+            let out: Vec<f32> = (0..s.segments()).flat_map(|k| s.render(k)).collect();
+            assert!(out == mix, "{q:?}");
+        }
+    }
+
+    #[test]
+    fn an_identity_model_removes_everything_at_every_quality() {
+        // vocals == mix, so the instrumental is silence: proves the window weights add up at every overlap
+        let mix = song(20);
+        for q in [Quality::Fast, Quality::High, Quality::Best] {
+            let mut s = Separator::with_quality(mix.clone(), q);
+            for c in 0..s.chunks_done().len() { s.run_chunk(c, Ok).unwrap(); }
+            let peak = (0..s.segments()).flat_map(|k| s.render(k)).fold(0f32, |m, v| m.max(v.abs()));
+            assert!(peak < 1e-3, "{q:?}: {peak}");
+        }
+    }
+
+    #[test]
+    fn chunk_counts_follow_the_hop() {
+        let n = |q: Quality| Separator::with_quality(song(240), q).chunks_done().len();
+        assert_eq!(n(Quality::High), 61); // unchanged
+        assert!(n(Quality::Fast) <= 36 && n(Quality::Best) >= 120);
+    }
+
+    #[test]
+    fn high_chunks_start_where_they_always_did() {
+        let s = Separator::new(song(10));
+        for c in 0..s.chunks_done().len() { assert_eq!(s.chunk_start(c), (c * STEP) as isize - STEP as isize); }
+    }
+
+    #[test]
+    fn chunks_of_is_exactly_the_chunks_that_overlap_the_segment() {
+        for q in [Quality::Fast, Quality::High, Quality::Best] {
+            for n in [1, 44_100, 176_400, 441_001, 1_000_003] {
+                let s = Separator::with_quality(vec![0.0; 2 * n], q);
+                let count = s.chunks_done().len();
+                for k in 0..s.segments() {
+                    let (a, b) = ((k * STEP) as isize, ((k + 1) * STEP).min(n) as isize);
+                    let r = s.chunks_of(k);
+                    assert!(!r.is_empty() && r.end <= count, "{q:?} n={n} k={k}");
+                    for c in r.clone() { // nothing extra
+                        assert!(s.chunk_start(c) < b && s.chunk_start(c) + CHUNK as isize > a, "{q:?} n={n} k={k} chunk {c}");
+                    }
+                    for p in (a..b).step_by(509).chain([b - 1]) { // nothing missing
+                        let cover: Vec<usize> = (0..count).filter(|&c| s.chunk_start(c) <= p && p < s.chunk_start(c) + CHUNK as isize).collect();
+                        assert!(!cover.is_empty() && cover.iter().all(|c| r.contains(c)), "{q:?} n={n} k={k} sample {p}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_segment_waits_for_every_chunk_that_overlaps_it() {
+        let mix = song(10);
+        for q in [Quality::Fast, Quality::High, Quality::Best] {
+            let count = Separator::with_quality(mix.clone(), q).chunks_done().len();
+            for missing in 0..count {
+                let mut s = Separator::with_quality(mix.clone(), q);
+                for c in (0..count).filter(|&c| c != missing) { s.run_chunk(c, Ok).unwrap(); }
+                for k in 0..s.segments() {
+                    assert_eq!(s.segment_done(k), !s.chunks_of(k).contains(&missing), "{q:?} missing {missing} segment {k}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn any_order_gives_the_same_result_at_every_quality() {
+        // Best adds four chunks per sample, so the rounding of the sum may differ in the last bit: compare within 1e-5
+        let mix = song(10);
+        for q in [Quality::Fast, Quality::High, Quality::Best] {
+            let count = Separator::with_quality(mix.clone(), q).chunks_done().len();
+            let run = |order: Vec<usize>| {
+                let mut s = Separator::with_quality(mix.clone(), q);
+                for c in order { s.run_chunk(c, half).unwrap(); }
+                (0..s.segments()).flat_map(|k| s.render(k)).collect::<Vec<f32>>()
+            };
+            let whole = run((0..count).collect());
+            for order in [(0..count).rev().collect::<Vec<_>>(), (0..count).step_by(2).chain((1..count).step_by(2)).collect()] {
+                let out = run(order.clone());
+                assert!(out.len() == whole.len() && out.iter().zip(&whole).all(|(a, b)| (a - b).abs() < 1e-5), "{q:?} order {order:?}");
+            }
+        }
     }
 }

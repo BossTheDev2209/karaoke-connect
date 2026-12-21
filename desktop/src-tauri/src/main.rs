@@ -3,7 +3,9 @@
 mod navigation;
 mod mpv;
 mod dsp;
+mod gpu;
 mod vocals;
+mod video;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -75,6 +77,7 @@ async fn bridge(
     webview: tauri::Webview,
     state: tauri::State<'_, mpv::MpvManager>,
     vocals: tauri::State<'_, vocals::Vocals>,
+    clips: tauri::State<'_, video::Clips>,
     path: String,
     body: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
@@ -85,7 +88,14 @@ async fn bridge(
     if path == "/vocals" {
         return vocals.handle(&body);
     }
-    mpv::handle(&state, &path, body).await
+    if path == "/video" {
+        return clips.handle(&body).await;
+    }
+    let mut reply = mpv::handle(&state, &path, body).await?;
+    if let (true, Some(o), serde_json::Value::Object(f)) = (path == "/health", reply.as_object_mut(), vocals::Vocals::features()) {
+        o.extend(f);
+    }
+    Ok(reply)
 }
 
 /// A downloaded update waiting to be installed on exit.
@@ -127,9 +137,9 @@ fn main() {
             std::process::exit(vocals::separate_cli(model, input, output));
         }
     }
-    if let [_, flag, model] = &args[..] {
-        if flag == "--separate-serve" {
-            std::process::exit(vocals::serve_cli(model));
+    if let [_, flag, model, rest @ ..] = &args[..] {
+        if flag == "--separate-serve" && rest.len() <= 1 {
+            std::process::exit(vocals::serve_cli(model, rest.first().map(String::as_str)));
         }
     }
     let app = tauri::Builder::default()
@@ -155,7 +165,9 @@ fn main() {
             let instrumentals = app.path().app_local_data_dir()?.join("instrumentals");
             let vocals = vocals::Vocals::new(instrumentals.clone(), find_binary("mpv.exe"), ytdlp.clone());
             let playable = vocals.playable_fn();
+            tauri::async_runtime::block_on(async { vocals.start() }); // loads the model now if vocal removal is on
             app.manage(vocals);
+            app.manage(video::Clips::new(ytdlp.clone()));
             let mut player = mpv::MpvManager::new(
                 find_binary("mpv.exe"),
                 ytdlp,

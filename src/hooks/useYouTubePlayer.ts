@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { ensurePlayerMount } from '@/lib/playerMount';
+import { CLIP_STATE, createClipPlayer, preloadClip } from '@/lib/clipPlayer';
 
-interface YouTubePlayer {
+export interface YouTubePlayer {
   playVideo: () => void;
   pauseVideo: () => void;
   seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
@@ -17,7 +18,12 @@ interface YouTubePlayer {
   loadModule: (module: string) => void;
   setOption: (module: string, option: string, value: unknown) => void;
   getOption: (module: string, option: string) => unknown;
+  /** The clip player only: nudge the picture to the sound's position. */
+  follow?: (audioTime: number) => void;
 }
+
+/** `clip`: a plain video the desktop app feeds (no YouTube code); `wait`: the app is being asked which one to use. */
+export type PlayerMode = 'iframe' | 'clip' | 'wait';
 
 interface UseYouTubePlayerReturn {
   player: YouTubePlayer | null;
@@ -71,7 +77,9 @@ export const useYouTubePlayer = (
   videoId: string | null,
   onStateChange?: (isPlaying: boolean) => void,
   onEnded?: () => void,
-  onUnplayable?: (code: number) => void
+  onUnplayable?: (code: number) => void,
+  mode: PlayerMode = 'iframe',
+  nextVideoId?: string | null
 ): UseYouTubePlayerReturn => {
   const playerRef = useRef<YouTubePlayer | null>(null);
   const [isReady, setIsReady] = useState(false);
@@ -113,15 +121,15 @@ export const useYouTubePlayer = (
     onUnplayableRef.current = onUnplayable;
   }, [onUnplayable]);
 
-  // Load YouTube IFrame API
+  // Load YouTube IFrame API (not while the clip is used)
   useEffect(() => {
-    if (window.YT) return;
+    if (mode !== 'iframe' || window.YT) return;
 
     const tag = document.createElement('script');
     tag.src = 'https://www.youtube.com/iframe_api';
     const firstScriptTag = document.getElementsByTagName('script')[0];
     firstScriptTag.parentNode?.insertBefore(tag, firstScriptTag);
-  }, []);
+  }, [mode]);
 
   const checkCaptionsAvailable = useCallback((player: YouTubePlayer) => {
     try {
@@ -175,20 +183,29 @@ export const useYouTubePlayer = (
     }
   }, [containerId]);
 
+  // A different kind of player: build the other one (its init effect runs right after this one).
+  const builtModeRef = useRef<PlayerMode>(mode);
+  useEffect(() => {
+    if (builtModeRef.current === mode) return;
+    builtModeRef.current = mode;
+    destroyPlayer();
+  }, [mode, destroyPlayer]);
+
   // Initialize player once per container
   useEffect(() => {
-    if (!videoId) return; // need an initial videoId for construction
+    if (!videoId || mode === 'wait') return; // need an initial videoId for construction
+    if (builtModeRef.current !== mode) return; // the switch above runs first
     if (playerRef.current || isInitializing.current) return;
 
     const initPlayer = () => {
-      if (playerRef.current || isInitializing.current) return;
+      if (playerRef.current || isInitializing.current || builtModeRef.current !== mode) return; // the API can answer after a switch
       if (!ensureContainer()) return;
       isInitializing.current = true;
 
       currentVideoIdRef.current = videoId;
       endedHandledRef.current = false;
 
-      const newPlayer = new window.YT.Player(containerId, {
+      const config = {
         videoId,
         playerVars: {
           autoplay: 1,
@@ -213,9 +230,9 @@ export const useYouTubePlayer = (
               checkCaptionsAvailable(newPlayer);
             }, 1500);
           },
-          onStateChange: (event) => {
-            const playing = event.data === window.YT.PlayerState.PLAYING;
-            const ended = event.data === window.YT.PlayerState.ENDED;
+          onStateChange: (event: { data: number }) => {
+            const playing = event.data === CLIP_STATE.PLAYING; // not window.YT: the clip runs without YouTube's script
+            const ended = event.data === CLIP_STATE.ENDED;
 
             setIsPlaying(playing);
             setHasEnded(ended);
@@ -233,18 +250,26 @@ export const useYouTubePlayer = (
               onEndedRef.current?.();
             }
           },
-          onError: (event) => {
+          onError: (event: { data: number }) => {
             // 2 invalid id, 5 HTML5 error, 100 not found/private,
             // 101 / 150 embedding disabled by owner. All mean "can't play here".
             onUnplayableRef.current?.(event.data);
           },
         },
-      });
+      };
 
+      let newPlayer: YouTubePlayer;
+      if (mode === 'clip') {
+        const video = document.createElement('video');
+        ensureContainer()?.appendChild(video);
+        newPlayer = createClipPlayer(video, videoId, config.events);
+      } else {
+        newPlayer = new window.YT.Player(containerId, config);
+      }
       playerRef.current = newPlayer;
     };
 
-    if (window.YT && window.YT.Player) {
+    if (mode === 'clip' || (window.YT && window.YT.Player)) {
       initPlayer();
     } else {
       const prev = window.onYouTubeIframeAPIReady;
@@ -253,7 +278,7 @@ export const useYouTubePlayer = (
         initPlayer();
       };
     }
-  }, [checkCaptionsAvailable, containerId, destroyPlayer, ensureContainer, videoId]);
+  }, [checkCaptionsAvailable, containerId, destroyPlayer, ensureContainer, videoId, mode]);
 
   // Cleanup on unmount only (avoid destroying the player on every videoId change)
   useEffect(() => {
@@ -292,12 +317,18 @@ export const useYouTubePlayer = (
     }
   }, [videoId, checkCaptionsAvailable]);
 
+  // The next song's clip address is fetched ahead, so the picture starts with the sound.
+  useEffect(() => {
+    if (mode === 'clip' && nextVideoId) preloadClip(nextVideoId);
+  }, [mode, nextVideoId]);
+
   // Update current time periodically
   useEffect(() => {
     if (isPlaying && playerRef.current) {
       intervalRef.current = window.setInterval(() => {
         if (playerRef.current && isPlayerReady.current) {
           setCurrentTime(playerRef.current.getCurrentTime());
+          setDuration(playerRef.current.getDuration()); // the clip learns its length after it is "ready"
         }
       }, 100);
     } else {

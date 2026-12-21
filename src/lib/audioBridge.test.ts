@@ -8,6 +8,7 @@ import {
   clampSemitones,
   interpolateBridgeTime,
   isTrackStalled,
+  bridgeActive,
   type BridgeStatus,
 } from './audioBridge';
 
@@ -140,5 +141,78 @@ describe('bridgeFetch inside the desktop app', () => {
     (globalThis as { window?: unknown }).window = { __TAURI__: { core: { invoke } } };
     await bridgeFetch('/status');
     expect(invoke).toHaveBeenCalledWith('bridge', { path: '/status', body: null });
+  });
+});
+
+describe('bridge request bodies', () => {
+  const calls = (value: unknown = {}) => {
+    const invoke = vi.fn().mockResolvedValue(value);
+    (globalThis as { window?: unknown }).window = { __TAURI__: { core: { invoke } } };
+    return invoke;
+  };
+  afterEach(() => {
+    delete (globalThis as { window?: unknown }).window;
+  });
+
+  it('sends /play exactly as before when bit-perfect is not given', async () => {
+    const invoke = calls();
+    await bridge.play('abc', 3, false, 50, false, true);
+    expect(invoke).toHaveBeenLastCalledWith('bridge', {
+      path: '/play', body: { videoId: 'abc', start: 3, paused: false, volume: 50, muted: false, instrumental: true },
+    });
+    expect(Object.keys((invoke.mock.calls[0][1] as { body: object }).body)).not.toContain('exclusive');
+  });
+
+  it('sends exclusive only when it is given, false included', async () => {
+    const invoke = calls();
+    await bridge.play('abc', 0, false, 100, false, false, false);
+    expect((invoke.mock.calls[0][1] as { body: object }).body).toHaveProperty('exclusive', false);
+    await bridge.play('abc', 0, false, 100, false, false, true);
+    expect((invoke.mock.calls[1][1] as { body: object }).body).toHaveProperty('exclusive', true);
+  });
+
+  it('sends /vocals exactly as before when no options are given', async () => {
+    const invoke = calls({ songs: {}, modelProgress: null });
+    await bridge.vocals(['abc']);
+    expect(invoke).toHaveBeenLastCalledWith('bridge', { path: '/vocals', body: { videoIds: ['abc'], at: 0 } });
+    expect((invoke.mock.calls[0][1] as { body: object }).body).not.toHaveProperty('enabled');
+    expect((invoke.mock.calls[0][1] as { body: object }).body).not.toHaveProperty('quality');
+  });
+
+  it('sends enabled and quality with /vocals when given', async () => {
+    const invoke = calls({ songs: {}, modelProgress: null });
+    await bridge.vocals(['abc'], 1, { enabled: false });
+    expect(invoke).toHaveBeenLastCalledWith('bridge', { path: '/vocals', body: { videoIds: ['abc'], at: 1, enabled: false } });
+    await bridge.vocals([], 0, { enabled: true, quality: 'best' });
+    expect(invoke).toHaveBeenLastCalledWith('bridge', { path: '/vocals', body: { videoIds: [], at: 0, enabled: true, quality: 'best' } });
+  });
+
+  it('asks /health for the features and /video for a clip address', async () => {
+    const invoke = calls({ ok: true, exclusiveToggle: true });
+    await expect(bridge.health()).resolves.toEqual({ ok: true, exclusiveToggle: true });
+    expect(invoke).toHaveBeenLastCalledWith('bridge', { path: '/health', body: null });
+    await bridge.video('abc');
+    expect(invoke).toHaveBeenLastCalledWith('bridge', { path: '/video', body: { videoId: 'abc' } });
+    await bridge.video('abc', 720, true);
+    expect(invoke).toHaveBeenLastCalledWith('bridge', { path: '/video', body: { videoId: 'abc', maxHeight: 720, fresh: true } });
+  });
+});
+
+describe('bridgeActive', () => {
+  const old = {};
+  const next = { exclusiveToggle: true, vocals: true, video: false } as const;
+  it('is false without a connected app', () => {
+    expect(bridgeActive(false, true, true, next)).toBe(false);
+  });
+  it('follows bit-perfect alone for an app that predates the switch', () => {
+    expect(bridgeActive(true, true, false, old)).toBe(true);
+    expect(bridgeActive(true, false, true, old)).toBe(false);
+  });
+  it('plays through the app when bit-perfect or vocals (if supported) want it', () => {
+    expect(bridgeActive(true, false, false, next)).toBe(false);
+    expect(bridgeActive(true, true, false, next)).toBe(true);
+    expect(bridgeActive(true, false, true, next)).toBe(true);
+    expect(bridgeActive(true, false, true, { exclusiveToggle: true, vocals: false })).toBe(false);
+    expect(bridgeActive(true, false, false, { exclusiveToggle: true, video: true })).toBe(true);
   });
 });

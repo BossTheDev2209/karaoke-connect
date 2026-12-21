@@ -1,0 +1,7 @@
+Microsoft Visual C++ runtime (app-local copies, bin/ -> app folder)
+
+Files: msvcp140.dll, msvcp140_1.dll, vcruntime140.dll, vcruntime140_1.dll
+Copied by desktop/scripts/fetch-binaries.mjs from the Visual Studio 2022 C++ redistributable (VC\Redist\MSVC\14.4x, x64 CRT).
+Owner: Microsoft Corporation. All rights reserved.
+Terms: redistributed under the Visual Studio redistribution terms (Microsoft Software License Terms, Visual C++ Redistributable). Those terms are not copied here; check them before each release.
+Source: https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files

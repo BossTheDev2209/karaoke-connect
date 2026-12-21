@@ -2,7 +2,7 @@
 // Every file is SHA-256 verified before it is written; reruns are no-ops.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -82,3 +82,15 @@ async function extract({ name, url, sha256, entry, fileSha256, out }) {
 // only mpv.exe is needed (statically linked)
 await extract({ name: 'mpv', url: MPV.url, sha256: MPV.sha256, entry: 'mpv.exe', fileSha256: MPV.exeSha256, out: mpvOut });
 for (const dll of DLLS) await extract({ ...dll, out: join(binDir, dll.name) });
+
+// onnxruntime.dll crashes on an msvcp140.dll older than 14.40, and many PCs have one or none. App-local copies win.
+const CRT = ['msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'];
+const vswhere = join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft Visual Studio', 'Installer', 'vswhere.exe');
+const crtDirs = execFileSync(vswhere, ['-products', '*', '-find', 'VC\\Redist\\MSVC\\*\\x64\\Microsoft.VC*.CRT'], { encoding: 'utf8' })
+  .split(/\r?\n/).filter(Boolean)
+  .map((dir) => ({ dir, v: /MSVC\\(\d+)\.(\d+)/.exec(dir) }))
+  .filter(({ v }) => v && Number(v[1]) === 14 && Number(v[2]) >= 40)
+  .sort((a, b) => Number(b.v[2]) - Number(a.v[2]));
+if (!crtDirs.length) throw new Error('no Visual C++ redistributable 14.40 or newer found: install the VS Build Tools C++ workload');
+for (const f of CRT) copyFileSync(join(crtDirs[0].dir, f), join(binDir, f));
+console.log(`VC++ runtime: copied from ${crtDirs[0].dir}`);

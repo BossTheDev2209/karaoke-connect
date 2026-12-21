@@ -476,6 +476,7 @@
 #youtube-player-wrapper {
   position: absolute;
   overflow: hidden;
+  container-type: size;
 }
 
 #youtube-player-wrapper > #youtube-player,
@@ -484,6 +485,17 @@
   inset: 0 !important;
   width: 100% !important;
   height: 100% !important;
+}
+
+/* YouTube draws its title, logo and controls in the bands above and below the picture: the iframe is 200px taller
+   each way and centred, so the wrapper clips them. Narrower than 16:9 (fullscreen on an ultrawide) the iframe
+   shrinks to 16:9 so the picture is pillarboxed, not cropped. */
+#youtube-player-wrapper > iframe#youtube-player {
+  top: -200px !important;
+  width: min(100cqw, calc(100cqh * 16 / 9)) !important;
+  height: calc(100cqh + 400px) !important;
+  margin-inline: auto !important;
+  pointer-events: none;
 }
 
 .karaoke-fullscreen-stage:fullscreen {

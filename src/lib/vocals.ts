@@ -4,13 +4,15 @@ import type { Song } from '@/types/karaoke';
 export const VOCALS_POLL_MS = 1000;
 /** A cold song that takes longer than this starts with its vocals and loses them once they are removed. */
 export const VOCALS_HOLD_MS = 25000;
-/** The current song plus the next two: under a minute of work each, so the queue stays ahead of the singer. */
-const PREPARE_AHEAD = 2;
+
+export type VocalQuality = 'fast' | 'high' | 'best';
 
 /** `live` is playable while the rest is still being made; `ready` is finished. */
 export interface VocalsSong { state: 'queued' | 'working' | 'live' | 'ready' | 'failed'; progress?: number; error?: string }
+/** The app's separation engine: which graphics card (or the processor) does the work. `error` and `tried` are for people, not logs. */
+export interface VocalsEngine { state: 'off' | 'starting' | 'ready' | 'failed'; device?: string; slow?: boolean; error?: string; tried?: { device: string; error: string }[] }
 /** Reply of the desktop app's `/vocals` path. `modelProgress` is null once the model is downloaded. */
-export interface VocalsReply { songs: Record<string, VocalsSong>; modelProgress: number | null }
+export interface VocalsReply { songs: Record<string, VocalsSong>; modelProgress: number | null; quality?: VocalQuality; engine?: VocalsEngine }
 
 const NO_VOCALS = /karaoke|instrumental|off[\s-]*vocal|backing track|minus one|カラオケ|オフボーカル|คาราโอเกะ|노래방/i;
 
@@ -20,10 +22,15 @@ export function isBackingTrack(song: Pick<Song, 'title' | 'artist'>): boolean {
   return NO_VOCALS.test(song.title || '') || KARAOKE_PROVIDERS.some((p) => channel.includes(p));
 }
 
-/** Video ids to prepare now, most urgent first. */
-export function wantedVideoIds(queue: Song[], index: number): string[] {
-  const songs = queue.slice(index, index + 1 + PREPARE_AHEAD).filter((s) => !isBackingTrack(s));
-  return [...new Set(songs.map((s) => s.videoId))];
+/** Video ids to prepare now, most urgent first: the current song and every later one, cut to `limit` (what the app accepts). */
+export function wantedVideoIds(queue: Song[], index: number, limit = 5): string[] {
+  const songs = queue.slice(index).filter((s) => !isBackingTrack(s));
+  return [...new Set(songs.map((s) => s.videoId))].slice(0, limit);
+}
+
+/** The reply, unless it is still about the quality chosen before (older apps name none). */
+export function replyFor(quality: VocalQuality, reply: VocalsReply | null): VocalsReply | null {
+  return reply?.quality && reply.quality !== quality ? null : reply;
 }
 
 /** The song can be played without vocals now. */
@@ -44,11 +51,15 @@ export function vocalsLabel(song: Song | undefined, reply: VocalsReply | null): 
   if (!song) return null;
   if (isBackingTrack(song)) return 'This video already has no vocals';
   const s = reply?.songs[song.videoId];
+  const e = reply?.engine;
+  const slow = e?.slow ? ' (slow on this PC)' : '';
+  if (s?.state === 'ready') return 'Vocals removed';
+  if (s?.state === 'live') return `Vocals removed, finishing the rest ${Math.floor((s.progress ?? 0) * 100)}%${slow}`;
+  if (s?.state === 'failed') return `Playing the original: ${s.error ?? 'vocal removal failed'}`;
+  if (e?.state === 'failed') return `Vocal removal could not start: ${e.error ?? 'unknown error'}`;
+  if (reply?.modelProgress != null) return `Downloading the vocal model ${Math.floor(reply.modelProgress * 100)}%`;
+  if (e?.state === 'starting') return 'Starting the vocal engine…';
   if (!s) return null;
-  if (s.state === 'ready') return 'Vocals removed';
-  if (s.state === 'live') return `Vocals removed, finishing the rest ${Math.floor((s.progress ?? 0) * 100)}%`;
-  if (s.state === 'failed') return `Playing the original: ${s.error ?? 'vocal removal failed'}`;
-  if (reply.modelProgress !== null) return `Downloading the vocal model ${Math.floor(reply.modelProgress * 100)}%`;
-  if (s.state === 'working') return s.progress ? `Removing vocals ${Math.floor(s.progress * 100)}%` : 'Loading the song…';
+  if (s.state === 'working') return s.progress ? `Removing vocals ${Math.floor(s.progress * 100)}%${slow}` : `Loading the song…${slow}`;
   return 'Waiting…';
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Song } from '@/types/karaoke';
-import { isBackingTrack, isVocalsPending, isVocalsReady, vocalsLabel, wantedVideoIds, type VocalsReply } from './vocals';
+import { replyFor, isBackingTrack, isVocalsPending, isVocalsReady, vocalsLabel, wantedVideoIds, type VocalsReply } from './vocals';
 
 const song = (videoId: string, title = 'Yellow', artist = 'Coldplay'): Song =>
   ({ id: `q-${videoId}`, videoId, title, artist, thumbnail: '', duration: '4:00', addedBy: 'u' });
@@ -15,11 +15,20 @@ describe('isBackingTrack', () => {
 });
 
 describe('wantedVideoIds', () => {
-  it('takes the current song and the next two, in order', () =>
-    expect(wantedVideoIds(['a', 'b', 'c', 'd', 'e'].map((v) => song(v)), 1)).toEqual(['b', 'c', 'd']));
+  it('takes the current song and every later one, in order', () =>
+    expect(wantedVideoIds(['a', 'b', 'c', 'd', 'e'].map((v) => song(v)), 1, 20)).toEqual(['b', 'c', 'd', 'e']));
+  it('cuts to the limit: an old app takes five', () => {
+    const q = Array.from({ length: 30 }, (_, i) => song(`v${i}`));
+    expect(wantedVideoIds(q, 0, 20)).toHaveLength(20);
+    expect(wantedVideoIds(q, 0, 5)).toEqual(['v0', 'v1', 'v2', 'v3', 'v4']);
+    expect(wantedVideoIds(q, 0)).toHaveLength(5);
+  });
   it('skips backing tracks and repeats', () =>
-    expect(wantedVideoIds([song('a'), song('b', 'Yellow karaoke'), song('a')], 0)).toEqual(['a']));
-  it('is empty for an empty queue', () => expect(wantedVideoIds([], 0)).toEqual([]));
+    expect(wantedVideoIds([song('a'), song('b', 'Yellow karaoke'), song('a'), song('c')], 0, 20)).toEqual(['a', 'c']));
+  it('is empty for an empty queue or an index past the end', () => {
+    expect(wantedVideoIds([], 0, 20)).toEqual([]);
+    expect(wantedVideoIds([song('a')], 3, 20)).toEqual([]);
+  });
 });
 
 describe('isVocalsReady and isVocalsPending', () => {
@@ -61,4 +70,22 @@ describe('vocalsLabel', () => {
     expect(vocalsLabel(song('a'), null)).toBeNull();
     expect(vocalsLabel(undefined, null)).toBeNull();
   });
+  it('says the engine is starting', () =>
+    expect(vocalsLabel(song('a'), { songs: {}, modelProgress: null, engine: { state: 'starting' } })).toBe('Starting the vocal engine…'));
+  it('says in one plain sentence why the engine failed', () =>
+    expect(vocalsLabel(song('a'), { songs: {}, modelProgress: null, engine: { state: 'failed', error: 'No graphics card could load the model' } }))
+      .toBe('Vocal removal could not start: No graphics card could load the model'));
+  it('says when the processor is doing the work', () => {
+    const slow = { state: 'ready' as const, slow: true };
+    expect(vocalsLabel(song('a'), { songs: { a: { state: 'working', progress: 0.5 } }, modelProgress: null, engine: slow }))
+      .toBe('Removing vocals 50% (slow on this PC)');
+    expect(vocalsLabel(song('a'), { songs: { a: { state: 'working' } }, modelProgress: null, engine: slow })).toBe('Loading the song… (slow on this PC)');
+  });
+});
+
+it('ignores a reply about the quality chosen before, but not one from an app without qualities', () => {
+  const r = { songs: {}, modelProgress: null, quality: 'high' as const };
+  expect(replyFor('best', r)).toBeNull();
+  expect(replyFor('high', r)).toBe(r);
+  expect(replyFor('best', { songs: {}, modelProgress: null })).not.toBeNull();
 });

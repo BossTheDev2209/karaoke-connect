@@ -11,8 +11,8 @@ use tokio::sync::Mutex;
 use tokio::time::{sleep, timeout};
 
 pub const VERSION: &str = "0.1.0";
-pub const BRIDGE_PATHS: [&str; 9] =
-    ["/health", "/vocals", "/play", "/pause", "/seek", "/pitch", "/volume", "/stop", "/status"];
+pub const BRIDGE_PATHS: [&str; 10] =
+    ["/health", "/vocals", "/video", "/play", "/pause", "/seek", "/pitch", "/volume", "/stop", "/status"];
 const CMD_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub fn valid_video_id(id: &str) -> bool {
@@ -41,9 +41,7 @@ pub fn mpv_args(mpv: &Path, ytdlp: &Path, pipe: &str, test_ao: Option<&str>) -> 
         mpv.display().to_string(), "--no-video".into(),
         format!("--ao={}", test_ao.unwrap_or("wasapi")),
     ];
-    if test_ao.is_none() {
-        a.push("--audio-exclusive=yes".into());
-    }
+    // exclusive mode is set per song by /play (bit-perfect off must work on a device that refuses it)
     a.extend(["--ytdl-format=bestaudio", "--idle=yes", "--no-terminal", "--keep-open=no"].map(String::from));
     a.push(format!("--input-ipc-server={pipe}"));
     a.push(format!("--af={}", pitch_af(1.0)));
@@ -83,6 +81,8 @@ pub struct MpvManager {
     timeout: Duration,
     mpv_found: bool,
     ytdlp_found: bool,
+    /// A test audio output has no exclusive mode to switch.
+    test_ao: bool,
     /// Asks vocals.rs for the instrumental of a video id; None unless it is live or ready.
     pub instrumentals: Option<Playable>,
 }
@@ -118,13 +118,13 @@ impl MpvManager {
             })
         });
         let mut m = Self::with_backends(spawn, connect);
-        (m.mpv_found, m.ytdlp_found) = (mpv.exists(), ytdlp.exists());
+        (m.mpv_found, m.ytdlp_found, m.test_ao) = (mpv.exists(), ytdlp.exists(), test_ao.as_deref().is_some_and(|s| !s.is_empty()));
         m
     }
 
     pub fn with_backends(spawn: Spawn, connect: Connect) -> Self {
         Self { inner: Default::default(), meta: Default::default(), spawn, connect, timeout: CMD_TIMEOUT,
-               mpv_found: true, ytdlp_found: true, instrumentals: None }
+               mpv_found: true, ytdlp_found: true, test_ao: false, instrumentals: None }
     }
 
     async fn spawn_into(&self, g: &mut Inner) -> Result<(), String> {
@@ -266,7 +266,7 @@ pub async fn handle(m: &MpvManager, path: &str, body: Value) -> Result<Value, St
     let done = || Ok(json!({ "ok": true }));
     match path {
         "/health" => Ok(json!({ "ok": true, "version": VERSION, "mpv": m.mpv_found, "ytdlp": m.ytdlp_found, "exclusive": true,
-                                 "vocals": m.instrumentals.is_some() })),
+                                 "vocals": m.instrumentals.is_some(), "exclusiveToggle": true, "video": true })),
         "/volume" => {
             let (v, mute) = (num(&body, "volume", None, 100.0)?, flag(&body, "muted", None)?);
             set_volume(m, v, mute).await?;
@@ -276,6 +276,7 @@ pub async fn handle(m: &MpvManager, path: &str, body: Value) -> Result<Value, St
             let id = body["videoId"].as_str().ok_or("videoId must be a string")?;
             let (start, paused) = (num(&body, "start", Some(0.0), f64::MAX)?, flag(&body, "paused", Some(false))?);
             let (vol, muted) = (num(&body, "volume", Some(100.0), 100.0)?, flag(&body, "muted", Some(false))?);
+            let exclusive = flag(&body, "exclusive", Some(true))?; // missing = bit-perfect, as before the toggle
             let url = youtube_url(id)?; // built here, never taken from the client
             // the id is validated above, so the closure only ever gets a safe id
             let file = m.instrumentals.as_ref().filter(|_| body["instrumental"] == true).and_then(|playable| playable(id));
@@ -285,6 +286,7 @@ pub async fn handle(m: &MpvManager, path: &str, body: Value) -> Result<Value, St
             let source = file.as_ref().map_or(url, |f| f.display().to_string());
             // every song starts at the original key
             ok(m.command(setp("af", json!(pitch_af(1.0)))).await?)?;
+            if !m.test_ao { ok(m.command(setp("audio-exclusive", json!(exclusive))).await?)?; }
             // start via the property: loadfile's option arg moved in mpv 0.38
             ok(m.command(setp("start", json!(format!("+{start:?}")))).await?)?;
             // sent every song so a respawned mpv never plays at full volume over the user's setting
@@ -439,13 +441,14 @@ mod tests {
     fn args_content_and_test_ao() {
         let a = mpv_args(Path::new(r"C:\x\mpv.exe"), Path::new(r"C:\x\yt-dlp.exe"), r"\\.\pipe\kc-mpv-1", None);
         assert_eq!(a[0], r"C:\x\mpv.exe");
-        for want in ["--no-video", "--audio-exclusive=yes", "--ao=wasapi", "--ytdl-format=bestaudio", "--idle=yes",
+        assert!(!a.iter().any(|x| x.starts_with("--audio-exclusive")), "set per song by /play");
+        for want in ["--no-video", "--ao=wasapi", "--ytdl-format=bestaudio", "--idle=yes",
                      r"--input-ipc-server=\\.\pipe\kc-mpv-1", "--af=@pitch:rubberband=pitch-scale=1.0",
                      r"--script-opts=ytdl_hook-ytdl_path=C:\x\yt-dlp.exe"] {
             assert!(a.iter().any(|x| x == want), "{want}");
         }
         let n = mpv_args(Path::new("mpv"), Path::new("y"), "p", Some("null"));
-        assert!(n.contains(&"--ao=null".into()) && !n.contains(&"--ao=wasapi".into()) && !n.contains(&"--audio-exclusive=yes".into()));
+        assert!(n.contains(&"--ao=null".into()) && !n.contains(&"--ao=wasapi".into()));
         assert!(mpv_args(Path::new("mpv"), Path::new("y"), "p", Some("")).contains(&"--ao=wasapi".into()));
     }
 
@@ -455,6 +458,7 @@ mod tests {
         assert_eq!(h.post("/play", json!({ "videoId": VID, "start": 12.5, "paused": true })).await.unwrap(), json!({ "ok": true, "instrumental": false }));
         assert_eq!(h.cmds(), vec![
             json!(["set_property", "af", "@pitch:rubberband=pitch-scale=1.0"]),
+            json!(["set_property", "audio-exclusive", true]),
             json!(["set_property", "start", "+12.5"]),
             json!(["set_property", "volume", 100.0]),
             json!(["set_property", "mute", false]),
@@ -463,6 +467,19 @@ mod tests {
         ]);
         h.post("/play", json!({ "videoId": VID, "volume": 30, "muted": true })).await.unwrap();
         assert!(h.cmds().contains(&json!(["set_property", "volume", 30.0])));
+    }
+
+    #[tokio::test]
+    async fn exclusive_false_is_set_before_loadfile_and_skipped_for_a_test_output() {
+        let mut h = harness(&[]);
+        h.post("/play", json!({ "videoId": VID, "exclusive": false })).await.unwrap();
+        let c = h.cmds();
+        let (set, load) = (c.iter().position(|x| *x == json!(["set_property", "audio-exclusive", false])), c.iter().position(|x| x[0] == "loadfile"));
+        assert!(set.unwrap() < load.unwrap());
+        h.m.test_ao = true;
+        let n = h.cmds().len();
+        h.post("/play", json!({ "videoId": VID })).await.unwrap();
+        assert!(!h.cmds()[n..].iter().any(|x| x[1] == "audio-exclusive"));
     }
 
     #[tokio::test]
@@ -496,6 +513,7 @@ mod tests {
             ("/play", json!({})), ("/play", json!({ "videoId": "short" })), ("/play", json!({ "videoId": "../../etc" })),
             ("/play", json!({ "videoId": VID, "start": -1 })), ("/play", json!({ "videoId": VID, "paused": "yes" })),
             ("/play", json!({ "videoId": VID, "volume": 101 })), ("/play", json!({ "videoId": VID, "muted": 1 })),
+            ("/play", json!({ "videoId": VID, "exclusive": "no" })), ("/play", json!({ "videoId": VID, "exclusive": 0 })),
             ("/volume", json!({ "volume": 101, "muted": false })), ("/volume", json!({ "volume": 5 })),
             ("/pause", json!({})), ("/pause", json!({ "paused": 1 })), ("/seek", json!({ "time": -1 })), ("/seek", json!({ "time": "3" })),
             ("/pitch", json!({ "semitones": 7 })), ("/pitch", json!({ "semitones": 1.5 })), ("/pitch", json!({ "semitones": true })),
@@ -535,7 +553,7 @@ mod tests {
         h.prop("pause", json!(true));
         let s = h.post("/status", Value::Null).await.unwrap();
         assert!(s["idle"] == true && s["paused"] == true && s["timePos"].is_null());
-        assert_eq!(h.post("/health", Value::Null).await.unwrap(), json!({ "ok": true, "version": VERSION, "mpv": true, "ytdlp": true, "exclusive": true, "vocals": false }));
+        assert_eq!(h.post("/health", Value::Null).await.unwrap(), json!({ "ok": true, "version": VERSION, "mpv": true, "ytdlp": true, "exclusive": true, "vocals": false, "exclusiveToggle": true, "video": true }));
     }
 
     #[tokio::test]
