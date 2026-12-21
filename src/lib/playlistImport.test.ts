@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { parsePlaylistLink } from '../../supabase/functions/playlist-import/link';
 import { parseApplePage, parseSpotifyEmbed } from '../../supabase/functions/playlist-import/sources';
 import { rankKaraoke, rankSongs } from '../../supabase/functions/playlist-import/match';
+import { importPlaylist, type ImportCall } from './playlistImport';
+import type { Song, YouTubeSearchResult } from '@/types/karaoke';
 import { parseMusicSongs, parseVideos } from '../../supabase/functions/playlist-import/innertube';
 import musicFixture from '../../docs/benchmarks/playlist-probe/innertube-music-search.json';
 import videoFixture from '../../docs/benchmarks/playlist-probe/innertube-video-search.json';
@@ -109,5 +111,93 @@ describe('parseVideos', () => {
     expect(out[0]).toEqual({ videoId: '_kT2uhvN1sw', title: 'BLVCKHEART - Airdrop [Official MV]', channelTitle: 'BLVCKHEART', durationSec: 189 });
     const live = { contents: [{ videoRenderer: { videoId: 'live', title: { runs: [{ text: 'Live' }] }, ownerText: { runs: [{ text: 'X' }] } } }] };
     expect(parseVideos(live)).toEqual([]);
+  });
+});
+
+describe('importPlaylist', () => {
+  const yt = (videoId: string): YouTubeSearchResult => ({
+    videoId, title: `T ${videoId}`, channelTitle: 'C', channelId: 'ch', thumbnail: 'x', duration: '3:00',
+  });
+  const tracksOf = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ title: `song ${i}`, artist: `artist ${i}`, durationSec: 200 }));
+  const options = (call: ImportCall, extra: Partial<Parameters<typeof importPlaylist>[0]> = {}) => ({
+    url: 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M',
+    karaoke: false,
+    userId: 'user',
+    call,
+    onStart: () => {},
+    onSongs: () => {},
+    signal: new AbortController().signal,
+    ...extra,
+  });
+  const matchCalls = (bodies: Record<string, unknown>[]) => bodies.filter((b) => 'tracks' in b);
+
+  it('matches 23 tracks in chunks of 10, keeping playlist order', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const call: ImportCall = async (body) => {
+      bodies.push(body);
+      if ('url' in body) return { name: 'List', total: 23, tracks: tracksOf(23) };
+      return { songs: (body.tracks as { title: string }[]).map((t) => yt(t.title)) };
+    };
+    const progress: number[] = [];
+    const result = await importPlaylist(options(call, { onSongs: (_, done) => progress.push(done) }));
+
+    expect(matchCalls(bodies).map((b) => (b.tracks as unknown[]).length)).toEqual([10, 10, 3]);
+    expect(progress).toEqual([10, 20, 23]);
+    expect(result.songs.map((s) => s.title)).toEqual(tracksOf(23).map((t) => `T ${t.title}`));
+  });
+
+  it('lists a track with no match as missed', async () => {
+    const call: ImportCall = async (body) =>
+      'url' in body
+        ? { name: 'List', total: 2, tracks: tracksOf(2) }
+        : { songs: [yt('song 0'), null] };
+    const result = await importPlaylist(options(call));
+    expect(result.songs).toHaveLength(1);
+    expect(result.missed).toEqual(['song 1 - artist 1']);
+  });
+
+  it('takes a YouTube playlist in one call', async () => {
+    const calls: unknown[] = [];
+    const starts: [string, number][] = [];
+    const call: ImportCall = async (body) => {
+      calls.push(body);
+      return { name: 'PL', total: 2, songs: [yt('x'), yt('y')] };
+    };
+    const result = await importPlaylist(options(call, { onStart: (name, count) => starts.push([name, count]) }));
+    expect(calls).toHaveLength(1);
+    expect(result.songs).toHaveLength(2);
+    expect(starts).toEqual([['PL', 2]]);
+  });
+
+  it('rejects with the reason the server gives', async () => {
+    await expect(importPlaylist(options(async () => ({ error: 'not_found' })))).rejects.toThrow('not_found');
+  });
+
+  it('stops after an abort and delivers nothing more', async () => {
+    const controller = new AbortController();
+    const delivered: Song[][] = [];
+    const call: ImportCall = async (body) =>
+      'url' in body
+        ? { name: 'List', total: 23, tracks: tracksOf(23) }
+        : { songs: (body.tracks as { title: string }[]).map((t) => yt(t.title)) };
+    await expect(importPlaylist(options(call, {
+      signal: controller.signal,
+      onSongs: (songs) => { delivered.push(songs); controller.abort(); },
+    }))).rejects.toThrow();
+    expect(delivered).toHaveLength(1);
+  });
+
+  it('keeps the first chunk when the second fails', async () => {
+    const delivered: Song[][] = [];
+    let matchCall = 0;
+    const call: ImportCall = async (body) => {
+      if ('url' in body) return { name: 'List', total: 23, tracks: tracksOf(23) };
+      matchCall += 1;
+      if (matchCall === 2) return { error: 'unavailable' };
+      return { songs: (body.tracks as { title: string }[]).map((t) => yt(t.title)) };
+    };
+    await expect(importPlaylist(options(call, { onSongs: (songs) => delivered.push(songs) }))).rejects.toThrow('unavailable');
+    expect(delivered.flat()).toHaveLength(10);
   });
 });

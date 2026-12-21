@@ -41,3 +41,18 @@ export function removeSongFromQueue(
 
   return { queue: nextQueue, playback: {} };
 }
+
+// Removes several songs in order. The playback change is folded over the removals, so a
+// later removal sees the index the earlier ones left, and nothing is reported when none of
+// the removals touched the playing song or the songs before it.
+export function removeSongsFromQueue(queue: Song[], currentIndex: number, songIds: string[]): QueueRemoval {
+  let nextQueue = queue;
+  let playback: Partial<PlaybackState> = {};
+  for (const songId of songIds) {
+    const removal = removeSongFromQueue(nextQueue, playback.currentSongIndex ?? currentIndex, songId);
+    if (!removal) continue;
+    nextQueue = removal.queue;
+    playback = { ...playback, ...removal.playback };
+  }
+  return { queue: nextQueue, playback };
+}
