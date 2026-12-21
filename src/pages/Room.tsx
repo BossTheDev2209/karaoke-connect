@@ -15,6 +15,7 @@ import { initRomanization, containsJapanese } from '@/lib/romanization';
 import { useTheme } from '@/contexts/ThemeContext';
 import { LyricsDisplay } from '@/components/LyricsDisplay';
 import { SingLyrics } from '@/components/SingLyrics';
+import { KaraokeLine } from '@/components/KaraokeLine';
 import { PlayerControls } from '@/components/PlayerControls';
 import { SongQueue } from '@/components/SongQueue';
 import { SongSearch } from '@/components/SongSearch';
@@ -427,6 +428,8 @@ const Room = () => {
     effectiveTime,
     preloadedLyrics
   );
+  // useLyrics subtracts the same offset from the time it is given, so the sweep and the line highlight agree.
+  const lyricTime = effectiveTime - lyricsOffset;
   const lyricsInitialSearch = currentSong ? lrclibSearchText(currentSong.title, currentSong.artist) : '';
   const handleLyricsResearch = (o: { provider?: string }) => {
     if (currentSong) refetchLyrics(currentSong, o);
@@ -434,9 +437,7 @@ const Room = () => {
   const handlePickLyrics = (track: LrclibTrack) => {
     if (currentSong) applyLyrics(currentSong, { ...track, source: 'lrclib' });
   };
-  const fullscreenLyric = lyricsSynced && currentLineIndex >= 0
-    ? lyrics[currentLineIndex]?.text
-    : null;
+  const stageLine = lyricsSynced && currentLineIndex >= 0 ? lyrics[currentLineIndex] : null;
 
   // Start the ~5 s Kuromoji dictionary load before the user toggles Romaji
   useEffect(() => {
@@ -719,7 +720,8 @@ const Room = () => {
           <LyricsDisplay
             lyrics={lyrics}
             currentLineIndex={currentLineIndex}
-            currentTime={effectiveTime}
+            currentTime={lyricTime}
+            playing={effectiveIsPlaying}
             isLoading={lyricsLoading}
             error={lyricsError}
             isSynced={lyricsSynced}
@@ -914,7 +916,8 @@ const Room = () => {
             <LyricsDisplay
               lyrics={lyrics}
               currentLineIndex={currentLineIndex}
-              currentTime={effectiveTime}
+              currentTime={lyricTime}
+              playing={effectiveIsPlaying}
               isLoading={lyricsLoading}
               error={lyricsError}
               isSynced={lyricsSynced}
@@ -1054,16 +1057,17 @@ const Room = () => {
               </div>
             )}
 
-            {stageMode === 'video' && showStageLyrics && currentSong && lyricsLoading && !fullscreenLyric && (
+            {stageMode === 'video' && showStageLyrics && currentSong && lyricsLoading && !stageLine && (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center bg-black/50 px-4 pb-6 pt-5">
                 <span className="text-sm text-white/70">Finding lyrics…</span>
               </div>
             )}
 
-            {stageMode === 'video' && showStageLyrics && fullscreenLyric && (
-              <div className="karaoke-fullscreen-lyrics pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center bg-black/65 px-4 pb-7 pt-6">
-                <div className="max-w-5xl text-center text-[clamp(1.5rem,3.5vw,2.75rem)] font-semibold leading-relaxed text-white">
-                  {fullscreenLyric}
+            {stageMode === 'video' && showStageLyrics && stageLine && (
+              <div className="karaoke-fullscreen-lyrics pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center bg-gradient-to-t from-black/90 via-black/60 to-transparent px-4 pb-6 pt-12">
+                <div className="max-w-5xl text-center text-[clamp(1.5rem,3.2vw,2.75rem)] font-semibold leading-[1.45] text-white [--word-base:white] [text-wrap:balance]">
+                  <KaraokeLine line={stageLine} nextLineTime={lyrics[currentLineIndex + 1]?.time} time={lyricTime} playing={effectiveIsPlaying} />
+                  <p className="mt-1 text-[0.55em] font-medium leading-[1.5] text-white/65">{lyrics[currentLineIndex + 1]?.text ?? ' '}</p>
                 </div>
               </div>
             )}
@@ -1079,7 +1083,7 @@ const Room = () => {
                   <Minimize2 className="h-4 w-4" />
                   Back to video
                 </Button>
-                <SingLyrics lyrics={lyricsSynced ? lyrics : []} currentLineIndex={currentLineIndex} currentTime={effectiveTime} />
+                <SingLyrics lyrics={lyricsSynced ? lyrics : []} currentLineIndex={currentLineIndex} currentTime={lyricTime} playing={effectiveIsPlaying} />
               </div>
             )}
 
