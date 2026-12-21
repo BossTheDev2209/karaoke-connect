@@ -1,58 +1,86 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RoomRole } from '@/types/karaoke';
-import { bridge, BRIDGE_POLL_MS, desktopApp, type BridgeStatus } from '@/lib/audioBridge';
+import { bridge, bridgeActive, BRIDGE_POLL_MS, desktopApp, type BridgeStatus } from '@/lib/audioBridge';
+import type { VocalQuality } from '@/lib/vocals';
 
 const ENABLED_KEY = 'kc:bridge:enabled';
+const VOCALS_KEY = 'kc:vocals:enabled';
 const HEALTH_RETRY_MS = 15000;
 const MAX_FAILURES = 3;
 
+/** What the connected app can do. Everything is off (and the defaults apply) until it answers. */
+export interface BridgeFeatures { vocals: boolean; exclusiveToggle: boolean; video: boolean; vocalsMax: number; vocalQualities: VocalQuality[] }
+const NO_FEATURES: BridgeFeatures = { vocals: false, exclusiveToggle: false, video: false, vocalsMax: 5, vocalQualities: [] };
+
 export interface UseAudioBridge {
-  available: boolean;
-  enabled: boolean;
+  /** The player role and the app answered /health. */
+  connected: boolean;
+  /** The bit-perfect (WASAPI exclusive) switch. */
+  exclusive: boolean;
+  setExclusive: (v: boolean) => void;
+  /** The Remove-vocals switch. */
+  vocalsEnabled: boolean;
+  setVocalsEnabled: (v: boolean) => void;
+  features: BridgeFeatures;
+  /** mpv plays the sound now. */
   active: boolean;
-  /** The connected app can remove vocals (older apps cannot). */
-  vocals: boolean;
-  setEnabled: (v: boolean) => void;
   status: BridgeStatus | null;
   polledAt: number;
   error: string | null;
 }
 
-function readEnabled(): boolean {
-  try { return localStorage.getItem(ENABLED_KEY) !== 'false'; } catch { return true; }
+// A missing value keeps the default; only the strings 'true' and 'false' are written.
+function readFlag(key: string, fallback: boolean): boolean {
+  try { const v = localStorage.getItem(key); return v === null ? fallback : v === 'true'; } catch { return fallback; }
+}
+
+function writeFlag(key: string, v: boolean) {
+  try { localStorage.setItem(key, String(v)); } catch { /* private mode */ }
 }
 
 export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioBridge {
   const isPlayer = role === 'player';
-  const [available, setAvailable] = useState(false);
-  const [vocals, setVocals] = useState(false);
-  const [enabled, setEnabledState] = useState(readEnabled);
+  const [connected, setConnected] = useState(false);
+  const [features, setFeatures] = useState<BridgeFeatures>(NO_FEATURES);
+  const [exclusive, setExclusiveState] = useState(() => readFlag(ENABLED_KEY, true));
+  const [vocalsEnabled, setVocalsState] = useState(() => readFlag(VOCALS_KEY, false));
   const [status, setStatus] = useState<BridgeStatus | null>(null);
   const [polledAt, setPolledAt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const failureRef = useRef(onFailure);
   failureRef.current = onFailure;
 
-  const setEnabled = useCallback((v: boolean) => {
-    setEnabledState(v);
-    try { localStorage.setItem(ENABLED_KEY, String(v)); } catch { /* private mode */ }
+  const setExclusive = useCallback((v: boolean) => {
+    setExclusiveState(v);
+    writeFlag(ENABLED_KEY, v);
+  }, []);
+  const setVocalsEnabled = useCallback((v: boolean) => {
+    setVocalsState(v);
+    writeFlag(VOCALS_KEY, v);
   }, []);
 
-  // Health: once on mount, then every 15 s while unavailable. Only the desktop app has a bridge.
+  // Health: once on mount, then every 15 s while not connected. Only the desktop app has a bridge.
   useEffect(() => {
-    if (!isPlayer || available || !desktopApp()) return;
+    if (!isPlayer || connected || !desktopApp()) return;
     let cancelled = false;
     const check = () => {
       bridge.health().then((h) => {
-        if (!cancelled && h?.ok) { setAvailable(true); setVocals(h.vocals === true); setError(null); }
+        if (!cancelled && h?.ok) {
+          setConnected(true);
+          setFeatures({
+            vocals: h.vocals === true, exclusiveToggle: h.exclusiveToggle === true, video: h.video === true,
+            vocalsMax: h.vocalsMax ?? NO_FEATURES.vocalsMax, vocalQualities: h.vocalQualities ?? [],
+          });
+          setError(null);
+        }
       }).catch(() => { /* not ready */ });
     };
     check();
     const id = window.setInterval(check, HEALTH_RETRY_MS);
     return () => { cancelled = true; clearInterval(id); };
-  }, [isPlayer, available]);
+  }, [isPlayer, connected]);
 
-  const active = isPlayer && available && enabled;
+  const active = bridgeActive(isPlayer && connected, exclusive, vocalsEnabled, features);
 
   // Status poll while active; skip a tick if the previous request is pending.
   useEffect(() => {
@@ -72,7 +100,8 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
         if (cancelled) return;
         if (++failures >= MAX_FAILURES) {
           cancelled = true;
-          setAvailable(false);
+          setConnected(false);
+          setFeatures(NO_FEATURES);
           setStatus(null);
           setError(e instanceof Error ? e.message : 'Audio bridge unreachable');
           failureRef.current();
@@ -84,5 +113,8 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
     return () => { cancelled = true; clearInterval(id); };
   }, [active]);
 
-  return { available: isPlayer && available, enabled, active, vocals: active && vocals, setEnabled, status, polledAt, error };
+  return {
+    connected: isPlayer && connected, exclusive, setExclusive, vocalsEnabled, setVocalsEnabled,
+    features, active, status, polledAt, error,
+  };
 }
