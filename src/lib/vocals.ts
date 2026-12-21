@@ -28,6 +28,11 @@ export function wantedVideoIds(queue: Song[], index: number, limit = 5): string[
   return [...new Set(songs.map((s) => s.videoId))].slice(0, limit);
 }
 
+/** The reply, unless it is still about the quality chosen before (older apps name none). */
+export function replyFor(quality: VocalQuality, reply: VocalsReply | null): VocalsReply | null {
+  return reply?.quality && reply.quality !== quality ? null : reply;
+}
+
 /** The song can be played without vocals now. */
 export function isVocalsReady(song: Song | undefined, reply: VocalsReply | null): boolean {
   const state = song && reply?.songs[song.videoId]?.state;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Song } from '@/types/karaoke';
-import { isBackingTrack, isVocalsPending, isVocalsReady, vocalsLabel, wantedVideoIds, type VocalsReply } from './vocals';
+import { replyFor, isBackingTrack, isVocalsPending, isVocalsReady, vocalsLabel, wantedVideoIds, type VocalsReply } from './vocals';
 
 const song = (videoId: string, title = 'Yellow', artist = 'Coldplay'): Song =>
   ({ id: `q-${videoId}`, videoId, title, artist, thumbnail: '', duration: '4:00', addedBy: 'u' });
@@ -81,4 +81,11 @@ describe('vocalsLabel', () => {
       .toBe('Removing vocals 50% (slow on this PC)');
     expect(vocalsLabel(song('a'), { songs: { a: { state: 'working' } }, modelProgress: null, engine: slow })).toBe('Loading the song… (slow on this PC)');
   });
+});
+
+it('ignores a reply about the quality chosen before, but not one from an app without qualities', () => {
+  const r = { songs: {}, modelProgress: null, quality: 'high' as const };
+  expect(replyFor('best', r)).toBeNull();
+  expect(replyFor('high', r)).toBe(r);
+  expect(replyFor('best', { songs: {}, modelProgress: null })).not.toBeNull();
 });

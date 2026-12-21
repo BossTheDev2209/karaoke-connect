@@ -238,6 +238,7 @@ const Room = () => {
   const toggleMute = useCallback(() => setUserMuted((m) => !m), []);
   const bridgeVideoIdRef = useRef<string | null>(null);
   const bridgeInstrumentalRef = useRef(false);
+  const bridgeQualityRef = useRef(vocalRemoval.quality); // each quality is its own file, and an abandoned one stays unfinished
   const bridgeEndedRef = useRef<string | null>(null);
   const bridgeWasActiveRef = useRef(false);
   const [pitch, setPitch] = useState(0);
@@ -282,7 +283,9 @@ const Room = () => {
     const swap = sameSong && bridgeVideoIdRef.current === vid;
     // Asked again for the same song when the source (vocals) or the output (bit-perfect) changed: it restarts where it is.
     const exclusiveArg = audioBridge.features.exclusiveToggle ? audioBridge.exclusive && sharedSongId !== currentSong?.id : undefined;
-    if (swap && (bridgeEndedRef.current || (bridgeInstrumentalRef.current === vocalRemoval.ready && bridgeModeRef.current === exclusiveArg))) return;
+    if (swap && (bridgeEndedRef.current || (bridgeInstrumentalRef.current === vocalRemoval.ready && (!vocalRemoval.ready || bridgeQualityRef.current === vocalRemoval.quality) && bridgeModeRef.current === exclusiveArg))) return;
+    // Another quality is being made: the version playing now stays until the new one can take over.
+    if (swap && bridgeInstrumentalRef.current && vocalRemoval.enabled && !vocalRemoval.ready && bridgeModeRef.current === exclusiveArg) return;
     const start = sameSong ? bridgeStartRef.current?.time ?? currentTimeRef.current : expectedPosition(playbackState, Date.now());
     bridgeSongIdRef.current = currentSong?.id ?? null;
     if (currentSong) bridgeStartRef.current = { songId: currentSong.id, time: start };
@@ -294,6 +297,7 @@ const Room = () => {
     }
     bridgeVideoIdRef.current = vid;
     bridgeInstrumentalRef.current = vocalRemoval.ready;
+    bridgeQualityRef.current = vocalRemoval.quality;
     bridgeModeRef.current = exclusiveArg;
     bridgeEndedRef.current = null;
     if (!vid) {
@@ -312,7 +316,7 @@ const Room = () => {
       setPitch(0);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bridgeOn, isReady, currentSong?.id, vocalRemoval.ready, vocalRemoval.hold, audioBridge.exclusive, sharedSongId]);
+  }, [bridgeOn, isReady, currentSong?.id, vocalRemoval.ready, vocalRemoval.hold, vocalRemoval.quality, audioBridge.exclusive, sharedSongId]);
 
   // Route mute and volume to the audible output.
   useEffect(() => {
@@ -1029,7 +1033,7 @@ const Room = () => {
               </div>
             )}
 
-            {bridgeOn && vocalRemoval.hold && (
+            {bridgeOn && vocalRemoval.hold && bridgeStatus?.timePos == null && (
               <div className="pointer-events-none absolute inset-x-0 top-4 z-20 flex justify-center">
                 <div role="status" className="flex items-center gap-2 rounded-full bg-black/70 px-4 py-2 text-sm text-white">
                   <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />

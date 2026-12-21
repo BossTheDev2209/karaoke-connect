@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::Mutex;
 use tokio::time::timeout;
 use url::Url;
@@ -108,12 +108,13 @@ fn check_address(raw: &str) -> Result<(), String> {
     if ok { Ok(()) } else { Err(refused()) }
 }
 
-/// yt-dlp prints "<width> <height>" and then the address(es). We keep the first address.
+/// yt-dlp prints "<width> <height> <available_at>" and then the address(es). We keep the first address.
 pub fn parse(out: &str) -> Result<Value, String> {
     let mut lines = out.lines().map(str::trim).filter(|l| !l.is_empty());
     let size = lines.next().unwrap_or("");
     let (w, h) = size
         .split_once(' ')
+        .map(|(w, rest)| (w, rest.split(' ').next().unwrap_or("")))
         .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
         .ok_or("yt-dlp did not print the clip size")?;
     let url = lines.next().ok_or("yt-dlp did not print an address")?;
@@ -127,7 +128,7 @@ async fn run_ytdlp(ytdlp: &Path, id: &str, h: u32) -> Result<Value, String> {
     let mut cmd = tokio::process::Command::new(ytdlp);
     cmd.args(["--no-playlist", "--no-warnings", "-f"])
         .arg(&sel)
-        .args(["--print", "%(width)s %(height)s", "--print", "urls", "--"])
+        .args(["--print", "%(width)s %(height)s %(available_at)s", "--print", "urls", "--"])
         .arg(&watch)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -143,12 +144,30 @@ async fn run_ytdlp(ytdlp: &Path, id: &str, h: u32) -> Result<Value, String> {
     if !out.status.success() {
         return Err("yt-dlp could not find this clip".into());
     }
-    parse(&String::from_utf8_lossy(&out.stdout))
+    let out = String::from_utf8_lossy(&out.stdout);
+    let reply = parse(&out)?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    tokio::time::sleep(until_available(&out, now)).await;
+    Ok(reply)
+}
+
+/// YouTube answers 403 for the first seconds of a new address and yt-dlp says when that ends ("NA" when it does not apply).
+fn until_available(out: &str, now: u64) -> Duration {
+    let at = out.split_whitespace().nth(2).and_then(|t| t.parse::<u64>().ok()).unwrap_or(0);
+    Duration::from_secs(at.saturating_sub(now).min(20))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_address_is_held_back_until_youtube_serves_it() {
+        assert_eq!(until_available("1920 1080 1004\nhttps://x", 1000), Duration::from_secs(4));
+        for out in ["1920 1080 990\nhttps://x", "1920 1080 NA\nhttps://x", ""] { assert_eq!(until_available(out, 1000), Duration::ZERO, "{out}"); }
+        assert_eq!(until_available("1920 1080 9999\nhttps://x", 1000), Duration::from_secs(20)); // a wrong clock must not hang it
+        assert!(parse("1920 1080 1004\nhttps://r1.googlevideo.com/videoplayback").is_ok());
+    }
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
     use tokio::time::sleep;
 
