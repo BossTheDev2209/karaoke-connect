@@ -5,6 +5,7 @@ mod mpv;
 mod dsp;
 mod gpu;
 mod vocals;
+mod video;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -76,6 +77,7 @@ async fn bridge(
     webview: tauri::Webview,
     state: tauri::State<'_, mpv::MpvManager>,
     vocals: tauri::State<'_, vocals::Vocals>,
+    clips: tauri::State<'_, video::Clips>,
     path: String,
     body: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
@@ -85,6 +87,9 @@ async fn bridge(
     let body = body.unwrap_or(serde_json::Value::Null);
     if path == "/vocals" {
         return vocals.handle(&body);
+    }
+    if path == "/video" {
+        return clips.handle(&body).await;
     }
     let mut reply = mpv::handle(&state, &path, body).await?;
     if let (true, Some(o), serde_json::Value::Object(f)) = (path == "/health", reply.as_object_mut(), vocals::Vocals::features()) {
@@ -162,6 +167,7 @@ fn main() {
             let playable = vocals.playable_fn();
             tauri::async_runtime::block_on(async { vocals.start() }); // loads the model now if vocal removal is on
             app.manage(vocals);
+            app.manage(video::Clips::new(ytdlp.clone()));
             let mut player = mpv::MpvManager::new(
                 find_binary("mpv.exe"),
                 ytdlp,

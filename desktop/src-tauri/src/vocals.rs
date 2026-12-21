@@ -347,7 +347,7 @@ trait Backend: Send + Sync {
     /// Makes the model available (downloading it the first time).
     fn model(&self) -> Fut<Result<PathBuf, String>>;
     fn gpus(&self) -> Vec<gpu::Gpu>;
-    /// The device that worked last time: the card's name and whether safe mode was on.
+    /// How the strongest card worked last time: its name and whether safe mode was on.
     fn last_good(&self) -> Option<(String, bool)>;
     fn remember(&self, name: &str, safe: bool);
     /// Starts a child on `device`. It has not said anything yet.
@@ -458,8 +458,10 @@ async fn find_engine(be: Arc<dyn Backend>, skip: Vec<String>, t: Timing) -> Resu
         be.log(&format!("{} | {label} | {memory} MB | {:.1}s | {outcome}", stamp(), started.elapsed().as_secs_f32()));
         match result {
             Ok(link) => {
-                let plain = label.strip_suffix(" (safe mode)").unwrap_or(&label);
-                be.remember(if slow { gpu::CPU_NAME } else { plain }, matches!(device, Device::Gpu { safe: true, .. }));
+                // only the strongest card: it can fail once because a game filled its memory, and a weaker stand-in must not stick
+                if let (Device::Gpu { index, safe }, Some(best)) = (&device, gpus.iter().rev().max_by_key(|g| g.vram)) {
+                    if *index == best.index { be.remember(&best.name, *safe); }
+                }
                 return Ok(Spawned { link, device: label, slow, tried });
             }
             Err((error, runtime)) => {
@@ -1827,7 +1829,7 @@ mod tests {
         assert_eq!((e["device"].clone(), e["slow"].clone()), (json!(gpu::CPU_NAME), json!(true)));
         assert_eq!(e["tried"][0]["error"], "did not answer in time");
         assert!(h.gone(0) && h.gone(1) && !h.gone(2));
-        assert_eq!(*h.f.remembered.lock().unwrap(), Some((gpu::CPU_NAME.to_string(), false)));
+        assert_eq!(*h.f.remembered.lock().unwrap(), None); // the card gets another chance next time
         h.v.shutdown().await;
     }
 

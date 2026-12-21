@@ -1,4 +1,4 @@
-import type { VocalsReply } from '@/lib/vocals';
+import type { VocalQuality, VocalsReply } from '@/lib/vocals';
 
 export const BRIDGE_POLL_MS = 500;
 export const BRIDGE_DRIFT_SEC = 0.15;
@@ -6,6 +6,10 @@ export const BRIDGE_IDLE_STALL_MS = 5000;
 export const BRIDGE_LOAD_STALL_MS = 20000;
 
 export interface BridgeStatus { videoId: string | null; timePos: number | null; duration: number | null; paused: boolean; idle: boolean; ended: boolean }
+/** Reply of `/health`. Every field after `ok` is missing on an older app. */
+export interface BridgeHealth { ok: boolean; vocals?: boolean; exclusiveToggle?: true; video?: true; vocalsMax?: number; vocalQualities?: VocalQuality[] }
+/** Direct stream address for the stage's `<video>`; yt-dlp resolved it. */
+export interface ClipAddress { url: string; width: number; height: number }
 
 type TauriGlobal = { core: { invoke: (cmd: string, args: unknown) => Promise<unknown> } };
 /** The Tauri desktop app's IPC, or undefined in a normal browser. */
@@ -20,12 +24,21 @@ export async function bridgeFetch<T>(path: string, body?: unknown): Promise<T> {
   return tauri.core.invoke('bridge', { path, body: body ?? null }) as Promise<T>;
 }
 
+/** Drops undefined fields so an older app sees exactly the body it always got. */
+function definedOnly<T extends object>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
+
 export const bridge = {
-  health: () => bridgeFetch<{ ok: boolean; vocals?: boolean }>('/health'),
-  play: (videoId: string, start = 0, paused = false, volume = 100, muted = false, instrumental = false) =>
-    bridgeFetch('/play', { videoId, start, paused, volume, muted, instrumental }),
-  /** Songs wanted without vocals, most urgent first (`at` = playhead of the first); also returns their progress. */
-  vocals: (videoIds: string[], at = 0) => bridgeFetch<VocalsReply>('/vocals', { videoIds, at: Number.isFinite(at) ? Math.max(0, at) : 0 }),
+  health: () => bridgeFetch<BridgeHealth>('/health'),
+  /** `exclusive` = bit-perfect (WASAPI exclusive); omitted means true, as before. */
+  play: (videoId: string, start = 0, paused = false, volume = 100, muted = false, instrumental = false, exclusive?: boolean) =>
+    bridgeFetch('/play', { videoId, start, paused, volume, muted, instrumental, ...definedOnly({ exclusive }) }),
+  /** Songs wanted without vocals, most urgent first (`at` = playhead of the first); also returns their progress. `enabled` persists the switch. */
+  vocals: (videoIds: string[], at = 0, opts?: { enabled?: boolean; quality?: VocalQuality }) => bridgeFetch<VocalsReply>('/vocals', {
+    videoIds, at: Number.isFinite(at) ? Math.max(0, at) : 0, ...definedOnly(opts ?? {}),
+  }),
+  video: (videoId: string, maxHeight?: number, fresh?: boolean) => bridgeFetch<ClipAddress>('/video', { videoId, ...definedOnly({ maxHeight, fresh }) }),
   volume: (volume: number, muted: boolean) => bridgeFetch('/volume', { volume, muted }),
   pause: (paused: boolean) => bridgeFetch('/pause', { paused }),
   seek: (time: number) => bridgeFetch('/seek', { time }),
@@ -33,6 +46,13 @@ export const bridge = {
   stop: () => bridgeFetch('/stop', {}),
   status: () => bridgeFetch<BridgeStatus>('/status'),
 };
+
+/** Whether mpv plays the sound now. An app that predates the switches plays only bit-perfect; the others also for vocals or the clip. */
+export function bridgeActive(connected: boolean, exclusive: boolean, vocalsEnabled: boolean, f: { exclusiveToggle?: boolean; vocals?: boolean; video?: boolean }): boolean {
+  if (!connected) return false;
+  if (!f.exclusiveToggle) return exclusive;
+  return exclusive || (vocalsEnabled && !!f.vocals) || !!f.video;
+}
 
 /** Seek the video when it drifts from mpv by more than the threshold. */
 export function videoNeedsCorrection(videoTime: number, mpvTime: number | null): boolean {

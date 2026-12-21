@@ -5,7 +5,7 @@ use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADA
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gpu { pub index: u32, pub name: String, pub vram: u64 }
 
-/// The label of the processor, as shown to people and stored in `engine.json`.
+/// The label of the processor.
 pub const CPU_NAME: &str = "Processor (slow)";
 const SAFE: &str = " (safe mode)";
 
@@ -40,18 +40,18 @@ impl Device {
     }
 }
 
-/// Most dedicated memory first; each card normally, then in safe mode; the processor last. A device that worked before goes first.
-/// `last_good` is the card's plain name and whether safe mode was on; the processor is `(CPU_NAME, false)`.
+/// Most dedicated memory first, each card normally and then in safe mode: a strong card in safe mode beats a built-in one.
+/// The processor is last. `last_good`, a card's plain name and whether safe mode was on, goes first.
 pub fn candidates(gpus: &[Gpu], last_good: Option<&(String, bool)>) -> Vec<(Device, String)> {
     let mut by_memory: Vec<&Gpu> = gpus.iter().collect();
     by_memory.sort_by_key(|g| std::cmp::Reverse(g.vram));
-    let mut all: Vec<(Device, String)> = [false, true].into_iter().flat_map(|safe| {
-        by_memory.iter().map(move |g| (Device::Gpu { index: g.index, safe }, if safe { format!("{}{SAFE}", g.name) } else { g.name.clone() }))
+    let mut all: Vec<(Device, String)> = by_memory.iter().flat_map(|g| {
+        [false, true].map(|safe| (Device::Gpu { index: g.index, safe }, if safe { format!("{}{SAFE}", g.name) } else { g.name.clone() }))
     }).collect();
     all.push((Device::Cpu, CPU_NAME.into()));
     if let Some((name, safe)) = last_good {
         let plain = |label: &str| label.strip_suffix(SAFE).unwrap_or(label).to_string();
-        if let Some(i) = all.iter().position(|(d, l)| plain(l) == *name && matches!(d, Device::Gpu { safe: s, .. } if s == safe) || (name == CPU_NAME && *d == Device::Cpu)) {
+        if let Some(i) = all.iter().position(|(d, l)| plain(l) == *name && matches!(d, Device::Gpu { safe: s, .. } if s == safe)) {
             let first = all.remove(i);
             all.insert(0, first);
         }
@@ -73,9 +73,9 @@ mod tests {
     #[test]
     fn the_big_card_goes_before_the_built_in_one_and_the_processor_is_last() {
         let c = candidates(&[gpu(0, "AMD Radeon(TM) Graphics", 512), gpu(1, "AMD Radeon RX 6700 XT", 12288)], None);
-        assert_eq!(devices(&c), [G1, G0, G1S, G0S, Device::Cpu]);
+        assert_eq!(devices(&c), [G1, G1S, G0, G0S, Device::Cpu]);
         assert_eq!(c[0].1, "AMD Radeon RX 6700 XT");
-        assert_eq!(c[2].1, "AMD Radeon RX 6700 XT (safe mode)");
+        assert_eq!(c[1].1, "AMD Radeon RX 6700 XT (safe mode)");
         assert_eq!(c[4].1, CPU_NAME);
     }
 
@@ -90,9 +90,8 @@ mod tests {
         let gpus = [gpu(0, "Small", 512), gpu(1, "Big", 12288)];
         assert_eq!(candidates(&gpus, Some(&("Small".into(), false)))[0].0, G0);
         assert_eq!(candidates(&gpus, Some(&("Big".into(), true)))[0].0, G1S);
-        let c = candidates(&gpus, Some(&(CPU_NAME.into(), false)));
-        assert_eq!((c[0].0.clone(), c.len()), (Device::Cpu, 5));
-        assert_eq!(devices(&candidates(&gpus, Some(&("Small".into(), true)))), [G0S, G1, G0, G1S, Device::Cpu]);
+        assert_eq!(candidates(&gpus, Some(&(CPU_NAME.into(), false))), candidates(&gpus, None)); // never the processor
+        assert_eq!(devices(&candidates(&gpus, Some(&("Small".into(), true)))), [G0S, G1, G1S, G0, Device::Cpu]);
     }
 
     #[test]
