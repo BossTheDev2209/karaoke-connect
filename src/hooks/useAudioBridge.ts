@@ -15,6 +15,8 @@ const NO_FEATURES: BridgeFeatures = { vocals: false, exclusiveToggle: false, vid
 export interface UseAudioBridge {
   /** The player role and the app answered /health. */
   connected: boolean;
+  /** The first /health has been answered or refused (always true in a browser): the stage knows which player to build. */
+  checked: boolean;
   /** The bit-perfect (WASAPI exclusive) switch. */
   exclusive: boolean;
   setExclusive: (v: boolean) => void;
@@ -41,6 +43,7 @@ function writeFlag(key: string, v: boolean) {
 export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioBridge {
   const isPlayer = role === 'player';
   const [connected, setConnected] = useState(false);
+  const [checked, setChecked] = useState(() => !desktopApp());
   const [features, setFeatures] = useState<BridgeFeatures>(NO_FEATURES);
   const [exclusive, setExclusiveState] = useState(() => readFlag(ENABLED_KEY, true));
   const [vocalsEnabled, setVocalsState] = useState(() => readFlag(VOCALS_KEY, false));
@@ -73,7 +76,7 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
           });
           setError(null);
         }
-      }).catch(() => { /* not ready */ });
+      }).catch(() => { /* not ready */ }).finally(() => { if (!cancelled) setChecked(true); });
     };
     check();
     const id = window.setInterval(check, HEALTH_RETRY_MS);
@@ -114,7 +117,7 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
   }, [active]);
 
   return {
-    connected: isPlayer && connected, exclusive, setExclusive, vocalsEnabled, setVocalsEnabled,
+    connected: isPlayer && connected, checked, exclusive, setExclusive, vocalsEnabled, setVocalsEnabled,
     features, active, status, polledAt, error,
   };
 }

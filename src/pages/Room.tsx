@@ -3,7 +3,7 @@ import { useLocation, useParams, useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { User, Song, PlaybackState, PlayerCommand } from '@/types/karaoke';
 import { useRoom } from '@/hooks/useRoom';
-import { useYouTubePlayer } from '@/hooks/useYouTubePlayer';
+import { useYouTubePlayer, type PlayerMode } from '@/hooks/useYouTubePlayer';
 import { useLyrics } from '@/hooks/useLyrics';
 import { useLyricsPreload } from '@/hooks/useLyricsPreload';
 import { useAudioBridge } from '@/hooks/useAudioBridge';
@@ -21,6 +21,7 @@ import { Playlists } from '@/components/Playlists';
 import { UserAvatars } from '@/components/ui/user-avatars';
 import { RoomCodeDisplay } from '@/components/RoomCodeDisplay';
 import { RoomSettings } from '@/components/RoomSettings';
+import { StageCover } from '@/components/StageCover';
 import { FloatingReactions, ReactionBar, ReactionPicker } from '@/components/Reactions';
 import { useReactions } from '@/hooks/useReactions';
 import { toast } from '@/hooks/use-toast';
@@ -194,33 +195,43 @@ const Room = () => {
   }, [handleVideoEnded]);
 
   const playerVideoId = role === 'remote' ? null : (currentSong?.videoId || null);
-  const { player, isReady, currentTime, duration, isPlaying, play, pause, seekTo, setVolume: setPlayerVolume, mute, unmute, enableCaptions, disableCaptions, areCaptionsEnabled, hasCaptionsAvailable } = useYouTubePlayer('youtube-player', playerVideoId, handleStateChange, handleYtEnded, handleUnplayable);
-  // Remotes load no player, so fall back to the length search gave the song ("3:41").
-  const songDuration = duration > 0 ? duration : (parseDurationSec(currentSong?.duration) ?? 0);
-
   const audioBridge = useAudioBridge(role, () => {
     toast({ title: 'Audio bridge disconnected', description: 'Using browser audio' });
   });
+  // A song mpv could not play stays on browser audio; the next song tries the bridge again.
+  const [failedSongId, setFailedSongId] = useState<string | null>(null);
+  const bridgeOn = audioBridge.active && !(currentSong && currentSong.id === failedSongId);
+  bridgeActiveRef.current = bridgeOn;
+  useEffect(() => { setFailedSongId(null); }, [currentSong?.id, audioBridge.exclusive]);
+  // In the desktop app mpv plays the sound and the stage is a plain video; a song mpv cannot play gets the YouTube player.
+  const playerMode: PlayerMode = !audioBridge.checked ? 'wait' : bridgeOn && audioBridge.features.video ? 'clip' : 'iframe';
+  const { player, isReady, currentTime, duration, isPlaying, play, pause, seekTo, setVolume: setPlayerVolume, mute, unmute, enableCaptions, disableCaptions, areCaptionsEnabled, hasCaptionsAvailable } = useYouTubePlayer('youtube-player', playerVideoId, handleStateChange, handleYtEnded, handleUnplayable, playerMode, queue[playbackState.currentSongIndex + 1]?.videoId);
+  // Remotes load no player, so fall back to the length search gave the song ("3:41").
+  const songDuration = duration > 0 ? duration : (parseDurationSec(currentSong?.duration) ?? 0);
+
   // Where the current song starts (or waits to start) in mpv; kept until mpv reports a position for it.
   const bridgeStartRef = useRef<{ songId: string; time: number } | null>(null);
   const bridgeSongIdRef = useRef<string | null>(null);
-  const vocalRemoval = useVocalRemoval(audioBridge.vocals, queue, playbackState.currentSongIndex, () =>
+  const vocalRemoval = useVocalRemoval(audioBridge, queue, playbackState.currentSongIndex, () =>
     // until this song is in the player, its position is the room's, not the previous song's
     currentSong && bridgeSongIdRef.current === currentSong.id ? bridgeStartRef.current?.time ?? currentTimeRef.current : expectedPosition(playbackState, Date.now()));
   const removingVocals = vocalRemoval.supported && vocalRemoval.enabled;
   useEffect(() => { setVocalRemoval(removingVocals); }, [removingVocals, setVocalRemoval]);
   // Phones search too, so they follow whichever player is in the room.
   const searchOriginals = users.some((u) => u.vocalRemoval);
-  // A song mpv could not play stays on browser audio; the next song tries the bridge again.
-  const [failedSongId, setFailedSongId] = useState<string | null>(null);
-  const bridgeOn = audioBridge.active && !(currentSong && currentSong.id === failedSongId);
-  bridgeActiveRef.current = bridgeOn;
-  useEffect(() => { setFailedSongId(null); }, [currentSong?.id, audioBridge.enabled]);
   const bridgeStalledSinceRef = useRef<number | null>(null);
+  // A song whose device refused bit-perfect mode gets one more try in shared mode before browser audio.
+  const [sharedSongId, setSharedSongId] = useState<string | null>(null);
+  const bridgeModeRef = useRef<boolean | undefined>(undefined); // the `exclusive` last sent with /play
   const failBridgeSong = useCallback((songId: string) => {
+    if (bridgeModeRef.current === true && sharedSongId !== songId) {
+      setSharedSongId(songId);
+      toast({ title: 'Your sound device refused bit-perfect mode. Playing normally.' });
+      return;
+    }
     setFailedSongId(songId);
     toast({ title: "Audio bridge couldn't play this song", description: 'Using browser audio' });
-  }, []);
+  }, [sharedSongId]);
   // The user's mute choice, applied to whichever output is audible (the iframe stays muted while bridged).
   const [userMuted, setUserMuted] = useState(false);
   const toggleMute = useCallback(() => setUserMuted((m) => !m), []);
@@ -268,7 +279,9 @@ const Room = () => {
     // Same song again: only the source can have changed (vocals on/off), so carry on from here in the same key.
     const sameSong = !!currentSong && bridgeSongIdRef.current === currentSong.id;
     const swap = sameSong && bridgeVideoIdRef.current === vid;
-    if (swap && (bridgeEndedRef.current || bridgeInstrumentalRef.current === vocalRemoval.ready)) return;
+    // Asked again for the same song when the source (vocals) or the output (bit-perfect) changed: it restarts where it is.
+    const exclusiveArg = audioBridge.features.exclusiveToggle ? audioBridge.exclusive && sharedSongId !== currentSong?.id : undefined;
+    if (swap && (bridgeEndedRef.current || (bridgeInstrumentalRef.current === vocalRemoval.ready && bridgeModeRef.current === exclusiveArg))) return;
     const start = sameSong ? bridgeStartRef.current?.time ?? currentTimeRef.current : expectedPosition(playbackState, Date.now());
     bridgeSongIdRef.current = currentSong?.id ?? null;
     if (currentSong) bridgeStartRef.current = { songId: currentSong.id, time: start };
@@ -280,13 +293,14 @@ const Room = () => {
     }
     bridgeVideoIdRef.current = vid;
     bridgeInstrumentalRef.current = vocalRemoval.ready;
+    bridgeModeRef.current = exclusiveArg;
     bridgeEndedRef.current = null;
     if (!vid) {
       bridgeApi.stop().catch(() => {});
       return;
     }
     const songId = currentSong.id;
-    bridgeApi.play(vid, start, !playbackState.isPlaying, volume, userMuted, vocalRemoval.ready).then(() => {
+    bridgeApi.play(vid, start, !playbackState.isPlaying, volume, userMuted, vocalRemoval.ready, exclusiveArg).then(() => {
       // /play always starts in the original key
       if (swap && pitchRef.current !== 0) return bridgeApi.pitch(pitchRef.current);
     }).catch(() => {
@@ -297,7 +311,7 @@ const Room = () => {
       setPitch(0);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bridgeOn, isReady, currentSong?.id, vocalRemoval.ready, vocalRemoval.hold]);
+  }, [bridgeOn, isReady, currentSong?.id, vocalRemoval.ready, vocalRemoval.hold, audioBridge.exclusive, sharedSongId]);
 
   // Route mute and volume to the audible output.
   useEffect(() => {
@@ -323,8 +337,12 @@ const Room = () => {
     if (!bridgeOn || !s) return;
     if (bridgeVideoIdRef.current && isTrackLoaded(s, bridgeVideoIdRef.current)) bridgeStartRef.current = null;
     if (s.videoId === bridgeVideoIdRef.current && player) {
-      const buffering = player.getPlayerState?.() === window.YT?.PlayerState?.BUFFERING;
-      if (!buffering && s.timePos != null && videoNeedsCorrection(player.getCurrentTime(), s.timePos)) seekTo(s.timePos);
+      if (player.follow) { // the clip: it paces itself, because a seek takes seconds and the sound must not wait
+        if (s.timePos != null) player.follow(s.timePos);
+      } else {
+        const buffering = player.getPlayerState?.() === window.YT?.PlayerState?.BUFFERING;
+        if (!buffering && s.timePos != null && videoNeedsCorrection(player.getCurrentTime(), s.timePos)) seekTo(s.timePos);
+      }
     }
     if (isTrackFinished(s, bridgeVideoIdRef.current) && bridgeEndedRef.current !== s.videoId) {
       bridgeEndedRef.current = s.videoId;
@@ -1001,6 +1019,8 @@ const Room = () => {
           >
             <div className="absolute inset-0 overflow-hidden rounded-lg" id="youtube-player-wrapper">
             </div>
+            {/* the clip shows its own thumbnail until the first frame */}
+            <StageCover videoId={currentSong?.videoId ?? null} covered={playerMode === 'iframe' && !isPlaying} />
 
             {currentSong && !isReady && (
               <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black">
