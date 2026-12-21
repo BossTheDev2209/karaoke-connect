@@ -1,0 +1,106 @@
+import React from 'react';
+import { Loader2, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import type { ImportState } from '@/hooks/usePlaylistImport';
+
+interface PlaylistImportStatusProps {
+  state: ImportState;
+  onCancel: () => void;
+  onUndo: () => void;
+  onDismiss: () => void;
+}
+
+// The server reads at most this many songs from one playlist.
+const IMPORT_LIMIT = 100;
+
+const songsLabel = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`;
+
+export const PlaylistImportStatus: React.FC<PlaylistImportStatusProps> = ({ state, onCancel, onUndo, onDismiss }) => {
+  if (state.status === 'idle') return null;
+
+  const closeButton = (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="h-11 w-11 shrink-0 rounded-full text-muted-foreground"
+      onClick={onDismiss}
+      aria-label="Close playlist import message"
+    >
+      <X className="h-4 w-4" />
+    </Button>
+  );
+
+  return (
+    <div role="status" className="mt-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm">
+      {state.status === 'reading' && (
+        <div className="flex items-center gap-2 text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Reading playlist…
+        </div>
+      )}
+
+      {state.status === 'adding' && (
+        <>
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-semibold text-foreground">{state.name}</p>
+              <p className="text-xs text-muted-foreground">{state.done} of {state.count}</p>
+            </div>
+            <Button variant="ghost" size="sm" className="h-11 rounded-full text-muted-foreground" onClick={onCancel}>
+              Cancel
+            </Button>
+          </div>
+          <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/10">
+            <div
+              className="h-full origin-left rounded-full bg-primary transition-transform duration-300"
+              style={{ transform: `scaleX(${state.count ? state.done / state.count : 0})` }}
+            />
+          </div>
+        </>
+      )}
+
+      {state.status === 'done' && (
+        <>
+          <div className="flex items-center gap-2">
+            <p className="min-w-0 flex-1 text-foreground">
+              Added {songsLabel(state.added)} from <span className="font-semibold">{state.name}</span>
+            </p>
+            {state.added > 0 && (
+              <Button variant="ghost" size="sm" className="h-11 rounded-full" onClick={onUndo}>
+                Undo
+              </Button>
+            )}
+            {closeButton}
+          </div>
+          {state.missed.length > 0 && (
+            <details className="mt-2">
+              <summary className="cursor-pointer py-1 text-xs text-muted-foreground">
+                {state.missed.length} {state.missed.length === 1 ? 'song' : 'songs'} not found
+              </summary>
+              <ul className="mt-1 max-h-32 space-y-0.5 overflow-y-auto text-xs text-muted-foreground">
+                {state.missed.map((title, i) => (
+                  <li key={i} className="truncate">{title}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {state.total > IMPORT_LIMIT && (
+            <p className="mt-2 text-xs text-muted-foreground">Only the first {IMPORT_LIMIT} songs are imported.</p>
+          )}
+        </>
+      )}
+
+      {state.status === 'error' && (
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="text-destructive">{state.message}</p>
+            {state.added > 0 && (
+              <p className="mt-1 text-xs text-muted-foreground">{songsLabel(state.added)} added before it stopped.</p>
+            )}
+          </div>
+          {closeButton}
+        </div>
+      )}
+    </div>
+  );
+};
