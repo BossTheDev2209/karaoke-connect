@@ -4,6 +4,8 @@ mod navigation;
 mod mpv;
 mod dsp;
 mod vocals;
+#[allow(dead_code)] // the stage route is wired in later
+mod video;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
