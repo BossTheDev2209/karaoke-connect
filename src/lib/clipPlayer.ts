@@ -113,7 +113,7 @@ export function createClipPlayer(video: HTMLVideoElement, videoId: string, event
     follow(audioTime: number) {
       wanted = audioTime;
       if (video.readyState === 0) return;
-      const { seek, rate } = clipSync(video.currentTime, audioTime, seeking, seekCost);
+      const { seek, rate } = clipSync(video.currentTime, audioTime, seeking, state === CLIP_STATE.PAUSED ? 0 : seekCost); // paused sound does not move on
       if (seek !== undefined) video.currentTime = seek;
       if (video.playbackRate !== rate) video.playbackRate = rate;
     },

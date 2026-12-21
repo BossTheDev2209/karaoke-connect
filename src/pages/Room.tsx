@@ -4,6 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { User, Song, PlaybackState, PlayerCommand } from '@/types/karaoke';
 import { useRoom } from '@/hooks/useRoom';
 import { useYouTubePlayer, type PlayerMode } from '@/hooks/useYouTubePlayer';
+import { CLIP_STATE } from '@/lib/clipPlayer';
 import { useLyrics } from '@/hooks/useLyrics';
 import { useLyricsPreload } from '@/hooks/useLyricsPreload';
 import { useAudioBridge } from '@/hooks/useAudioBridge';
@@ -226,7 +227,7 @@ const Room = () => {
   const failBridgeSong = useCallback((songId: string) => {
     if (bridgeModeRef.current === true && sharedSongId !== songId) {
       setSharedSongId(songId);
-      toast({ title: 'Your sound device refused bit-perfect mode. Playing normally.' });
+      toast({ title: 'Bit-perfect mode did not work for this song. Trying normal sound.' });
       return;
     }
     setFailedSongId(songId);
@@ -340,7 +341,7 @@ const Room = () => {
       if (player.follow) { // the clip: it paces itself, because a seek takes seconds and the sound must not wait
         if (s.timePos != null) player.follow(s.timePos);
       } else {
-        const buffering = player.getPlayerState?.() === window.YT?.PlayerState?.BUFFERING;
+        const buffering = player.getPlayerState?.() === CLIP_STATE.BUFFERING;
         if (!buffering && s.timePos != null && videoNeedsCorrection(player.getCurrentTime(), s.timePos)) seekTo(s.timePos);
       }
     }
@@ -402,7 +403,7 @@ const Room = () => {
     const id = window.setInterval(() => {
       const expected = expectedPosition(playbackState, Date.now());
       const local = bridgeActiveRef.current ? currentTimeRef.current : (player?.getCurrentTime?.() ?? currentTimeRef.current);
-      const buffering = player?.getPlayerState?.() === window.YT?.PlayerState?.BUFFERING;
+      const buffering = player?.getPlayerState?.() === CLIP_STATE.BUFFERING;
       if (!buffering && shouldCorrect(local, expected)) {
         audioSeek(expected);
       }

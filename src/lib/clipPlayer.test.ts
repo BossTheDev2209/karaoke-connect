@@ -76,6 +76,17 @@ describe('createClipPlayer', () => {
     expect(v.currentTime).toBe(64);
   });
 
+  it('lands on the spot while paused, where the sound does not move on', async () => {
+    vi.mocked(bridge.video).mockResolvedValue({ url: 'https://x.googlevideo.com/a', width: 1, height: 1 });
+    const { v, p, tick } = make();
+    await flush();
+    v.readyState = 4;
+    v.dispatchEvent(new Event('seeking')); tick(4000); v.dispatchEvent(new Event('seeked'));
+    p.pauseVideo();
+    p.follow(60);
+    expect(v.currentTime).toBe(60);
+  });
+
   it('asks for a fresh address once after an error, and drops to 720p after three stalls', async () => {
     vi.mocked(bridge.video).mockResolvedValue({ url: 'https://x.googlevideo.com/a', width: 1, height: 1 });
     const { v } = make();

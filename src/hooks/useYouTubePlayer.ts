@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { ensurePlayerMount } from '@/lib/playerMount';
-import { createClipPlayer, preloadClip } from '@/lib/clipPlayer';
+import { CLIP_STATE, createClipPlayer, preloadClip } from '@/lib/clipPlayer';
 
 export interface YouTubePlayer {
   playVideo: () => void;
@@ -231,8 +231,8 @@ export const useYouTubePlayer = (
             }, 1500);
           },
           onStateChange: (event: { data: number }) => {
-            const playing = event.data === window.YT.PlayerState.PLAYING;
-            const ended = event.data === window.YT.PlayerState.ENDED;
+            const playing = event.data === CLIP_STATE.PLAYING; // not window.YT: the clip runs without YouTube's script
+            const ended = event.data === CLIP_STATE.ENDED;
 
             setIsPlaying(playing);
             setHasEnded(ended);
@@ -328,6 +328,7 @@ export const useYouTubePlayer = (
       intervalRef.current = window.setInterval(() => {
         if (playerRef.current && isPlayerReady.current) {
           setCurrentTime(playerRef.current.getCurrentTime());
+          setDuration(playerRef.current.getDuration()); // the clip learns its length after it is "ready"
         }
       }, 100);
     } else {
