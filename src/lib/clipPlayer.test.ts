@@ -83,6 +83,11 @@ describe('createClipPlayer', () => {
     v.dispatchEvent(new Event('error')); v.dispatchEvent(new Event('error'));
     await flush();
     expect(vi.mocked(bridge.video).mock.calls.filter((c) => c[2] === true)).toHaveLength(1);
+    v.dispatchEvent(new Event('seeking'));
+    for (let i = 0; i < 3; i++) v.dispatchEvent(new Event('waiting')); // while seeking: not counted
+    await flush();
+    expect(vi.mocked(bridge.video).mock.calls.some((c) => c[1] === 720)).toBe(false);
+    v.dispatchEvent(new Event('seeked'));
     for (let i = 0; i < 3; i++) v.dispatchEvent(new Event('waiting'));
     await flush();
     expect(vi.mocked(bridge.video).mock.calls.some((c) => c[1] === 720)).toBe(true);

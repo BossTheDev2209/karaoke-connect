@@ -74,6 +74,7 @@ export function createClipPlayer(video: HTMLVideoElement, videoId: string, event
   video.addEventListener('seeking', () => { seeking = true; seekedFrom = now(); });
   video.addEventListener('seeked', () => { seeking = false; seekCost = Math.min(5, (now() - seekedFrom) / 1000); });
   video.addEventListener('waiting', () => {
+    if (seeking) return; // waiting for a seek is not a weak connection
     const t = now();
     stalls = [...stalls.filter((s) => t - s < STALL_WINDOW_MS), t];
     if (stalls.length >= STALLS_BEFORE_DROP && height > DROP_HEIGHT) {
