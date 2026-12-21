@@ -17,6 +17,10 @@ describe('karaokeScore', () => {
     );
   });
 
+  it('recognises a Thai karaoke title', () => {
+    expect(karaokeScore(r('รอ SIS (TER) - DICEBLUE คาราโอเกะ คีย์ผู้หญิง', 'Banking Yashiro Oke'))).toBeGreaterThan(0);
+  });
+
   it('gives a non-provider, non-karaoke result a score of zero', () => {
     expect(karaokeScore(r('Yellow', 'Coldplay'))).toBe(0);
   });
