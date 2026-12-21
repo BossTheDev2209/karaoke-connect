@@ -4,7 +4,6 @@ mod navigation;
 mod mpv;
 mod dsp;
 mod vocals;
-#[allow(dead_code)] // the stage route is wired in later
 mod video;
 
 use std::path::PathBuf;
@@ -77,6 +76,7 @@ async fn bridge(
     webview: tauri::Webview,
     state: tauri::State<'_, mpv::MpvManager>,
     vocals: tauri::State<'_, vocals::Vocals>,
+    clips: tauri::State<'_, video::Clips>,
     path: String,
     body: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
@@ -86,6 +86,9 @@ async fn bridge(
     let body = body.unwrap_or(serde_json::Value::Null);
     if path == "/vocals" {
         return vocals.handle(&body);
+    }
+    if path == "/video" {
+        return clips.handle(&body).await;
     }
     mpv::handle(&state, &path, body).await
 }
@@ -158,6 +161,7 @@ fn main() {
             let vocals = vocals::Vocals::new(instrumentals.clone(), find_binary("mpv.exe"), ytdlp.clone());
             let playable = vocals.playable_fn();
             app.manage(vocals);
+            app.manage(video::Clips::new(ytdlp.clone()));
             let mut player = mpv::MpvManager::new(
                 find_binary("mpv.exe"),
                 ytdlp,
