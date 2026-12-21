@@ -189,6 +189,14 @@ describe('sanitizeYouTubeMeta', () => {
   it('unwraps 「」 in cleanText', () => {
     expect(cleanText('「Lemon」')).toBe('Lemon');
   });
+  it('drops 「Official Audio」 but keeps a title in 「」', () => {
+    expect(sanitizeYouTubeMeta('ซ่อนกลิ่น - PALMY「Official Audio」', 'Genierock', '4:12')).toMatchObject({
+      artist: 'ซ่อนกลิ่น',
+      title: 'PALMY',
+    });
+    expect(sanitizeYouTubeMeta('PALMY「Official MV」', '').title).toBe('PALMY');
+    expect(sanitizeYouTubeMeta('YOASOBI「アイドル」 Official Music Video', 'Ayase / YOASOBI').title).toBe('アイドル');
+  });
 });
 
 describe('parseDurationSec', () => {

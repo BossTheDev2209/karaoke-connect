@@ -48,6 +48,10 @@ interface FetchLyricsRequest {
 
 interface Meta { title: string; artist: string; duration?: number }
 
+// "Song - Artist" and "Artist - Song" look alike, so ask in both orders.
+const bothOrders = (meta: Meta): Meta[] =>
+  meta.artist ? [meta, { ...meta, title: meta.artist, artist: meta.title }] : [meta];
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
@@ -68,13 +72,16 @@ async function getJson(
 }
 
 const fetchLyricsPlus = (meta: Meta): Fetcher => async (signal) => {
-  const u = new URL(LYRICSPLUS_API);
-  u.searchParams.set('title', meta.title);
-  if (meta.artist) u.searchParams.set('artist', meta.artist);
-  if (meta.duration) u.searchParams.set('duration', String(meta.duration));
-  const r = await getJson(u.toString(), { signal, headers: { 'User-Agent': 'KaraokeConnect/1.0' } });
-  const synced = lyricsPlusToLrc(r as never);
-  return synced ? { synced, plain: null, trackName: meta.title, artistName: meta.artist } : null;
+  for (const m of bothOrders(meta)) {
+    const u = new URL(LYRICSPLUS_API);
+    u.searchParams.set('title', m.title);
+    if (m.artist) u.searchParams.set('artist', m.artist);
+    if (m.duration) u.searchParams.set('duration', String(m.duration));
+    const r = await getJson(u.toString(), { signal, headers: { 'User-Agent': 'KaraokeConnect/1.0' } });
+    const synced = lyricsPlusToLrc(r as never);
+    if (synced) return { synced, plain: null, trackName: m.title, artistName: m.artist };
+  }
+  return null;
 };
 
 const fetchPaxsenix = (meta: Meta): Fetcher => async (signal) => {
