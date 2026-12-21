@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { parsePlaylistLink } from '../../supabase/functions/playlist-import/link';
 import { parseApplePage, parseSpotifyEmbed } from '../../supabase/functions/playlist-import/sources';
 import { rankKaraoke, rankSongs } from '../../supabase/functions/playlist-import/match';
+import { parseMusicSongs, parseVideos } from '../../supabase/functions/playlist-import/innertube';
+import musicFixture from '../../docs/benchmarks/playlist-probe/innertube-music-search.json';
+import videoFixture from '../../docs/benchmarks/playlist-probe/innertube-video-search.json';
 import spotifyFixture from '../../docs/benchmarks/playlist-probe/spotify-embed.json';
 import appleFixture from '../../docs/benchmarks/playlist-probe/apple-page.json';
 
@@ -87,5 +90,24 @@ describe('rankKaraoke', () => {
       c('kara', 'Airdrop - BLVCKHEART | Karaoke', 'Any', 185),
     ]);
     expect(out.map((x) => x.videoId)).toEqual(['kara']);
+  });
+});
+
+describe('parseMusicSongs', () => {
+  it('reads the song, artist and length of each YouTube Music row', () => {
+    expect(parseMusicSongs(musicFixture)).toEqual([
+      { videoId: 'WACNkH7JdHg', title: 'Airdrop', channelTitle: 'BLVCKHEART', durationSec: 182 },
+      { videoId: 'EG3OcyL-nmk', title: 'ไม่ได้ตั้งตัว (Without Goodbye)', channelTitle: 'BLVCKHEART', durationSec: 237 },
+    ]);
+  });
+});
+
+describe('parseVideos', () => {
+  it('reads the title, channel and length of each video, and skips live streams', () => {
+    const out = parseVideos(videoFixture);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toEqual({ videoId: '_kT2uhvN1sw', title: 'BLVCKHEART - Airdrop [Official MV]', channelTitle: 'BLVCKHEART', durationSec: 189 });
+    const live = { contents: [{ videoRenderer: { videoId: 'live', title: { runs: [{ text: 'Live' }] }, ownerText: { runs: [{ text: 'X' }] } } }] };
+    expect(parseVideos(live)).toEqual([]);
   });
 });

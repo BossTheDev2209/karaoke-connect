@@ -1,0 +1,175 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { parsePlaylistLink } from "./link.ts";
+import { parseApplePage, parseSpotifyEmbed, type ImportTrack } from "./sources.ts";
+import { rankKaraoke, rankSongs, type VideoCandidate } from "./match.ts";
+import { searchSongs, searchVideos } from "./innertube.ts";
+import { filterEmbeddableVideoDetails, formatDuration } from "../youtube-search/videoSearchParams.ts";
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+
+const PAGE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
+const TIMEOUT_MS = 10000;
+
+// deno-lint-ignore no-explicit-any
+type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+export interface YouTubeSearchResult {
+  videoId: string;
+  title: string;
+  channelTitle: string;
+  channelId: string;
+  thumbnail: string;
+  duration: string;
+}
+
+type Body = { url: string } | { tracks: ImportTrack[]; karaoke: boolean };
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+// Expected problems answer 200 with { error }, so the app can show its own message.
+const fail = (error: string) => json({ error });
+
+// Malformed bodies are 400; anything the caller can fix by picking another link is not.
+function readBody(b: Json): Body | null {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return null;
+  if ('url' in b) return typeof b.url === 'string' && b.url.length < 2048 ? { url: b.url } : null;
+  if (!Array.isArray(b.tracks) || b.tracks.length < 1 || b.tracks.length > 10) return null;
+  const tracks: ImportTrack[] = [];
+  for (const t of b.tracks) {
+    if (!t || typeof t.title !== 'string' || typeof t.artist !== 'string') return null;
+    if (typeof t.durationSec !== 'number' || !Number.isFinite(t.durationSec)) return null;
+    tracks.push({ title: Array.from(t.title).slice(0, 200).join(''), artist: Array.from(t.artist).slice(0, 200).join(''), durationSec: t.durationSec });
+  }
+  return { tracks, karaoke: b.karaoke === true };
+}
+
+const youtubeKey = () => {
+  const key = Deno.env.get('YOUTUBE_API_KEY');
+  if (!key) throw new Error('YOUTUBE_API_KEY not configured');
+  return key;
+};
+
+serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
+
+  let raw: Json;
+  try {
+    raw = await req.json();
+  } catch {
+    return json({ error: 'bad_request' }, 400);
+  }
+  const body = readBody(raw);
+  if (!body) return json({ error: 'bad_request' }, 400);
+
+  try {
+    return 'url' in body ? await readPlaylist(body.url) : await matchTracks(body.tracks, body.karaoke);
+  } catch (err) {
+    // Log the error name only: messages and inputs can carry titles or links.
+    console.error('playlist-import failed:', (err as Error).name);
+    return fail('unavailable');
+  }
+});
+
+// Only addresses built here from a parsed id are fetched; the pasted text is never a URL.
+async function readPlaylist(url: string): Promise<Response> {
+  const link = parsePlaylistLink(url);
+  if (!link) return fail('unsupported_link');
+
+  if (link.source === 'youtube') return await youtubePlaylist(link.id);
+
+  let page = await getPage(
+    link.source === 'spotify'
+      ? `https://open.spotify.com/embed/playlist/${link.id}`
+      : `https://music.apple.com/${link.region}/playlist/${link.id}`,
+  );
+  // Apple answers 404 without a name part; the /playlist/x/ form works for any playlist.
+  if (link.source === 'apple' && page.status === 404) {
+    page = await getPage(`https://music.apple.com/${link.region}/playlist/x/${link.id}`);
+  }
+  if (page.status === 404) return fail('not_found');
+  if (page.status !== 200) return fail('unavailable');
+
+  const list = link.source === 'spotify' ? parseSpotifyEmbed(page.html) : parseApplePage(page.html);
+  if (!list) return fail('not_found');
+  console.log(`playlist-import: ${link.source} read ${list.tracks.length} of ${list.total} tracks`);
+  return json({ source: link.source, name: list.name, total: list.total, tracks: list.tracks });
+}
+
+async function getPage(url: string): Promise<{ status: number; html: string }> {
+  const res = await fetch(url, { headers: { 'User-Agent': PAGE_UA }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  return { status: res.status, html: res.ok ? await res.text() : '' };
+}
+
+async function youtubePlaylist(id: string): Promise<Response> {
+  const key = youtubeKey();
+  const meta = await dataApi('playlists', { part: 'snippet', id }, key);
+  const playlist = meta.items?.[0];
+  if (!playlist) return fail('not_found');
+
+  // Two pages of 50 keep the Data API cost low; the rest of a long playlist is not imported.
+  const ids: string[] = [];
+  let total = 0;
+  let pageToken: string | undefined;
+  for (let page = 0; page < 2; page++) {
+    const r = await dataApi('playlistItems', { part: 'contentDetails', maxResults: '50', playlistId: id, ...(pageToken ? { pageToken } : {}) }, key);
+    total = r.pageInfo?.totalResults ?? total;
+    for (const it of r.items ?? []) if (it.contentDetails?.videoId) ids.push(it.contentDetails.videoId);
+    pageToken = r.nextPageToken;
+    if (!pageToken) break;
+  }
+
+  const details = await videoDetails(ids, key);
+  const songs = ids.map((vid) => details.get(vid)).filter((s): s is YouTubeSearchResult => !!s);
+  console.log(`playlist-import: youtube read ${songs.length} of ${total} songs`);
+  return json({ source: 'youtube', name: playlist.snippet?.title || 'Playlist', total, songs });
+}
+
+async function matchTracks(tracks: ImportTrack[], karaoke: boolean): Promise<Response> {
+  const settled = await Promise.allSettled(tracks.map((t) => candidatesFor(t, karaoke)));
+  if (settled.every((s) => s.status === 'rejected')) return fail('unavailable');
+
+  const candidates = settled.map((s) => (s.status === 'fulfilled' ? s.value : []));
+  const details = await videoDetails([...new Set(candidates.flat().map((c) => c.videoId))], youtubeKey());
+  const songs = candidates.map((list) => list.map((c) => details.get(c.videoId)).find((s) => !!s) ?? null);
+  console.log(`playlist-import: matched ${songs.filter(Boolean).length} of ${tracks.length} tracks`);
+  return json({ songs });
+}
+
+async function candidatesFor(t: ImportTrack, karaoke: boolean): Promise<VideoCandidate[]> {
+  if (karaoke) {
+    const found = rankKaraoke(t, await searchVideos(`${t.title} ${t.artist} karaoke`));
+    if (found.length) return found;
+  }
+  return rankSongs(t, await searchSongs(`${t.title} ${t.artist}`));
+}
+
+async function dataApi(resource: string, params: Record<string, string>, key: string): Promise<Json> {
+  const url = new URL(`https://www.googleapis.com/youtube/v3/${resource}`);
+  for (const [k, v] of Object.entries({ ...params, key })) url.searchParams.set(k, v);
+  const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const data = await res.json();
+  if (data.error) throw new Error(`YouTube Data API ${resource} ${data.error.code ?? res.status}`);
+  return data;
+}
+
+// Videos blocked from embedding are left out, so they never reach the queue.
+async function videoDetails(ids: string[], key: string): Promise<Map<string, YouTubeSearchResult>> {
+  const map = new Map<string, YouTubeSearchResult>();
+  for (let i = 0; i < ids.length; i += 50) {
+    const r = await dataApi('videos', { part: 'contentDetails,snippet,status', id: ids.slice(i, i + 50).join(',') }, key);
+    for (const v of filterEmbeddableVideoDetails<Json>(r.items ?? [])) {
+      map.set(v.id, {
+        videoId: v.id,
+        title: v.snippet.title,
+        channelTitle: v.snippet.channelTitle,
+        channelId: v.snippet.channelId,
+        thumbnail: v.snippet.thumbnails?.medium?.url || v.snippet.thumbnails?.default?.url,
+        duration: formatDuration(v.contentDetails.duration),
+      });
+    }
+  }
+  return map;
+}

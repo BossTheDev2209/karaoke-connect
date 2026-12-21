@@ -13,3 +13,18 @@ interface VideoDetailsWithStatus {
 export function filterEmbeddableVideoDetails<T extends VideoDetailsWithStatus>(items: T[]): T[] {
   return items.filter((item) => item.status?.embeddable === true);
 }
+
+// Convert ISO 8601 duration to mm:ss format
+export function formatDuration(isoDuration: string): string {
+  const match = isoDuration.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+  if (!match) return '0:00';
+
+  const hours = parseInt(match[1] || '0', 10);
+  const minutes = parseInt(match[2] || '0', 10);
+  const seconds = parseInt(match[3] || '0', 10);
+
+  if (hours > 0) {
+    return `${hours}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+  }
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+}
