@@ -15,8 +15,8 @@ export default {
     },
     extend: {
       fontFamily: {
-        display: ["-apple-system", "BlinkMacSystemFont", '"Segoe UI"', "sans-serif"],
-        sans: ["-apple-system", "BlinkMacSystemFont", '"Segoe UI"', "sans-serif"],
+        display: ['"Anuphan Variable"', "-apple-system", "BlinkMacSystemFont", '"Segoe UI"', "sans-serif"],
+        sans: ['"Anuphan Variable"', "-apple-system", "BlinkMacSystemFont", '"Segoe UI"', "sans-serif"],
         mono: ["ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "monospace"],
       },
       colors: {
