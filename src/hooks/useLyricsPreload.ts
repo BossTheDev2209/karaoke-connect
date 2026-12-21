@@ -61,14 +61,14 @@ export async function loadLyrics(song: Pick<Song, 'artist' | 'title'> & Partial<
   if (error) throw error;
 
   // A miss caused by provider errors/timeouts is transient: don't pin it as "not found" for a day.
-  const transientMiss =
-    !data?.syncedLyrics && !data?.plainLyrics &&
-    (data?.attempts ?? []).some((a: { status: string }) => a.status === 'error' || a.status === 'timeout');
+  const providerDown = (data?.attempts ?? []).some((a: { status: string }) => a.status === 'error' || a.status === 'timeout');
+  const transientMiss = !data?.syncedLyrics && !data?.plainLyrics && providerDown;
   if (song.videoId && !transientMiss) writeLyricsCache(song.videoId, {
     syncedLyrics: data?.syncedLyrics ?? null,
     plainLyrics: data?.plainLyrics ?? null,
     source: data?.source ?? null,
     override: opts?.provider || opts?.query ? { provider: opts.provider, query: opts.query } : undefined,
+    provisional: (providerDown && !data?.syncedLyrics?.includes('<')) || undefined,
     savedAt: Date.now(),
   });
   return toPreloaded(data);

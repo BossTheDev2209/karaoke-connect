@@ -67,7 +67,7 @@ describe('lyricsCache', () => {
 
     writeLyricsCache('vid1', value, store);
 
-    expect(readLyricsCache('vid1', NOW, store)).toEqual(value);
+    expect(readLyricsCache('vid1', NOW, store)).toEqual({ ...value, v: 2 });
   });
 
   it('expires an entry older than the TTL and removes it', () => {
@@ -187,5 +187,27 @@ describe('lyricsCache', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('word timing upgrade', () => {
+  const put = (s: TestStorage, value: object) => s.setItem(entryKey('a'), JSON.stringify(value));
+  it('drops an old line-only entry so it is looked up again', () => {
+    const s = createStorage();
+    put(s, lyrics(NOW));
+    expect(readLyricsCache('a', NOW, asStorage(s))).toBeNull();
+  });
+  it('keeps old entries that have word timing or were picked by hand', () => {
+    const s = createStorage();
+    put(s, lyrics(NOW, { syncedLyrics: '[00:01.00]<00:01.00>hi' }));
+    expect(readLyricsCache('a', NOW, asStorage(s))).not.toBeNull();
+    put(s, lyrics(NOW, { override: { provider: 'lrclib' } }));
+    expect(readLyricsCache('a', NOW, asStorage(s))).not.toBeNull();
+  });
+  it('keeps a provisional entry for one day only', () => {
+    const s = createStorage();
+    writeLyricsCache('a', lyrics(NOW, { provisional: true }), asStorage(s));
+    expect(readLyricsCache('a', NOW + DAY - 1, asStorage(s))).not.toBeNull();
+    expect(readLyricsCache('a', NOW + DAY + 1, asStorage(s))).toBeNull();
   });
 });

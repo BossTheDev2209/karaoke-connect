@@ -4,6 +4,10 @@ export interface CachedLyrics {
   source: string | null;
   override?: { provider?: string; query?: { title: string; artist?: string } };
   savedAt: number;
+  /** Written since word timing exists. */
+  v?: 2;
+  /** A better source was down, so look again tomorrow. */
+  provisional?: boolean;
 }
 
 export const LYRICS_CACHE_MAX = 200;
@@ -42,8 +46,10 @@ const isCachedLyrics = (value: unknown): value is CachedLyrics => {
 const isExpired = (value: CachedLyrics, now: number) => {
   const age = now - value.savedAt;
   if (age > LYRICS_CACHE_TTL_MS) return true;
+  const lineOnly = !!value.syncedLyrics && !value.syncedLyrics.includes('<');
+  if (value.v !== 2 && lineOnly && !value.override) return true;
   const notFound = value.syncedLyrics === null && value.plainLyrics === null;
-  return notFound && age > LYRICS_NOT_FOUND_TTL_MS;
+  return (notFound || !!value.provisional) && age > LYRICS_NOT_FOUND_TTL_MS;
 };
 
 const readIndex = (store: Storage): string[] => {
@@ -114,7 +120,7 @@ export function writeLyricsCache(videoId: string, value: CachedLyrics, store?: S
   const target = resolveStore(store);
   if (!target) return;
 
-  const payload = JSON.stringify(value);
+  const payload = JSON.stringify({ ...value, v: 2 });
   try {
     try {
       target.setItem(entryKey(videoId), payload);
