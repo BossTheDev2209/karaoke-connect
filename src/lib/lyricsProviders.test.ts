@@ -54,10 +54,13 @@ describe('lyricsPlusToLrc', () => {
         syllabus: [{ time: 1000, duration: 400, text: 'hi ' }, { time: 1400, duration: 500, text: 'you' }],
       }],
     });
-    expect(lrc).toBe('[00:01.00]<00:01.00>hi <00:01.40>you');
+    expect(lrc).toBe('[00:01.00]<00:01.00>hi <00:01.40>you<00:01.90>');
   });
-  it('fixture (documented shape): first line carries word tags', () => {
-    expect(lyricsPlusToLrc(lyricsplusShape as never)?.split('\n')[0]).toBe('[00:01.00]<00:01.00>la <00:01.40>la');
+  it('fixture (documented shape): first line carries word tags and an end tag', () => {
+    const syl = lyricsplusShape.lyrics[0].syllabus;
+    const last = syl[syl.length - 1];
+    const end = msToLrcTag(last.time + last.duration, '<>');
+    expect(lyricsPlusToLrc(lyricsplusShape as never)?.split('\n')[0]).toBe(`[00:01.00]<00:01.00>la <00:01.40>la${end}`);
   });
 });
 

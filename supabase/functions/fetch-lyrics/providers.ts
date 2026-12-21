@@ -17,17 +17,16 @@ interface LpSyl { time: number; duration?: number; text: string }
 interface LpLine { time: number; duration?: number; text: string; syllabus?: LpSyl[] }
 export interface LyricsPlusResponse { type?: string; lyrics?: LpLine[] }
 
-// Success shape is from docs/community clients: the live API returned 404 for every query we tried.
+// Shape verified live on 2026-12-22.
 export function lyricsPlusToLrc(r: LyricsPlusResponse | null | undefined): string | null {
   if (!r || !Array.isArray(r.lyrics) || r.lyrics.length === 0 || r.type === 'None') return null;
   const lines = r.lyrics
     .filter((l) => Number.isFinite(l.time) && (l.text ?? '').trim())
     .map((l) => {
-      const words =
-        r.type === 'Word' && l.syllabus?.length
-          ? l.syllabus.map((w) => `${msToLrcTag(w.time, '<>')}${w.text}`).join('')
-          : l.text.trim();
-      return `${msToLrcTag(l.time)}${words}`;
+      if (r.type !== 'Word' || !l.syllabus?.length) return `${msToLrcTag(l.time)}${l.text.trim()}`;
+      const last = l.syllabus[l.syllabus.length - 1];
+      const end = last.duration ? msToLrcTag(last.time + last.duration, '<>') : '';
+      return `${msToLrcTag(l.time)}${l.syllabus.map((w) => `${msToLrcTag(w.time, '<>')}${w.text}`).join('')}${end}`;
     });
   return lines.length ? lines.join('\n') : null;
 }
