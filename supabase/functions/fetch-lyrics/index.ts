@@ -14,8 +14,10 @@ import {
 } from "./lyricMatch.ts";
 import {
   lyricsPlusToLrc,
+  lrcmuxToLrc,
   paxsenixToLrc,
   pickLrclib,
+  type LrcmuxResponse,
   runChain,
   runInBatches,
   fetchRetrying429,
@@ -108,6 +110,27 @@ const fetchPaxsenix = (meta: Meta): Fetcher => async (signal) => {
         artistName: String(first?.artistName ?? first?.artist ?? meta.artist),
       }
     : null;
+};
+
+const LRCMUX_API = 'https://api.lrcmux.dev/get';
+
+const fetchLrcmux = (meta: Meta, guesses: Query[], rawTitle: string): Fetcher => async (signal) => {
+  for (const m of bothOrders(meta)) {
+    const u = new URL(LRCMUX_API);
+    u.searchParams.set('title', m.title);
+    if (m.artist) u.searchParams.set('artist', m.artist);
+    u.searchParams.set('format', 'json');
+    u.searchParams.set('level', 'word');
+    const r = (await getJson(u.toString(), { signal, headers: { 'User-Agent': 'KaraokeConnect/1.0' } })) as LrcmuxResponse | null;
+    const lrc = lrcmuxToLrc(r);
+    if (!lrc) continue;
+    // It names the song it matched, so a different song or a translated version is dropped here.
+    const found = { trackName: r!.track?.title, artistName: r!.track?.artist, syncedLyrics: lrc.synced };
+    if (!pickBest([found], [...guesses, { title: m.title, artist: m.artist }])) continue;
+    if (!langFits(rawTitle, lrc.synced || lrc.plain)) continue;
+    return { ...lrc, trackName: found.trackName, artistName: found.artistName };
+  }
+  return null;
 };
 
 const fetchLrclib = (meta: Meta, guesses: Query[], rawArtist: string, rawTitle: string): Fetcher => async (signal) => {
@@ -224,12 +247,13 @@ serve(async (req) => {
     const fetchers: Record<ProviderId, Fetcher> = {
       lyricsplus: fetchLyricsPlus(meta),
       apple: fetchPaxsenix(meta),
+      lrcmux: fetchLrcmux(meta, guesses, rawTitle),
       lrclib: fetchLrclib(meta, guesses, rawArtist, rawTitle),
     };
     const order: ProviderId[] =
       body.provider && body.provider !== 'auto' && Object.hasOwn(fetchers, body.provider)
         ? [body.provider]
-        : ['lyricsplus', 'apple', 'lrclib'];
+        : ['lyricsplus', 'apple', 'lrcmux', 'lrclib'];
 
     const { result, attempts } = await runChain(order, fetchers, timeoutMs, (a) =>
       console.log(`${a.provider} ${a.status} ${a.ms}ms`),

@@ -1,0 +1,33 @@
+{
+  "_note": "SYNTHETIC, hand-built to the documented shape (track, meta.level, lines[{text,start,end,words[{text,start,end}]}], times in ms). The live request on 2026-12-22 returned 404 {\"title\":\"Not Found\",\"status\":404,\"detail\":\"no lyrics found\"} for title=ซ่อนกลิ่น artist=Palmy level=word. Placeholder words, not lyrics.",
+  "track": { "title": "ทดสอบ", "artist": "Test Artist", "duration": 12 },
+  "meta": { "level": "word" },
+  "lines": [
+    {
+      "text": "ทดสอบ คำแรก",
+      "start": 1000,
+      "end": 2400,
+      "words": [
+        { "text": "ทดสอบ ", "start": 1000, "end": 1600 },
+        { "text": "คำแรก", "start": 1600, "end": 2400 }
+      ]
+    },
+    {
+      "text": "บรรทัด ที่สอง",
+      "start": 3000,
+      "end": 4500,
+      "words": [
+        { "text": "บรรทัด ", "start": 3000, "end": 3700 },
+        { "text": "ที่สอง", "start": 3700, "end": 4500 }
+      ]
+    },
+    {
+      "text": "จบ",
+      "start": 5000,
+      "end": 5600,
+      "words": [
+        { "text": "จบ", "start": 5000, "end": 5600 }
+      ]
+    }
+  ]
+}

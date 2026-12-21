@@ -16,6 +16,7 @@ const PROVIDER_CHOICES: { value: string | undefined; label: string }[] = [
   { value: undefined, label: 'Auto' },
   { value: 'lyricsplus', label: 'LyricsPlus' },
   { value: 'apple', label: 'Apple Music' },
+  { value: 'lrcmux', label: 'lrcmux' },
   { value: 'lrclib', label: 'LRCLIB' },
 ];
 
