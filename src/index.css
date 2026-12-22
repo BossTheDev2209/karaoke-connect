@@ -475,6 +475,10 @@ html:lang(th) .uppercase:is(.tracking-wide, .tracking-wider) { letter-spacing: 0
 /* Landing page stage scene: its lyric sizes follow the picture. */
 .landing-stage { container-type: inline-size; }
 
+/* Big page titles. Thai is set looser: tight tracking and lines collide its marks. */
+.display-title { letter-spacing: -0.04em; line-height: 0.98; }
+html[lang='th'] .display-title { letter-spacing: 0; line-height: 1.25; }
+
 /* Open search results own the room panel: the tabs and list under the search box step aside. */
 :has(> [data-search-open]) {
   display: flex;

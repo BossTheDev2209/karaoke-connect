@@ -1,7 +1,7 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { LyricLine } from '@/types/karaoke';
 import { cn } from '@/lib/utils';
-import { ChevronDown, Languages, List, Music, Subtitles, Undo2 } from 'lucide-react';
+import { ChevronDown, Crosshair, Languages, List, Minus, Music, Plus, SlidersHorizontal, Subtitles, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { KaraokeLine } from '@/components/KaraokeLine';
 import { BreakDots } from '@/components/BreakDots';
@@ -28,6 +28,9 @@ import { useRomanized } from '@/hooks/useRomanized';
 import { LYRIC_VIEWS, lineViews, resolveView, type LyricView } from '@/lib/lyricViews';
 import { canRomanize, isThaiSong } from '@/lib/romanChunks';
 import { useT } from '@/lib/i18n';
+
+// The slider covers minutes, so the fine setting has buttons.
+const STEP_SEC = 0.5;
 
 interface LyricsDisplayProps extends Partial<LyricsSearchProps> {
   lyrics: LyricLine[];
@@ -218,10 +221,10 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   const viewMenu = romanizable && (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className="rounded-full bg-background/30 px-2.5 text-xs" aria-label={t.lyricsPanel.display}>
-          <Languages className="mr-1 h-3.5 w-3.5" />
+        <Button variant="ghost" size="sm" className="rounded-full px-2.5 text-xs text-muted-foreground" aria-label={t.lyricsPanel.display}>
+          <Languages className="h-3.5 w-3.5" />
           {t.lyricsPanel.viewShort[view]}
-          <ChevronDown className="ml-1 h-3 w-3" />
+          <ChevronDown className="h-3 w-3" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="z-[70]">
@@ -285,9 +288,9 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   return (
     // data-results-open: a sheet around the panel leaves Escape to whatever carries it (sheet.tsx).
     <div className="relative flex h-full flex-col overflow-hidden" data-results-open={syncing || undefined}>
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 pb-3">
+      <div className="flex flex-wrap items-center gap-x-1 border-b border-border/60 pb-1">
         {providerLabel && (() => {
-          const badgeClass = 'mr-auto rounded-full bg-white/5 px-2.5 py-1 text-xs text-muted-foreground';
+          const badgeClass = 'mr-auto min-h-11 rounded-full px-1 text-xs text-muted-foreground';
           return onResearch ? (
             <LyricsSearchPopover onResearch={onResearch} onPickLyrics={onPickLyrics} initialSearch={initialSearch}>
               <button type="button" className={cn(badgeClass, 'transition-colors hover:text-foreground')} title={t.lyricsPanel.searchAgain}>
@@ -298,70 +301,6 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
             <span className={badgeClass}>{t.lyricsPanel.source(providerLabel)}</span>
           );
         })()}
-
-        {onSync && isSynced && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className={cn('rounded-full px-2.5 text-xs', syncing ? 'bg-primary/10 text-primary' : 'text-muted-foreground')}
-            onClick={() => {
-              setJump(null);
-              setSyncing((on) => !on);
-            }}
-          >
-            {syncing ? t.lyricsPanel.syncCancel : t.lyricsPanel.sync}
-          </Button>
-        )}
-        {onOffsetChange && isSynced && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="rounded-full px-2.5 text-xs text-muted-foreground"
-            aria-expanded={timingOpen}
-            onClick={() => setTimingOpen((open) => !open)}
-          >
-            {t.lyricsPanel.adjust}
-            {offset !== 0 && <span className="ml-1 tabular-nums text-foreground">{t.lyricsPanel.seconds(`${offset > 0 ? '+' : ''}${offset.toFixed(1)}`)}</span>}
-            <ChevronDown className={cn('ml-1 h-3 w-3 transition-transform', timingOpen && 'rotate-180')} />
-          </Button>
-        )}
-        {onOffsetChange && isSynced && timingOpen && (
-          <div className="order-last w-full pt-3">
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-xs font-medium text-foreground">{t.lyricsPanel.timing}</span>
-              {offset !== 0 && (
-                <button
-                  type="button"
-                  onClick={() => onOffsetCommit?.(0)}
-                  className="text-xs font-medium text-primary transition-opacity hover:opacity-70"
-                >
-                  {t.lyricsPanel.reset}
-                </button>
-              )}
-            </div>
-            <p className="mb-2 text-center text-xs text-muted-foreground" aria-live="polite">
-              {offset === 0
-                ? t.lyricsPanel.onTime
-                : offset < 0
-                  ? t.lyricsPanel.linesEarlier(Math.abs(offset).toFixed(1))
-                  : t.lyricsPanel.linesLater(offset.toFixed(1))}
-            </p>
-            <Slider
-              value={[offset]}
-              min={-MAX_LYRIC_OFFSET}
-              max={MAX_LYRIC_OFFSET}
-              step={0.1}
-              onValueChange={([value]) => onOffsetChange(value)}
-              onValueCommit={([value]) => onOffsetCommit?.(value)}
-              aria-label={t.lyricsPanel.timingSlider}
-              getValueText={(value) => (value === 0 ? t.lyricsPanel.onTime : (value < 0 ? t.lyricsPanel.valueEarlier : t.lyricsPanel.valueLater)(Math.abs(value).toFixed(1)))}
-            />
-            <div className="mt-1.5 flex justify-between text-xs uppercase tracking-wide text-muted-foreground">
-              <span>{t.lyricsPanel.earlier}</span>
-              <span>{t.lyricsPanel.later}</span>
-            </div>
-          </div>
-        )}
 
         {hasCaptionsAvailable && onEnableCaptions && onDisableCaptions && (
           <Button
@@ -393,10 +332,10 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
               <Button
                 variant="ghost"
                 size="sm"
-                className="rounded-full bg-background/30 px-2.5 text-xs"
+                className="rounded-full px-2.5 text-xs text-muted-foreground"
                 title={t.lyricsPanel.viewFull}
               >
-                <List className="w-3 h-3 mr-1" />
+                <List className="h-3.5 w-3.5" />
                 {t.lyricsPanel.full}
               </Button>
             </DialogTrigger>
@@ -496,6 +435,83 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
             <Undo2 className="mr-1 h-3.5 w-3.5" />
             {t.undo}
           </Button>
+        </div>
+      )}
+      {isSynced && (onSync || onOffsetChange) && (
+        // the timing tools sit together under the lines they move
+        <div className="shrink-0 border-t border-border/60 pt-3">
+          {timingOpen && onOffsetChange && (
+          <div className="pb-3">
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-xs font-medium text-foreground">{t.lyricsPanel.timing}</span>
+              {offset !== 0 && (
+                <button
+                  type="button"
+                  onClick={() => onOffsetCommit?.(0)}
+                  className="text-xs font-medium text-primary transition-opacity hover:opacity-70"
+                >
+                  {t.lyricsPanel.reset}
+                </button>
+              )}
+            </div>
+            <p className="mb-2 text-center text-xs text-muted-foreground" aria-live="polite">
+              {offset === 0
+                ? t.lyricsPanel.onTime
+                : offset < 0
+                  ? t.lyricsPanel.linesEarlier(Math.abs(offset).toFixed(1))
+                  : t.lyricsPanel.linesLater(offset.toFixed(1))}
+            </p>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="icon" className="shrink-0 rounded-xl" aria-label={t.lyricsPanel.stepEarlier} onClick={() => onOffsetCommit?.(offset - STEP_SEC)}>
+                <Minus />
+              </Button>
+              <Slider
+                value={[offset]}
+                min={-MAX_LYRIC_OFFSET}
+                max={MAX_LYRIC_OFFSET}
+                step={0.1}
+                onValueChange={([value]) => onOffsetChange(value)}
+                onValueCommit={([value]) => onOffsetCommit?.(value)}
+                aria-label={t.lyricsPanel.timingSlider}
+                getValueText={(value) => (value === 0 ? t.lyricsPanel.onTime : (value < 0 ? t.lyricsPanel.valueEarlier : t.lyricsPanel.valueLater)(Math.abs(value).toFixed(1)))}
+              />
+              <Button variant="outline" size="icon" className="shrink-0 rounded-xl" aria-label={t.lyricsPanel.stepLater} onClick={() => onOffsetCommit?.(offset + STEP_SEC)}>
+                <Plus />
+              </Button>
+            </div>
+            <div className="mt-1.5 flex justify-between text-xs uppercase tracking-wide text-muted-foreground">
+              <span>{t.lyricsPanel.earlier}</span>
+              <span>{t.lyricsPanel.later}</span>
+            </div>
+          </div>
+        )}
+          <div className="flex gap-2">
+            {onSync && (
+              <Button
+                variant="secondary"
+                className={cn('flex-1 rounded-xl', syncing && 'border-primary bg-primary/10')}
+                aria-pressed={syncing}
+                onClick={() => {
+                  setJump(null);
+                  setSyncing((on) => !on);
+                }}
+              >
+                {!syncing && <Crosshair aria-hidden="true" />}
+                {syncing ? t.lyricsPanel.syncCancel : t.lyricsPanel.sync}
+              </Button>
+            )}
+            {onOffsetChange && (
+              <Button
+                variant="secondary"
+                className="flex-1 rounded-xl"
+                aria-expanded={timingOpen}
+                onClick={() => setTimingOpen((open) => !open)}
+              >
+                <SlidersHorizontal aria-hidden="true" />
+                {offset === 0 ? t.lyricsPanel.timing : <span className="tabular-nums">{t.lyricsPanel.seconds(`${offset > 0 ? '+' : ''}${offset.toFixed(1)}`)}</span>}
+              </Button>
+            )}
+          </div>
         </div>
       )}
     </div>

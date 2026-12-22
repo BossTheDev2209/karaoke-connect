@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Plus, X, Loader2, Music, User, ArrowLeft, Mic2, Check, Mic } from 'lucide-react';
 import { Input } from '@/components/ui/input';
+import { Segmented } from '@/components/ui/segmented';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { YouTubeSearchResult, YouTubeChannel, Song } from '@/types/karaoke';
@@ -76,6 +77,8 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   const [isListening, setIsListening] = useState(false);
   const [addedVideoIds, setAddedVideoIds] = useState<Set<string>>(() => new Set());
   const inputRef = useRef<HTMLInputElement>(null);
+  // Counts searches: only the last one may show its answer.
+  const searchRef = useRef(0);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const voiceErrorToastShownRef = useRef(false);
   const addedTimersRef = useRef<Record<string, number>>({});
@@ -85,7 +88,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   }, []);
   const canUseVoiceSearch = voiceSearch && speechRecognitionCtor !== null;
 
-  const handleSearch = async (searchQuery = query) => {
+  const handleSearch = async (searchQuery = query, tab = activeTab) => {
     const trimmedQuery = searchQuery.trim();
     if (!trimmedQuery) return;
     if (onPlaylistLink && parsePlaylistLink(trimmedQuery)) {
@@ -94,6 +97,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
       return;
     }
 
+    const ticket = ++searchRef.current;
     setAddedVideoIds(new Set());
     setIsLoading(true);
     setError(false);
@@ -103,12 +107,13 @@ export const SongSearch: React.FC<SongSearchProps> = ({
     setChannelVideos([]);
     
     try {
-      if (activeTab === 'songs') {
+      if (tab === 'songs') {
         // The edge function biases the query and re-ranks known karaoke
         // providers to the top when the karaoke flag is set.
         const { data, error } = await supabase.functions.invoke('youtube-search', {
           body: { query: trimmedQuery, type: 'video', karaoke: karaokeOn },
         });
+        if (searchRef.current !== ticket) return;
         if (error) throw error;
         setResults(data.results || []);
         setChannels([]);
@@ -116,17 +121,19 @@ export const SongSearch: React.FC<SongSearchProps> = ({
         const { data, error } = await supabase.functions.invoke('youtube-search', {
           body: { query: trimmedQuery, type: 'channel' },
         });
+        if (searchRef.current !== ticket) return;
         if (error) throw error;
         setChannels(data.channels || []);
         setResults([]);
       }
     } catch (err) {
+      if (searchRef.current !== ticket) return;
       console.error('Search error:', err);
       setResults([]);
       setChannels([]);
       setError(true);
     } finally {
-      setIsLoading(false);
+      if (searchRef.current === ticket) setIsLoading(false);
     }
   };
 
@@ -235,6 +242,8 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   };
 
   const handleClose = () => {
+    searchRef.current += 1;
+    setIsLoading(false);
     setIsOpen(false);
     setSelectedChannel(null);
     setChannelVideos([]);
@@ -252,8 +261,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
     setChannels([]);
     setSelectedChannel(null);
     setChannelVideos([]);
-    setError(false);
-    setHasSearched(false);
+    void handleSearch(query, tab);
   };
 
   const videosToShow = selectedChannel ? channelVideos : results;
@@ -311,9 +319,9 @@ export const SongSearch: React.FC<SongSearchProps> = ({
       data-results-open={showResults ? '' : undefined}
     >
       <div className={cn(fill && 'sticky top-0 z-10 shrink-0 bg-[hsl(var(--surface))] pb-2')}>
-        <div className="flex gap-2">
-          <div className="relative min-w-0 flex-1">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        {/* on a phone the field keeps most of the row and the Karaoke switch goes below */}
+        <div className={cn('flex gap-2', fill && 'flex-wrap')}>
+          <div className={cn('relative min-w-0 flex-1', fill && 'basis-[70%]')}>
             <Input
               ref={inputRef}
               aria-label={activeTab === 'songs' ? t.songSearch.songsLabel : t.songSearch.artistsLabel}
@@ -323,8 +331,18 @@ export const SongSearch: React.FC<SongSearchProps> = ({
               placeholder={activeTab === 'songs' ? t.songSearch.songsPlaceholder : t.songSearch.artistsPlaceholder}
               enterKeyHint="search"
               inputMode="search"
-              className="rounded-xl border-border bg-background/55 pl-10 text-base md:text-base"
+              className="h-12 rounded-xl border-border bg-background/60 pl-4 pr-14 text-base md:text-base"
             />
+            <Button
+              size="icon"
+              variant={query.trim() ? 'default' : 'ghost'}
+              onClick={() => (query.trim() ? handleSearch() : inputRef.current?.focus())}
+              disabled={isLoading}
+              aria-label={t.search}
+              className="absolute right-0.5 top-0.5"
+            >
+              {isLoading ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Search />}
+            </Button>
           </div>
           {canUseVoiceSearch && (
             <Button
@@ -332,7 +350,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
               variant={isListening ? 'secondary' : 'outline'}
               size="icon"
               onClick={handleVoiceSearch}
-              className="h-11 w-11 shrink-0 rounded-xl"
+              className="h-12 w-12 shrink-0 rounded-xl"
               aria-label={isListening ? t.songSearch.stopVoice : t.songSearch.startVoice}
               aria-pressed={isListening}
               title={isListening ? t.songSearch.stopVoice : t.songSearch.startVoice}
@@ -340,55 +358,19 @@ export const SongSearch: React.FC<SongSearchProps> = ({
               <Mic className={cn('h-4 w-4', isListening && 'text-primary motion-safe:animate-pulse')} />
             </Button>
           )}
-          <Button
-            onClick={() => handleSearch()}
-            disabled={isLoading}
-            className="h-11 shrink-0"
-          >
-            {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : t.search}
-          </Button>
-        </div>
-
-        {/* Tabs */}
-        <div className="flex gap-1 mt-2">
           <button
-            onClick={() => handleTabChange('songs')}
-            aria-pressed={activeTab === 'songs'}
-            className={cn(
-              'flex min-h-11 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors',
-              activeTab === 'songs'
-                ? 'border-white/25 bg-white/10 text-foreground'
-                : 'border-border bg-transparent text-muted-foreground hover:bg-[hsl(var(--surface)/0.7)] hover:text-foreground'
-            )}
-          >
-            <Music className="w-3.5 h-3.5" />
-            {t.songSearch.songsTab}
-          </button>
-          <button
-            onClick={() => handleTabChange('artists')}
-            aria-pressed={activeTab === 'artists'}
-            className={cn(
-              'flex min-h-11 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors',
-              activeTab === 'artists'
-                ? 'border-white/25 bg-white/10 text-foreground'
-                : 'border-border bg-transparent text-muted-foreground hover:bg-[hsl(var(--surface)/0.7)] hover:text-foreground'
-            )}
-          >
-            <User className="w-3.5 h-3.5" />
-            {t.songSearch.artistsTab}
-          </button>
-          <button
+            type="button"
             onClick={() => setKaraokeFilter(filterMode, !karaokeOn)}
             aria-pressed={karaokeOn}
             title={t.songSearch.karaokeHint}
             className={cn(
-              'ml-auto flex min-h-11 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors',
+              'flex h-12 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               karaokeOn
                 ? 'border-foreground/60 bg-white/10 text-foreground'
-                : 'border-border bg-transparent text-muted-foreground hover:bg-[hsl(var(--surface)/0.7)] hover:text-foreground'
+                : 'border-border bg-transparent text-muted-foreground hover:text-foreground'
             )}
           >
-            {karaokeOn ? <Check className="w-3.5 h-3.5" /> : <Mic2 className="w-3.5 h-3.5" />}
+            {karaokeOn ? <Check className="h-3.5 w-3.5" /> : <Mic2 className="h-3.5 w-3.5" />}
             {t.songSearch.karaoke}
           </button>
         </div>
@@ -401,27 +383,29 @@ export const SongSearch: React.FC<SongSearchProps> = ({
           fill || ownsPanel ? 'min-h-0 flex-1' : 'max-h-96',
           resultsPlacement === 'popover' && !fill && 'absolute left-0 right-0 top-full'
         )}>
-          <div className="flex items-center justify-between gap-2 border-b border-border pb-1">
+          <div className="flex items-center justify-between gap-2 border-b border-border pb-2">
             {selectedChannel ? (
               <Button variant="ghost" size="sm" onClick={handleBackToChannels} className="text-muted-foreground">
                 <ArrowLeft className="w-4 h-4" />
                 {t.songSearch.backToArtists}
               </Button>
-            ) : ownsPanel ? (
-              <Button variant="ghost" size="sm" onClick={backFromResults}>
-                <ArrowLeft className="w-4 h-4" />
-                {t.songSearch.backToQueue}
-              </Button>
             ) : (
-              <span className="px-2 text-sm text-muted-foreground">
-                {activeTab === 'songs' ? t.songs(results.length) : t.artists(channels.length)}
-              </span>
+              <>
+                {ownsPanel && (
+                  <Button variant="ghost" size="icon" onClick={backFromResults} aria-label={t.songSearch.backToQueue} title={t.songSearch.backToQueue}>
+                    <ArrowLeft />
+                  </Button>
+                )}
+                <Segmented<SearchTab>
+                  label={t.songSearch.resultsKind}
+                  value={activeTab}
+                  options={[{ value: 'songs', label: t.songSearch.songsTab }, { value: 'artists', label: t.songSearch.artistsTab }]}
+                  onChange={handleTabChange}
+                  className="flex-1"
+                />
+              </>
             )}
-            {ownsPanel && !selectedChannel ? (
-              <span className="px-2 text-sm text-muted-foreground">
-                {activeTab === 'songs' ? t.songs(results.length) : t.artists(channels.length)}
-              </span>
-            ) : (
+            {(!ownsPanel || selectedChannel) && (
               <Button variant="ghost" size="icon" onClick={backFromResults} aria-label={t.songSearch.closeResults}>
                 <X className="w-4 h-4" />
               </Button>
@@ -469,8 +453,8 @@ export const SongSearch: React.FC<SongSearchProps> = ({
               >
                 <img
                   src={channel.thumbnail}
-                  alt={channel.title}
-                  className="w-12 h-12 rounded-full object-cover"
+                  alt=""
+                  className="h-12 w-12 shrink-0 rounded-full bg-muted object-cover"
                   loading="lazy"
                   decoding="async"
                 />

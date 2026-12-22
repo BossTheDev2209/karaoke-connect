@@ -69,7 +69,7 @@ const RoomEntry = ({ mode }: RoomEntryProps) => {
 
         <section className="flex flex-1 items-center py-12">
           <div className="w-full max-w-md">
-            <h1 className="text-5xl font-semibold tracking-[-0.04em] text-foreground sm:text-6xl">
+            <h1 className="display-title text-5xl font-semibold text-foreground sm:text-6xl">
               {mode === 'create' ? t.entry.createTitle : t.entry.joinTitle}
             </h1>
             <p className="mt-4 max-w-sm text-base leading-7 text-muted-foreground">

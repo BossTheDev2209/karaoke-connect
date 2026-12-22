@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { detectLang, strings } from './i18n';
 import { en, th } from './strings';
+import { PRIVACY } from './privacyText';
 import { vocalsLabel } from './vocals';
 
 const shape = (value: unknown, path = ''): string[] =>
@@ -11,6 +12,12 @@ const shape = (value: unknown, path = ''): string[] =>
 describe('dictionary', () => {
   it('has the same words in both languages', () => {
     expect(shape(th)).toEqual(shape(en));
+  });
+
+  it('has the same privacy policy in both languages', () => {
+    expect(shape(PRIVACY.th)).toEqual(shape(PRIVACY.en));
+    const urls = (lang: 'en' | 'th') => PRIVACY[lang].sections.flatMap((s) => (s.links ?? []).map(([, url]) => url));
+    expect(urls('th')).toEqual(urls('en'));
   });
 
   it('counts in each language', () => {

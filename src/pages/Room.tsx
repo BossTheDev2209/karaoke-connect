@@ -24,6 +24,7 @@ import { NextSinger, StageAnnouncement, UpNextList } from '@/components/StageSin
 import { SongSearch } from '@/components/SongSearch';
 import { PlayerBar } from '@/components/PlayerBar';
 import { Playlists } from '@/components/Playlists';
+import { Segmented } from '@/components/ui/segmented';
 import { PlaylistImportStatus } from '@/components/PlaylistImportStatus';
 import { UserAvatars } from '@/components/ui/user-avatars';
 import { RoomCodeDisplay } from '@/components/RoomCodeDisplay';
@@ -867,41 +868,31 @@ const Room = () => {
   const renderUtilityContent = () => (
     <div className="flex h-full flex-col bg-[hsl(var(--surface))]">
       {/* Search is always pinned to the top of the panel */}
-      <div className="border-b border-white/10 p-4">
+      <div className="px-4 pt-4">
         <SongSearch originals={searchOriginals} onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" onPlaylistLink={playlistImport.start} />
         {importStatus}
       </div>
 
-      {/* Queue / Lyrics / Playlists tabs */}
-      <div className="flex items-center gap-1 px-3 pt-3">
-        <Button
-          variant="ghost"
-          size="sm"
-          className={cn('flex-1 rounded-full', sidebarTab === 'queue' ? 'bg-white/10 text-foreground' : 'text-muted-foreground')}
-          onClick={() => setSidebarTab('queue')}
-        >
-          <ListMusic className="h-3.5 w-3.5" />
-          {t.room.upNext}
-          <span className="ml-1 font-mono text-xs opacity-70">{upcomingCount(queue, playbackState.currentSongIndex)}</span>
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className={cn('flex-1 rounded-full', sidebarTab === 'lyrics' ? 'bg-white/10 text-foreground' : 'text-muted-foreground')}
-          onClick={() => setSidebarTab('lyrics')}
-        >
-          <Captions className="h-3.5 w-3.5" />
-          {t.lyrics}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className={cn('flex-1 rounded-full', sidebarTab === 'playlists' ? 'bg-white/10 text-foreground' : 'text-muted-foreground')}
-          onClick={() => setSidebarTab('playlists')}
-        >
-          <Library className="h-3.5 w-3.5" />
-          {t.playlists}
-        </Button>
+      <div className="shrink-0 px-4 pt-3">
+        <Segmented<'queue' | 'lyrics' | 'playlists'>
+          label={t.room.panel}
+          value={sidebarTab}
+          onChange={setSidebarTab}
+          options={[
+            {
+              value: 'queue',
+              label: (
+                <>
+                  <ListMusic className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{t.room.upNext}</span>
+                  <span className="font-mono text-xs opacity-70">{upcomingCount(queue, playbackState.currentSongIndex)}</span>
+                </>
+              ),
+            },
+            { value: 'lyrics', label: <><Captions className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="truncate">{t.lyrics}</span></> },
+            { value: 'playlists', label: <><Library className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="truncate">{t.playlists}</span></> },
+          ]}
+        />
       </div>
 
       {sidebarTab === 'lyrics' ? (
@@ -935,8 +926,8 @@ const Room = () => {
           <Playlists queue={queue} importer={playlistImport} />
         </div>
       ) : (
-        // no top padding: the sticky Now row would let songs show above it
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 scrollbar-karaoke">
+        // the gap is a margin, not padding: songs would show in it above the sticky Now row
+        <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-4 pb-4 scrollbar-karaoke">
           <SongQueue
             queue={queue}
             currentIndex={playbackState.currentSongIndex}
@@ -1135,19 +1126,13 @@ const Room = () => {
               <SheetDescription>{t.remote.addSongHint}</SheetDescription>
             </SheetHeader>
             <div className="flex min-h-0 flex-1 flex-col px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
-              <div className="mb-2 flex gap-1">
-                {(['search', 'playlists'] as const).map((tab) => (
-                  <Button
-                    key={tab}
-                    variant="ghost"
-                    className={cn('h-11 flex-1 rounded-full', remoteSheetTab === tab ? 'bg-white/10 text-foreground' : 'text-muted-foreground')}
-                    aria-pressed={remoteSheetTab === tab}
-                    onClick={() => setRemoteSheetTab(tab)}
-                  >
-                    {tab === 'search' ? t.room.addSong : t.playlists}
-                  </Button>
-                ))}
-              </div>
+              <Segmented<'search' | 'playlists'>
+                label={t.room.addSong}
+                value={remoteSheetTab}
+                onChange={setRemoteSheetTab}
+                options={[{ value: 'search', label: t.search }, { value: 'playlists', label: t.playlists }]}
+                className="mb-3 shrink-0"
+              />
               {remoteSheetTab === 'search' ? (
                 <SongSearch originals={searchOriginals} onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" fill voiceSearch onPlaylistLink={playlistImport.start} />
               ) : (

@@ -1,7 +1,7 @@
 import type { Song } from '@/types/karaoke';
 
-// Seconds, each way: karaoke intros run well past the old 5 s.
-export const MAX_LYRIC_OFFSET = 30;
+// Seconds, each way: a music video can tell a story for more than a minute before the song starts.
+export const MAX_LYRIC_OFFSET = 120;
 export const LYRIC_OFFSETS_MAX = 200;
 
 const KEY = 'kc:lyricOffset:v1';

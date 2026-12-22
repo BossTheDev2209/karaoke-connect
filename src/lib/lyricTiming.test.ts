@@ -20,8 +20,8 @@ describe('lyric offset', () => {
   it('syncs a line to the position now, rounded and clamped', () => {
     expect(syncOffset(32.46, 12)).toBe(20.5);
     expect(syncOffset(3, 12)).toBe(-9);
-    expect(syncOffset(100, 1)).toBe(30);
-    expect(syncOffset(0, 90)).toBe(-30);
+    expect(syncOffset(200, 1)).toBe(120);
+    expect(syncOffset(0, 190)).toBe(-120);
     expect(clampOffset(NaN)).toBe(0);
     expect(clampOffset('4')).toBe(0);
   });
@@ -30,7 +30,7 @@ describe('lyric offset', () => {
     expect(resolveOffset(undefined, null)).toBe(0);
     expect(resolveOffset(undefined, 7)).toBe(7);
     expect(resolveOffset(0, 7)).toBe(0);
-    expect(resolveOffset(99, null)).toBe(30);
+    expect(resolveOffset(199, null)).toBe(120);
   });
 
   it('remembers per video and forgets', () => {

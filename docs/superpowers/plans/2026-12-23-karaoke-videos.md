@@ -29,7 +29,7 @@ Owns `src/pages/Room.tsx`, `src/hooks/useLyrics.ts`, `src/components/LyricsDispl
 
 1. The offset is `song.lyricOffset`, else what this device remembers for the video (localStorage, oldest dropped, never throws), else 0. Changing it writes both and broadcasts the queue once per change, not per slider step.
 2. "Sync": after pressing it, tapping a line does not seek; it sets the offset so that this line starts now. Works in the lyrics panel on player and remote.
-3. The slider reaches as far as real intros (30 s each way) and still allows 0.1 s steps by keyboard.
+3. The slider reaches as far as real intros (2 min each way) and still allows 0.1 s steps by keyboard.
 4. A karaoke video with synced lyrics and no known timing shows the `karaokeIntro` hint next to Sync.
 5. A remembered offset belongs to the lyrics it was made for: choosing other lyrics for the song clears it.
 6. Passes `song` and `onHasVocals` to both RoomSettings.
