@@ -45,6 +45,12 @@ export const en = {
   notifications: 'Notifications ({hotkey})',
   notification: 'Notification',
 
+  update: {
+    title: 'A new version is ready',
+    body: 'Updating reloads this page. You stay in the room.',
+    now: 'Update',
+    later: 'Later',
+  },
   landing: {
     title: 'Sing in sync.',
     intro: 'Put the lyrics on one big screen. Friends add songs from their phones to the same queue.',
@@ -392,6 +398,12 @@ export const th: Dict = {
   notifications: 'การแจ้งเตือน ({hotkey})',
   notification: 'การแจ้งเตือน',
 
+  update: {
+    title: 'มีเวอร์ชันใหม่แล้ว',
+    body: 'อัปเดตแล้วหน้านี้จะโหลดใหม่ คุณยังอยู่ในห้องเดิม',
+    now: 'อัปเดต',
+    later: 'ไว้ทีหลัง',
+  },
   landing: {
     title: 'ร้องไปพร้อมกัน',
     intro: 'ขึ้นเนื้อเพลงบนจอใหญ่จอเดียว แล้วให้เพื่อนเพิ่มเพลงเข้าคิวจากมือถือ',

@@ -76,6 +76,7 @@ The Tauri app in `desktop/` wraps the site and hosts the WASAPI audio path; ther
 The app loads the live site (`frontendDist` is the Vercel URL), so most changes ship once:
 
 - `src/` (UI, rooms, lyrics, search): merge to `main`; Vercel deploys and both web and app get it. No app release.
+- Open pages notice a release by themselves: [UpdatePrompt.tsx](src/components/UpdatePrompt.tsx) compares the entry script name in `/` with the running one, on load, every 5 minutes and when the tab is shown again, and offers Update or Later.
 - `supabase/functions/`: deploy the function; both use it.
 - `desktop/` (mpv bridge, window, capabilities, installer, sidecar pins): bump `version` in `desktop/src-tauri/tauri.conf.json`, push tag `desktop-vX.Y.Z`, then publish the draft release (`latest.json` is served only from published releases). Installed apps download it in the background and install on exit.
 - The `bridge` command is the contract between the two. If site code needs a new bridge path or reply field, release the app first and keep the site tolerant of older apps (a rejected `invoke` already falls back to browser audio). Never remove a bridge path the live site still calls.
