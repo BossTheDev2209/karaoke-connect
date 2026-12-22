@@ -18,6 +18,7 @@ import {
   paxsenixToLrc,
   pickLrclib,
   type LrcmuxResponse,
+  type LyricsPlusResponse,
   runChain,
   runInBatches,
   fetchRetrying429,
@@ -73,15 +74,20 @@ async function getJson(
   }
 }
 
-const fetchLyricsPlus = (meta: Meta): Fetcher => async (signal) => {
+const fetchLyricsPlus = (meta: Meta, guesses: Query[]): Fetcher => async (signal) => {
   for (const m of bothOrders(meta)) {
     const u = new URL(LYRICSPLUS_API);
     u.searchParams.set('title', m.title);
     if (m.artist) u.searchParams.set('artist', m.artist);
     if (m.duration) u.searchParams.set('duration', String(m.duration));
-    const r = await getJson(u.toString(), { signal, headers: { 'User-Agent': 'KaraokeConnect/1.0' } });
-    const synced = lyricsPlusToLrc(r as never);
-    if (synced) return { synced, plain: null, trackName: m.title, artistName: m.artist };
+    const r = (await getJson(u.toString(), { signal, headers: { 'User-Agent': 'KaraokeConnect/1.0' } })) as LyricsPlusResponse | null;
+    const synced = lyricsPlusToLrc(r);
+    if (!synced) continue;
+    // The swapped order is a guess, so the song it names (when it does) has to be the one asked for.
+    const { title, artist } = r?.metadata ?? {};
+    if (m !== meta && title && artist &&
+      !pickBest([{ trackName: title, artistName: artist, syncedLyrics: synced }], [...guesses, { title: m.title, artist: m.artist }])) continue;
+    return { synced, plain: null, trackName: m.title, artistName: m.artist };
   }
   return null;
 };
@@ -245,7 +251,7 @@ serve(async (req) => {
     const rawArtist = body.query ? meta.artist : (body.artist ?? '');
 
     const fetchers: Record<ProviderId, Fetcher> = {
-      lyricsplus: fetchLyricsPlus(meta),
+      lyricsplus: fetchLyricsPlus(meta, guesses),
       apple: fetchPaxsenix(meta),
       lrcmux: fetchLrcmux(meta, guesses, rawTitle),
       lrclib: fetchLrclib(meta, guesses, rawArtist, rawTitle),

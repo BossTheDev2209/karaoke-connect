@@ -15,7 +15,7 @@ export function msToLrcTag(ms: number, bracket: '[]' | '<>' = '[]'): string {
 
 interface LpSyl { time: number; duration?: number; text: string }
 interface LpLine { time: number; duration?: number; text: string; syllabus?: LpSyl[] }
-export interface LyricsPlusResponse { type?: string; lyrics?: LpLine[] }
+export interface LyricsPlusResponse { type?: string; metadata?: { title?: string; artist?: string }; lyrics?: LpLine[] }
 
 // Shape verified live on 2026-12-22.
 export function lyricsPlusToLrc(r: LyricsPlusResponse | null | undefined): string | null {
