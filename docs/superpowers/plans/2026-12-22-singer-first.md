@@ -2,9 +2,11 @@
 
 Goal: the room answers "who sings next?", nobody can stop a singer by accident, and lyrics on the big screen look like Thai karaoke. Three leaders work in one checkout (`feat/room-ux`) at the same time, then one leader translates the interface.
 
-## Status: all four tracks done 2026-12-22, not pushed or deployed
+## Status: all four tracks done 2026-12-22, not pushed
 
-Checked together with one stage and two remotes, and with real YouTube, search and lyrics providers. Not checked: the desktop app, real phones and touch, screen readers, older clients in the same room, a real playlist import (needs `playlist-import` deployed).
+Checked together with one stage and two remotes, and with real YouTube, search and lyrics providers. Not checked: the desktop app, real phones and touch, screen readers, older clients in the same room.
+
+`fetch-lyrics` (version 15) and `playlist-import` were deployed on 2026-12-22. Real imports in the app with karaoke on: Spotify 50 of 50 in 7 s, Apple Music 100 of 100 in 12 s, YouTube 100 in 1 s, first songs within 2 s. `youtube-search` has an undeployed change: it recognises Thai karaoke titles when ranking.
 
 Known and left alone:
 - While the stage's video buffers, the room is told it is paused (`handleStateChange` in `Room.tsx`). Older than this work.
