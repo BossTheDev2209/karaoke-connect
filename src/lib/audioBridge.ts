@@ -25,6 +25,14 @@ export async function bridgeFetch<T>(path: string, body?: unknown): Promise<T> {
   return tauri.core.invoke('bridge', { path, body: body ?? null }) as Promise<T>;
 }
 
+/**
+ * The reason a `/play` was refused, when the app wrote it for people: a sentence such as "Could not reach YouTube.".
+ * Older apps reject with mpv's own words ("mpv: ...", lower case, no full stop), which are not shown.
+ */
+export function appReason(error: unknown): string | undefined {
+  return typeof error === 'string' && /^\p{Lu}.*\.$/su.test(error) ? error : undefined;
+}
+
 /** Drops undefined fields so an older app sees exactly the body it always got. */
 function definedOnly<T extends object>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;

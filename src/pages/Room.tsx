@@ -10,7 +10,7 @@ import { useLyricsPreload } from '@/hooks/useLyricsPreload';
 import { useAudioBridge } from '@/hooks/useAudioBridge';
 import { useVocalRemoval } from '@/hooks/useVocalRemoval';
 import { useYouTubeAccount } from '@/hooks/useYouTubeAccount';
-import { bridge as bridgeApi, clampSemitones, interpolateBridgeTime, isTrackFinished, isTrackLoaded, isTrackStalled, videoNeedsCorrection } from '@/lib/audioBridge';
+import { appReason, bridge as bridgeApi, clampSemitones, interpolateBridgeTime, isTrackFinished, isTrackLoaded, isTrackStalled, videoNeedsCorrection } from '@/lib/audioBridge';
 import { lrclibSearchText, type LrclibTrack } from '@/lib/lrclib';
 import { initRomanization, containsJapanese } from '@/lib/romanization';
 import { usePlaylistImport } from '@/hooks/usePlaylistImport';
@@ -238,15 +238,36 @@ const Room = () => {
   // A song whose device refused bit-perfect mode gets one more try in shared mode before browser audio.
   const [sharedSongId, setSharedSongId] = useState<string | null>(null);
   const bridgeModeRef = useRef<boolean | undefined>(undefined); // the `exclusive` last sent with /play
-  const failBridgeSong = useCallback((songId: string) => {
+  // One toast per song: a second failure of the same song rewrites it.
+  const failToastRef = useRef<{ songId: string; reason?: string; toast: ReturnType<typeof toast> } | null>(null);
+  const failBridgeSong = useCallback((songId: string, error?: unknown) => {
+    const shown = failToastRef.current?.songId === songId ? failToastRef.current : null;
+    const reason = appReason(error) ?? shown?.reason;
+    const show = (title: string, description?: string) => {
+      if (shown) {
+        shown.reason = reason;
+        shown.toast.update({ id: shown.toast.id, title, description });
+      } else failToastRef.current = { songId, reason, toast: toast({ title, description }) };
+    };
     if (bridgeModeRef.current === true && sharedSongId !== songId) {
       setSharedSongId(songId);
-      toast({ title: strings().toast.bitPerfectFailed });
+      show(reason ?? strings().toast.bitPerfectFailed);
       return;
     }
     setFailedSongId(songId);
-    toast({ title: strings().toast.bridgeCouldNotPlay, description: strings().toast.browserAudio });
+    show(reason ?? strings().toast.bridgeCouldNotPlay, strings().toast.browserAudio);
   }, [sharedSongId]);
+  useEffect(() => { failToastRef.current = null; }, [currentSong?.id, audioBridge.exclusive]);
+  // A song left on browser audio goes back to the app once its instrumental is ready. Only the change
+  // to ready counts, so a /play that fails again stays on browser audio.
+  useEffect(() => {
+    if (!vocalRemoval.ready || !currentSong || currentSong.id !== failedSongId) return;
+    bridgeSongIdRef.current = currentSong.id;
+    bridgeStartRef.current = { songId: currentSong.id, time: currentTimeRef.current };
+    setFailedSongId(null);
+    setSharedSongId(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vocalRemoval.ready]);
   // The user's mute choice, applied to whichever output is audible (the iframe stays muted while bridged).
   const [userMuted, setUserMuted] = useState(false);
   const toggleMute = useCallback(() => setUserMuted((m) => !m), []);
@@ -322,8 +343,8 @@ const Room = () => {
     bridgeApi.play(vid, start, !playbackState.isPlaying, volume, userMuted, vocalRemoval.ready, exclusiveArg).then(() => {
       // /play always starts in the original key
       if (swap && pitchRef.current !== 0) return bridgeApi.pitch(pitchRef.current);
-    }).catch(() => {
-      if (bridgeVideoIdRef.current === vid) failBridgeSong(songId);
+    }).catch((error) => {
+      if (bridgeVideoIdRef.current === vid) failBridgeSong(songId, error);
     });
     if (!swap && pitchRef.current !== 0) {
       pitchRef.current = 0;

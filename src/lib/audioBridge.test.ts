@@ -10,6 +10,7 @@ import {
   isTrackStalled,
   bridgeActive,
   type BridgeStatus,
+  appReason,
 } from './audioBridge';
 
 afterEach(() => {
@@ -19,6 +20,18 @@ afterEach(() => {
 
 const status = (over: Partial<BridgeStatus> = {}): BridgeStatus => ({
   videoId: 'abc', timePos: 10, duration: 200, paused: false, idle: false, ended: false, ...over,
+});
+
+describe('appReason', () => {
+  it('passes on a sentence from the app', () => {
+    const why = 'YouTube is limiting requests from this PC. Trying again in 2 min.';
+    expect(appReason(why)).toBe(why);
+  });
+  it('ignores technical errors', () => {
+    for (const e of ['mpv: loading failed', 'mpv IPC failed after respawn: x', 'invalid YouTube video id', new Error('Boom.'), undefined]) {
+      expect(appReason(e)).toBeUndefined();
+    }
+  });
 });
 
 describe('videoNeedsCorrection', () => {
