@@ -5,6 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Slider } from '@/components/ui/slider';
 import { cn } from '@/lib/utils';
+import { useT } from '@/lib/i18n';
 import type { Song } from '@/types/karaoke';
 
 interface PlayerBarProps {
@@ -40,6 +41,7 @@ const iconButton = 'h-11 w-11 shrink-0 rounded-full text-muted-foreground hover:
 
 export const PlayerBar = (props: PlayerBarProps) => {
   const { song, isPlaying, duration, volume, muted, canPrevious, canNext, bigLyrics, subtitles, fullscreen } = props;
+  const t = useT();
   // While dragging, the handle follows the finger; the song jumps once, on release.
   const [dragTime, setDragTime] = useState<number | null>(null);
   const time = song ? dragTime ?? props.currentTime : 0;
@@ -53,15 +55,15 @@ export const PlayerBar = (props: PlayerBarProps) => {
       onValueChange={([v]) => setDragTime(v)}
       onValueCommit={([v]) => { props.onSeek(v); setDragTime(null); }}
       className={className}
-      aria-label="Song position"
-      getValueText={(v) => `${formatTime(v)} of ${formatTime(duration)}`}
+      aria-label={t.player.position}
+      getValueText={(v) => t.timeOf(formatTime(v), formatTime(duration))}
     />
   );
   const toggle = (on: boolean) => cn(iconButton, on && 'text-primary hover:text-primary');
 
   return (
     <footer
-      aria-label="Player"
+      aria-label={t.player.label}
       className="relative z-40 grid h-16 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-t border-white/10 bg-[hsl(var(--surface))] px-3 pb-[env(safe-area-inset-bottom)] box-content md:h-[5.5rem] md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_auto] md:gap-6 md:px-5"
     >
       <div className="absolute inset-x-0 -top-2 md:hidden">{seekSlider('cursor-pointer')}</div>
@@ -76,40 +78,40 @@ export const PlayerBar = (props: PlayerBarProps) => {
             </div>
           </>
         ) : (
-          <p className="text-sm text-muted-foreground">Add a song to start</p>
+          <p className="text-sm text-muted-foreground">{t.player.addToStart}</p>
         )}
       </div>
 
       <div className="flex min-w-0 flex-col items-center md:gap-1">
         <div className="flex items-center gap-1 md:gap-3">
-          <Button variant="ghost" size="icon" onClick={props.onPrevious} disabled={!canPrevious} className={cn(iconButton, 'hidden text-foreground md:inline-flex')} aria-label="Previous song">
+          <Button variant="ghost" size="icon" onClick={props.onPrevious} disabled={!canPrevious} className={cn(iconButton, 'hidden text-foreground md:inline-flex')} aria-label={t.player.previous}>
             <SkipBack className="h-5 w-5 fill-current" />
           </Button>
           <Button
             onClick={props.onPlayPause}
             disabled={!song}
             className="h-11 w-11 shrink-0 rounded-full bg-foreground p-0 text-background transition-transform duration-150 ease-out hover:bg-foreground hover:scale-105 active:scale-95 motion-reduce:transform-none"
-            aria-label={isPlaying ? 'Pause' : 'Play'}
+            aria-label={isPlaying ? t.pause : t.play}
           >
             {isPlaying ? <Pause className="h-5 w-5 fill-current" /> : <Play className="ml-0.5 h-5 w-5 fill-current" />}
           </Button>
-          <Button variant="ghost" size="icon" onClick={props.onNext} disabled={!canNext} className={cn(iconButton, 'text-foreground')} aria-label="Next song">
+          <Button variant="ghost" size="icon" onClick={props.onNext} disabled={!canNext} className={cn(iconButton, 'text-foreground')} aria-label={t.player.next}>
             <SkipForward className="h-5 w-5 fill-current" />
           </Button>
-          <Button variant="ghost" size="icon" onClick={props.onOpenPanel} className={cn(iconButton, 'md:hidden')} aria-label="Open search, queue and lyrics">
+          <Button variant="ghost" size="icon" onClick={props.onOpenPanel} className={cn(iconButton, 'md:hidden')} aria-label={t.player.openPanel}>
             <ListMusic className="h-5 w-5" />
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className={cn(iconButton, 'lg:hidden')} aria-label="More player controls">
+              <Button variant="ghost" size="icon" className={cn(iconButton, 'lg:hidden')} aria-label={t.player.more}>
                 <Ellipsis className="h-5 w-5" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top" className="w-56 rounded-xl border-white/10 bg-[hsl(var(--surface))]">
-              <DropdownMenuItem disabled={!canPrevious} onSelect={props.onPrevious}><SkipBack className="mr-2 h-4 w-4" />Previous song</DropdownMenuItem>
-              <DropdownMenuItem onSelect={props.onBigLyricsToggle}><Mic2 className="mr-2 h-4 w-4" />{bigLyrics ? 'Back to video' : 'Big lyrics'}</DropdownMenuItem>
-              <DropdownMenuItem onSelect={props.onSubtitlesToggle}><Subtitles className="mr-2 h-4 w-4" />{subtitles ? 'Hide lyrics on video' : 'Show lyrics on video'}</DropdownMenuItem>
-              <DropdownMenuItem onSelect={props.onFullscreenToggle}><Maximize2 className="mr-2 h-4 w-4" />Fullscreen</DropdownMenuItem>
+              <DropdownMenuItem disabled={!canPrevious} onSelect={props.onPrevious}><SkipBack className="mr-2 h-4 w-4" />{t.player.previous}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={props.onBigLyricsToggle}><Mic2 className="mr-2 h-4 w-4" />{bigLyrics ? t.room.backToVideo : t.player.bigLyrics}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={props.onSubtitlesToggle}><Subtitles className="mr-2 h-4 w-4" />{subtitles ? t.player.hideLyrics : t.player.showLyrics}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={props.onFullscreenToggle}><Maximize2 className="mr-2 h-4 w-4" />{t.fullscreen}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -122,33 +124,33 @@ export const PlayerBar = (props: PlayerBarProps) => {
 
       {/* Between md and lg the slider does not fit beside the title, so volume opens in a popover. */}
       <div className="hidden items-center justify-end md:flex">
-        <Button variant="ghost" size="icon" onClick={props.onBigLyricsToggle} className={cn(toggle(bigLyrics), 'hidden lg:inline-flex')} aria-pressed={bigLyrics} aria-label="Big lyrics" title="Big lyrics">
+        <Button variant="ghost" size="icon" onClick={props.onBigLyricsToggle} className={cn(toggle(bigLyrics), 'hidden lg:inline-flex')} aria-pressed={bigLyrics} aria-label={t.player.bigLyrics} title={t.player.bigLyrics}>
           <Mic2 className="h-5 w-5" />
         </Button>
-        <Button variant="ghost" size="icon" onClick={props.onSubtitlesToggle} className={cn(toggle(subtitles), 'hidden lg:inline-flex')} aria-pressed={subtitles} aria-label="Lyrics on video" title="Lyrics on video">
+        <Button variant="ghost" size="icon" onClick={props.onSubtitlesToggle} className={cn(toggle(subtitles), 'hidden lg:inline-flex')} aria-pressed={subtitles} aria-label={t.player.lyricsOnVideo} title={t.player.lyricsOnVideo}>
           <Subtitles className="h-5 w-5" />
         </Button>
-        <Button variant="ghost" size="icon" onClick={props.onOpenPanel} className={cn(iconButton, 'lg:hidden')} aria-label="Open search, queue and lyrics" title="Queue">
+        <Button variant="ghost" size="icon" onClick={props.onOpenPanel} className={cn(iconButton, 'lg:hidden')} aria-label={t.player.openPanel} title={t.player.queue}>
           <ListMusic className="h-5 w-5" />
         </Button>
-        <Button variant="ghost" size="icon" onClick={props.onMuteToggle} className={cn(iconButton, 'hidden lg:inline-flex')} aria-label={muted ? 'Unmute' : 'Mute'}>
+        <Button variant="ghost" size="icon" onClick={props.onMuteToggle} className={cn(iconButton, 'hidden lg:inline-flex')} aria-label={muted ? t.unmute : t.mute}>
           {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
         </Button>
         <Popover>
           <PopoverTrigger asChild>
-            <Button variant="ghost" size="icon" className={cn(iconButton, 'hidden md:inline-flex lg:hidden')} aria-label="Volume">
+            <Button variant="ghost" size="icon" className={cn(iconButton, 'hidden md:inline-flex lg:hidden')} aria-label={t.volume}>
               {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
             </Button>
           </PopoverTrigger>
           <PopoverContent side="top" className="flex w-60 items-center gap-2 rounded-xl border-white/10 bg-[hsl(var(--surface))] p-2 pr-4">
-            <Button variant="ghost" size="icon" onClick={props.onMuteToggle} className={iconButton} aria-label={muted ? 'Unmute' : 'Mute'}>
+            <Button variant="ghost" size="icon" onClick={props.onMuteToggle} className={iconButton} aria-label={muted ? t.unmute : t.mute}>
               {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
             </Button>
-            <Slider value={[muted ? 0 : volume]} max={100} step={1} onValueChange={([v]) => props.onVolumeChange(v)} seek aria-label="Volume" getValueText={(v) => `${v}%`} />
+            <Slider value={[muted ? 0 : volume]} max={100} step={1} onValueChange={([v]) => props.onVolumeChange(v)} seek aria-label={t.volume} getValueText={t.percent} />
           </PopoverContent>
         </Popover>
-        <Slider value={[muted ? 0 : volume]} max={100} step={1} onValueChange={([v]) => props.onVolumeChange(v)} seek className="hidden w-24 cursor-pointer lg:flex" aria-label="Volume" getValueText={(v) => `${v}%`} />
-        <Button variant="ghost" size="icon" onClick={props.onFullscreenToggle} className={iconButton} aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} title="Fullscreen">
+        <Slider value={[muted ? 0 : volume]} max={100} step={1} onValueChange={([v]) => props.onVolumeChange(v)} seek className="hidden w-24 cursor-pointer lg:flex" aria-label={t.volume} getValueText={t.percent} />
+        <Button variant="ghost" size="icon" onClick={props.onFullscreenToggle} className={iconButton} aria-label={fullscreen ? t.player.exitFullscreen : t.fullscreen} title={t.fullscreen}>
           {fullscreen ? <Minimize2 className="h-5 w-5" /> : <Maximize2 className="h-5 w-5" />}
         </Button>
       </div>

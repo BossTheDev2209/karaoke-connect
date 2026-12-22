@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { importPlaylist, UNSUPPORTED_LINK_MESSAGE, type ImportCall, type ImportReply } from '@/lib/playlistImport';
+import { importPlaylist, type ImportCall, type ImportReply } from '@/lib/playlistImport';
+import { strings } from '@/lib/i18n';
 import type { Song } from '@/types/karaoke';
 
 export type ImportState =
@@ -8,11 +9,9 @@ export type ImportState =
   | { status: 'reading' }
   | { status: 'adding'; name: string; done: number; count: number }
   | { status: 'done'; name: string; added: number; missed: string[]; total: number }
-  | { status: 'error'; message: string; added: number };
+  | { status: 'error'; reason: 'unsupportedLink' | 'notFound' | 'failed'; added: number };
 
-const NOT_FOUND_MESSAGE = "Couldn't open that playlist. Check that it is public.";
-const GENERIC_MESSAGE = "Couldn't load the playlist. Try again.";
-const MESSAGES: Record<string, string> = { unsupported_link: UNSUPPORTED_LINK_MESSAGE, not_found: NOT_FOUND_MESSAGE };
+const REASONS: Record<string, 'unsupportedLink' | 'notFound'> = { unsupported_link: 'unsupportedLink', not_found: 'notFound' };
 
 // A transport failure becomes the generic error, so it never escapes as an uncaught throw.
 const invokeImport: ImportCall = async (body, signal) => {
@@ -45,7 +44,7 @@ export function usePlaylistImport({ karaoke, userId, onSongs, onUndo }: Options)
     const controller = new AbortController();
     controllerRef.current = controller;
     addedRef.current = [];
-    let name = 'Playlist';
+    let name = strings().playlist.fallbackName;
     let count = 0;
     setState({ status: 'reading' });
     try {
@@ -73,7 +72,7 @@ export function usePlaylistImport({ karaoke, userId, onSongs, onUndo }: Options)
         // Cancel keeps the songs already added.
         setState(added ? { status: 'done', name, added, missed: [], total: count } : { status: 'idle' });
       } else {
-        setState({ status: 'error', message: MESSAGES[(err as Error).message] ?? GENERIC_MESSAGE, added });
+        setState({ status: 'error', reason: REASONS[(err as Error).message] ?? 'failed', added });
       }
     } finally {
       controllerRef.current = null;

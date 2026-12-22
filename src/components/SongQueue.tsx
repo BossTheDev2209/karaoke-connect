@@ -9,7 +9,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { singerName, upcomingCount } from '@/lib/queuePlayback';
+import { queueSingerName, upcomingCount } from '@/lib/queuePlayback';
+import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 export interface QueueActions {
@@ -30,16 +31,17 @@ interface SongQueueProps {
   getLyricStatus?: (songId: string) => LyricStatus;
 }
 
-const LYRIC_STATUS: Record<LyricStatus, { label: string; icon: typeof Check; className: string }> = {
-  loading: { label: 'Loading lyrics', icon: Loader2, className: 'animate-spin text-primary motion-reduce:animate-none' },
-  loaded: { label: 'Lyrics ready', icon: Check, className: 'text-[hsl(var(--success))]' },
-  not_found: { label: 'No lyrics found', icon: FileText, className: 'text-muted-foreground' },
-  error: { label: 'Lyrics failed to load', icon: AlertCircle, className: 'text-destructive' },
-  pending: { label: 'Lyrics waiting', icon: Clock, className: 'text-muted-foreground/60' },
+const LYRIC_STATUS: Record<LyricStatus, { icon: typeof Check; className: string }> = {
+  loading: { icon: Loader2, className: 'animate-spin text-primary motion-reduce:animate-none' },
+  loaded: { icon: Check, className: 'text-[hsl(var(--success))]' },
+  not_found: { icon: FileText, className: 'text-muted-foreground' },
+  error: { icon: AlertCircle, className: 'text-destructive' },
+  pending: { icon: Clock, className: 'text-muted-foreground/60' },
 };
 
 const Singer = ({ song, users, userId }: { song: Song; users: User[]; userId: string }) => {
-  const name = singerName(song, users, userId);
+  const t = useT();
+  const name = queueSingerName(song, users, userId, t.you);
   if (!name) return null;
   const user = users.find((u) => u.id === song.addedBy);
   return (
@@ -86,6 +88,7 @@ export const SongQueue = React.memo(function SongQueue({
   actions,
   getLyricStatus,
 }: SongQueueProps) {
+  const t = useT();
   const [openId, setOpenId] = useState<string | null>(null);
   const [showSung, setShowSung] = useState(false);
   const [drag, setDragState] = useState<Drag | null>(null);
@@ -121,7 +124,7 @@ export const SongQueue = React.memo(function SongQueue({
   const moveTo = (song: Song, position: number) => {
     if (position < 0 || position >= next.length) return;
     refocusRef.current = song.id;
-    setAnnounced(`${song.title} moved to position ${position + 1} of ${next.length}`);
+    setAnnounced(t.queue.moved(song.title, position + 1, next.length));
     actions.move(song.id, position);
   };
 
@@ -175,7 +178,8 @@ export const SongQueue = React.memo(function SongQueue({
   };
 
   const row = (song: Song, section: 'now' | 'next' | 'sung', position = 0) => {
-    const status = LYRIC_STATUS[getLyricStatus?.(song.id) ?? 'pending'];
+    const lyricState = getLyricStatus?.(song.id) ?? 'pending';
+    const status = LYRIC_STATUS[lyricState];
     const StatusIcon = status.icon;
     return (
       <DropdownMenu open={openId === song.id} onOpenChange={(open) => setOpenId(open ? song.id : null)}>
@@ -195,9 +199,9 @@ export const SongQueue = React.memo(function SongQueue({
               <span className="mt-0.5 flex min-w-0 items-center gap-2 text-xs leading-normal text-muted-foreground">
                 <Singer song={song} users={users} userId={userId} />
                 <span className="ml-auto shrink-0 font-mono">{song.duration}</span>
-                <span className="flex shrink-0" title={status.label}>
+                <span className="flex shrink-0" title={t.lyricStatus[lyricState]}>
                   <StatusIcon aria-hidden="true" className={cn('h-3.5 w-3.5', status.className)} />
-                  <span className="sr-only">{status.label}</span>
+                  <span className="sr-only">{t.lyricStatus[lyricState]}</span>
                 </span>
               </span>
             </span>
@@ -206,22 +210,22 @@ export const SongQueue = React.memo(function SongQueue({
         <DropdownMenuContent align="end" className="w-48 rounded-xl border-white/10 bg-[hsl(var(--surface))] [&>[role=menuitem]]:min-h-11 [&>[role=menuitem]]:rounded-lg">
           {section !== 'now' && (
             <>
-              <DropdownMenuItem onSelect={() => actions.playNow(song.id)}>Play now</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => actions.playNow(song.id)}>{t.queue.playNow}</DropdownMenuItem>
               <DropdownMenuItem disabled={section === 'next' && position === 0} onSelect={() => actions.playNext(song.id)}>
-                Play next
+                {t.queue.playNext}
               </DropdownMenuItem>
             </>
           )}
           {section === 'next' && (
             <>
-              <DropdownMenuItem disabled={position === 0} onSelect={() => moveTo(song, position - 1)}>Move up</DropdownMenuItem>
-              <DropdownMenuItem disabled={position === next.length - 1} onSelect={() => moveTo(song, position + 1)}>Move down</DropdownMenuItem>
+              <DropdownMenuItem disabled={position === 0} onSelect={() => moveTo(song, position - 1)}>{t.queue.moveUp}</DropdownMenuItem>
+              <DropdownMenuItem disabled={position === next.length - 1} onSelect={() => moveTo(song, position + 1)}>{t.queue.moveDown}</DropdownMenuItem>
             </>
           )}
-          {section === 'sung' && <DropdownMenuItem onSelect={() => actions.queueAgain(song.id)}>Queue again</DropdownMenuItem>}
+          {section === 'sung' && <DropdownMenuItem onSelect={() => actions.queueAgain(song.id)}>{t.queue.again}</DropdownMenuItem>}
           {section !== 'now' && <DropdownMenuSeparator />}
           <DropdownMenuItem onSelect={() => actions.remove(song.id)} className="text-destructive focus:text-destructive">
-            Remove
+            {t.remove}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -232,8 +236,8 @@ export const SongQueue = React.memo(function SongQueue({
     return (
       <div className="flex h-full flex-col items-center justify-center py-8 text-muted-foreground">
         <Music className="mb-4 h-12 w-12 opacity-50" />
-        <p className="text-sm">Queue is empty</p>
-        <p className="mt-1 text-xs">Search and add songs to get started!</p>
+        <p className="text-sm">{t.queue.empty}</p>
+        <p className="mt-1 text-xs">{t.queue.emptyHint}</p>
       </div>
     );
   }
@@ -243,16 +247,16 @@ export const SongQueue = React.memo(function SongQueue({
       {current && (
         // stays in view while a long queue scrolls under it
         <section className="sticky top-0 z-10 border-b border-white/10 bg-[hsl(var(--surface))] pb-1">
-          <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Now</h2>
+          <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t.queue.now}</h2>
           <div className="flex">{row(current, 'now')}</div>
         </section>
       )}
 
       <section className="pt-3">
         <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Next <span className="font-mono">{upcomingCount(queue, currentIndex)}</span>
+          {t.queue.next} <span className="font-mono">{upcomingCount(queue, currentIndex)}</span>
         </h2>
-        {next.length === 0 && <p className="px-1 py-3 text-sm text-muted-foreground">No song waiting. Add one.</p>}
+        {next.length === 0 && <p className="px-1 py-3 text-sm text-muted-foreground">{t.queue.noneWaiting}</p>}
         <ol ref={listRef} className="relative">
           {next.map((song, position) => (
             <li
@@ -268,7 +272,7 @@ export const SongQueue = React.memo(function SongQueue({
               <button
                 type="button"
                 ref={(element) => { if (element) handles.current.set(song.id, element); else handles.current.delete(song.id); }}
-                aria-label={`Reorder ${song.title}. Use the up and down arrow keys.`}
+                aria-label={t.queue.reorder(song.title)}
                 className="flex h-11 w-9 shrink-0 cursor-grab touch-none items-center justify-center rounded-lg text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
                 onPointerDown={(event) => startDrag(event, song, position)}
                 onPointerMove={moveDrag}
@@ -299,7 +303,7 @@ export const SongQueue = React.memo(function SongQueue({
               className="flex min-h-11 w-full items-center gap-1 rounded-lg px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ChevronRight className={cn('h-4 w-4 transition-transform motion-reduce:transition-none', showSung && 'rotate-90')} />
-              Sung <span className="font-mono">{sung.length}</span>
+              {t.queue.sung} <span className="font-mono">{sung.length}</span>
             </button>
           </h2>
           {showSung && (

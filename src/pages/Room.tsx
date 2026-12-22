@@ -49,6 +49,7 @@ import { hasOnScreenLyrics } from '@/lib/karaokeVideo';
 import { parseDurationSec } from '../../supabase/functions/fetch-lyrics/lyricMatch';
 import { StageBackground } from '@/components/StageBackground';
 import { connectionStatus } from '@/lib/connectionStatus';
+import { strings, useT } from '@/lib/i18n';
 import { remoteJoinUrl, roleFromSearch } from '@/lib/remoteJoin';
 import { hotkeyAction } from '@/lib/playerHotkeys';
 import {
@@ -72,6 +73,7 @@ import { cn } from '@/lib/utils';
 type StageMode = 'video' | 'sing';
 
 const Room = () => {
+  const t = useT();
   const { code } = useParams<{ code: string }>();
   const navigate = useNavigate();
   const location = useLocation();
@@ -138,18 +140,18 @@ const Room = () => {
     const resume = at === p.currentSongIndex ? { time, wasPlaying: p.isPlaying } : undefined;
     updateQueue(next.queue, next.playback);
     toast({
-      title: 'Removed from queue',
+      title: strings().toast.removed,
       description: removed.title,
       action: (
         <ToastAction
-          altText="Undo remove"
+          altText={strings().toast.undoRemove}
           onClick={() => {
             const now = latestQueueRef.current;
             const back = restoreSong(now.queue, now.playbackState.currentSongIndex, removed, at, resume);
             if (back) updateQueue(back.queue, back.playback);
           }}
         >
-          Undo
+          {strings().undo}
         </ToastAction>
       ),
     });
@@ -192,8 +194,8 @@ const Room = () => {
     if (![2, 100, 101, 150].includes(code)) return;
     if (!isClock) return;
     toast({
-      title: "Can't play that one here",
-      description: `${currentSong?.title ?? 'That video'} blocks embedding. Skipping.`,
+      title: strings().toast.cantPlay,
+      description: strings().toast.blocksEmbed(currentSong?.title),
       variant: 'destructive',
     });
     if (currentSong) removeSong(currentSong.id);
@@ -207,7 +209,7 @@ const Room = () => {
 
   const playerVideoId = role === 'remote' ? null : (currentSong?.videoId || null);
   const audioBridge = useAudioBridge(role, () => {
-    toast({ title: 'Audio bridge disconnected', description: 'Using browser audio' });
+    toast({ title: strings().toast.bridgeLost, description: strings().toast.browserAudio });
   });
   // A song mpv could not play stays on browser audio; the next song tries the bridge again.
   const [failedSongId, setFailedSongId] = useState<string | null>(null);
@@ -237,11 +239,11 @@ const Room = () => {
   const failBridgeSong = useCallback((songId: string) => {
     if (bridgeModeRef.current === true && sharedSongId !== songId) {
       setSharedSongId(songId);
-      toast({ title: 'Bit-perfect mode did not work for this song. Trying normal sound.' });
+      toast({ title: strings().toast.bitPerfectFailed });
       return;
     }
     setFailedSongId(songId);
-    toast({ title: "Audio bridge couldn't play this song", description: 'Using browser audio' });
+    toast({ title: strings().toast.bridgeCouldNotPlay, description: strings().toast.browserAudio });
   }, [sharedSongId]);
   // The user's mute choice, applied to whichever output is audible (the iframe stays muted while bridged).
   const [userMuted, setUserMuted] = useState(false);
@@ -516,10 +518,9 @@ const Room = () => {
   }, []);
   useEffect(() => {
     if (!code) return;
-    const previous = document.title;
-    document.title = `Room ${code} | KodHard`;
-    return () => { document.title = previous; };
-  }, [code]);
+    document.title = t.room.title(code);
+    return () => { document.title = strings().appTitle; };
+  }, [code, t]);
   useEffect(() => {
     if (role !== 'remote') setStageState({ cinema, lyrics: showStageLyrics, volume, muted: userMuted });
   }, [role, cinema, showStageLyrics, volume, userMuted, setStageState]);
@@ -627,20 +628,20 @@ const Room = () => {
     const startsNow = queue.length <= playbackState.currentSongIndex;
     updateQueue([...queue, mine(song)]);
     toast({
-      title: startsNow ? 'Playing now' : queue.length === playbackState.currentSongIndex + 1 ? 'Up next' : 'Added to queue',
+      title: startsNow ? strings().toast.playingNow : queue.length === playbackState.currentSongIndex + 1 ? strings().toast.upNext : strings().toast.added,
       description: song.title,
       // On a phone the toast sits over the search box, and the row already says it was added.
       duration: role === 'remote' || window.innerWidth < 640 ? 2500 : undefined,
       action: (
         <ToastAction
-          altText="Undo add"
+          altText={strings().toast.undoAdd}
           onClick={() => {
             const { queue: q, playbackState: p } = latestQueueRef.current;
             const next = removeSongFromQueue(q, p.currentSongIndex, song.id);
             if (next) updateQueue(next.queue, next.playback);
           }}
         >
-          Undo
+          {strings().undo}
         </ToastAction>
       ),
     });
@@ -658,17 +659,17 @@ const Room = () => {
       if (!next) return;
       updateQueue(next.queue, next.playback);
       toast({
-        title: 'Playing now',
+        title: strings().toast.playingNow,
         description: q[from].title,
         action: interrupted && (
           <ToastAction
-            altText="Undo and resume the interrupted song"
+            altText={strings().toast.undoPlayNow}
             onClick={() => {
               const back = undoPlayNow(latestQueueRef.current.queue, songId, from, interrupted);
               if (back) updateQueue(back.queue, back.playback);
             }}
           >
-            Undo
+            {strings().undo}
           </ToastAction>
         ),
       });
@@ -687,7 +688,7 @@ const Room = () => {
       const song = latestQueueRef.current.queue.find((item) => item.id === songId);
       if (!song) return;
       appendSongs([{ ...song, id: crypto.randomUUID() }]);
-      toast({ title: 'Added to queue', description: song.title });
+      toast({ title: strings().toast.added, description: song.title });
     },
     remove: removeSong,
   };
@@ -713,7 +714,7 @@ const Room = () => {
 
   const handleResync = useCallback(() => {
     requestSync();
-    toast({ title: 'Syncing to the room…', description: 'Catching up to the current position.' });
+    toast({ title: strings().room.syncing, description: strings().room.catchingUp });
   }, [requestSync]);
 
   const handleLeave = () => {
@@ -770,7 +771,7 @@ const Room = () => {
           onClick={() => setSidebarTab('queue')}
         >
           <ListMusic className="h-3.5 w-3.5" />
-          Up Next
+          {t.room.upNext}
           <span className="ml-1 font-mono text-xs opacity-70">{upcomingCount(queue, playbackState.currentSongIndex)}</span>
         </Button>
         <Button
@@ -780,7 +781,7 @@ const Room = () => {
           onClick={() => setSidebarTab('lyrics')}
         >
           <Captions className="h-3.5 w-3.5" />
-          Lyrics
+          {t.lyrics}
         </Button>
         <Button
           variant="ghost"
@@ -789,7 +790,7 @@ const Room = () => {
           onClick={() => setSidebarTab('playlists')}
         >
           <Library className="h-3.5 w-3.5" />
-          Playlists
+          {t.playlists}
         </Button>
       </div>
 
@@ -854,37 +855,37 @@ const Room = () => {
             className="fixed inset-x-0 top-16 z-50 flex items-center justify-center gap-2 bg-destructive/90 py-1.5 text-xs font-medium text-destructive-foreground"
           >
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" aria-hidden="true" />
-            Reconnecting to the room…
+            {t.room.reconnectingToRoom}
           </div>
         )}
         <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-4 pt-4">
           <header className="flex items-center justify-between border-b border-white/10 pb-3">
-            <h1 className="sr-only">Karaoke room {code}, remote</h1>
+            <h1 className="sr-only">{t.room.remoteHeading(code)}</h1>
             <RoomCodeDisplay code={code} />
             <div className="flex items-center gap-2">
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span className={cn('h-1.5 w-1.5 rounded-full', status.tone === 'ok' ? 'bg-[hsl(var(--success))]' : 'bg-destructive')} aria-hidden="true" />
-                {status.label} · {users.length}
+                {t.room[status.label]} · {users.length}
               </span>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="rounded-full" aria-label="Open room menu">
+                  <Button variant="ghost" size="icon" className="rounded-full" aria-label={t.room.menu}>
                     <Ellipsis className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-52 rounded-xl border-white/10 bg-[hsl(var(--surface))]">
                   <DropdownMenuItem onSelect={() => setRole('player')} className="flex-col items-start rounded-lg">
-                    <span className="flex items-center"><Monitor className="mr-2 h-4 w-4" />Play audio here</span>
-                    <span className="ml-6 text-xs text-muted-foreground">Switch this phone to play the video and sound.</span>
+                    <span className="flex items-center"><Monitor className="mr-2 h-4 w-4" />{t.remote.playHere}</span>
+                    <span className="ml-6 text-xs text-muted-foreground">{t.remote.playHereHint}</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => setSettingsOpen(true)} className="rounded-lg">
                     <Settings className="mr-2 h-4 w-4" />
-                    Room settings
+                    {t.room.settings}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={handleLeave} className="rounded-lg text-destructive focus:text-destructive">
                     <LogOut className="mr-2 h-4 w-4" />
-                    Leave room
+                    {t.room.leave}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -892,12 +893,12 @@ const Room = () => {
           </header>
 
           <main className="flex flex-1 flex-col">
-          <section className="border-b border-white/10 py-4" aria-label="On the stage">
+          <section className="border-b border-white/10 py-4" aria-label={t.remote.onTheStage}>
             {noStage && (
               <div role="status" className="mb-3 rounded-xl border border-white/15 bg-white/5 p-3">
-                <p className="flex items-center gap-2 text-sm font-semibold"><Monitor className="h-4 w-4" />No stage connected</p>
+                <p className="flex items-center gap-2 text-sm font-semibold"><Monitor className="h-4 w-4" />{t.remote.noStage}</p>
                 <p className="mt-1 text-xs leading-normal text-muted-foreground">
-                  Open room {code} on the screen with the speakers, or choose “Play audio here” in the menu.
+                  {t.remote.noStageHint(code)}
                 </p>
               </div>
             )}
@@ -909,20 +910,20 @@ const Room = () => {
                   <p className="truncate text-xs leading-normal text-muted-foreground">{currentSong.artist}</p>
                   {stage && (
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {effectiveIsPlaying ? 'Playing on the stage screen' : 'Paused on the stage screen'}
+                      {effectiveIsPlaying ? t.remote.playing : t.remote.paused}
                     </p>
                   )}
                 </div>
               </div>
             ) : (
               <div className="py-2">
-                <h2 className="text-sm font-medium text-foreground">Queue waiting.</h2>
-                <p className="mt-1 text-xs text-muted-foreground">Add first song below.</p>
+                <h2 className="text-sm font-medium text-foreground">{t.remote.emptyTitle}</h2>
+                <p className="mt-1 text-xs text-muted-foreground">{t.remote.emptyBody}</p>
               </div>
             )}
           </section>
 
-          <section className="border-b border-white/10 py-4" aria-label="Playback">
+          <section className="border-b border-white/10 py-4" aria-label={t.remote.playback}>
             <PlayerControls
               isPlaying={effectiveIsPlaying}
               isMuted={userMuted}
@@ -951,8 +952,8 @@ const Room = () => {
                   step={1}
                   seek
                   className="h-11 cursor-pointer"
-                  aria-label="Stage volume"
-                  getValueText={(v) => `${v}%`}
+                  aria-label={t.remote.stageVolume}
+                  getValueText={t.percent}
                   onValueChange={([value]) => setVolumeDraft(value)}
                   onValueCommit={([value]) => sendPlayerCommand({ action: 'volume', value })}
                 />
@@ -961,7 +962,7 @@ const Room = () => {
             )}
           </section>
 
-          <section className="flex flex-wrap items-center gap-2 border-b border-white/10 py-3" aria-label="Stage screen">
+          <section className="flex flex-wrap items-center gap-2 border-b border-white/10 py-3" aria-label={t.remote.stageScreen}>
             <Button
               variant="ghost"
               className={cn('h-11 min-w-[8rem] flex-1 rounded-full', stageCinema && !noStage ? 'bg-white/10 text-foreground' : 'text-muted-foreground')}
@@ -970,7 +971,7 @@ const Room = () => {
               aria-pressed={stageCinema}
             >
               {stageCinema ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-              Cinema
+              {t.remote.cinema}
             </Button>
             <Button
               variant="ghost"
@@ -980,15 +981,15 @@ const Room = () => {
               aria-pressed={stageLyricsOn}
             >
               <Subtitles className="h-4 w-4" />
-              Lyrics on screen
+              {t.remote.lyricsOnScreen}
             </Button>
             <Button variant="ghost" className="h-11 min-w-[8rem] flex-1 rounded-full text-muted-foreground" onClick={() => setRemoteLyricsOpen(true)}>
               <Captions className="h-4 w-4" />
-              Read lyrics
+              {t.remote.readLyrics}
             </Button>
           </section>
 
-          <section className="flex-1 py-4" aria-label="Queue">
+          <section className="flex-1 py-4" aria-label={t.remote.queue}>
             <SongQueue
               queue={queue}
               currentIndex={playbackState.currentSongIndex}
@@ -1003,7 +1004,7 @@ const Room = () => {
           <div className="sticky bottom-0 z-20 -mx-4 border-t border-white/10 bg-background/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
             <Button className="h-14 w-full rounded-full text-base" onClick={() => setRemoteSearchOpen(true)}>
               <Plus className="h-5 w-5" />
-              Add song
+              {t.room.addSong}
             </Button>
           </div>
           </main>
@@ -1015,8 +1016,8 @@ const Room = () => {
             className="flex h-screen flex-col gap-0 border-white/10 bg-[hsl(var(--surface))] p-0 shadow-2xl supports-[height:100dvh]:h-[100dvh] supports-[height:100svh]:min-h-[100svh] [&>button]:right-[max(1rem,env(safe-area-inset-right))] [&>button]:top-[max(1rem,env(safe-area-inset-top))]"
           >
             <SheetHeader className="shrink-0 px-4 pb-2 pr-14 pt-[max(1rem,env(safe-area-inset-top))] text-left">
-              <SheetTitle>Add Song</SheetTitle>
-              <SheetDescription>Search and add to the shared queue.</SheetDescription>
+              <SheetTitle>{t.remote.addSongTitle}</SheetTitle>
+              <SheetDescription>{t.remote.addSongHint}</SheetDescription>
             </SheetHeader>
             <div className="flex min-h-0 flex-1 flex-col px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
               <SongSearch originals={searchOriginals} onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" fill voiceSearch onPlaylistLink={playlistImport.start} />
@@ -1028,8 +1029,8 @@ const Room = () => {
         <Sheet open={remoteLyricsOpen} onOpenChange={setRemoteLyricsOpen}>
           <SheetContent side="bottom" className="h-[78vh] border-white/10 bg-[hsl(var(--surface))] p-4 shadow-2xl">
             <SheetHeader className="mb-3 text-left">
-              <SheetTitle>Lyrics</SheetTitle>
-              <SheetDescription>Timed lyric tools.</SheetDescription>
+              <SheetTitle>{t.lyrics}</SheetTitle>
+              <SheetDescription>{t.remote.lyricTools}</SheetDescription>
             </SheetHeader>
             <LyricsDisplay
               lyrics={lyrics}
@@ -1064,7 +1065,7 @@ const Room = () => {
           className="fixed inset-x-0 top-16 z-50 flex items-center justify-center gap-2 bg-destructive/90 py-1.5 text-xs font-medium text-destructive-foreground"
         >
           <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" aria-hidden="true" />
-          Reconnecting to the room…
+          {t.room.reconnectingToRoom}
         </div>
       )}
       <header
@@ -1072,19 +1073,19 @@ const Room = () => {
         style={{ display: cinema ? 'none' : undefined }}
       >
         <div className="flex items-center gap-1.5">
-          <h1 className="sr-only">Karaoke room {code}</h1>
+          <h1 className="sr-only">{t.room.heading(code)}</h1>
           <RoomCodeDisplay code={code} />
           <Popover>
             <PopoverTrigger asChild>
-              <Button variant="ghost" size="icon" className="rounded-full" aria-label="Show QR code to join as remote">
+              <Button variant="ghost" size="icon" className="rounded-full" aria-label={t.room.showQr}>
                 <QrCode className="h-4 w-4" />
               </Button>
             </PopoverTrigger>
             <PopoverContent align="start" className="w-auto rounded-xl border-white/10 bg-[hsl(var(--surface))] p-3">
               <div className="rounded-lg bg-white p-2">
-                <QRCodeSVG value={remoteUrl} size={144} title="Scan to join as remote" />
+                <QRCodeSVG value={remoteUrl} size={144} title={t.room.qrTitle} />
               </div>
-              <p className="mt-2 max-w-[160px] text-center text-xs text-muted-foreground">Scan with your phone to join as a remote</p>
+              <p className="mt-2 max-w-[160px] text-center text-xs text-muted-foreground">{t.room.qrHint}</p>
             </PopoverContent>
           </Popover>
         </div>
@@ -1094,7 +1095,7 @@ const Room = () => {
               className={cn('h-1.5 w-1.5 rounded-full', status.tone === 'ok' ? 'bg-[hsl(var(--success))]' : 'bg-destructive')}
               aria-hidden="true"
             />
-            {status.label} · {users.length}
+            {t.room[status.label]} · {users.length}
           </span>
           {users.length > 0 && (
             <div className="hidden sm:block">
@@ -1103,27 +1104,27 @@ const Room = () => {
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="rounded-full" aria-label="Open room menu">
+              <Button variant="ghost" size="icon" className="rounded-full" aria-label={t.room.menu}>
                 <Ellipsis className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52 rounded-xl border-white/10 bg-[hsl(var(--surface))]">
               <DropdownMenuItem onSelect={() => setRole('remote')} className="rounded-lg">
                 <Smartphone className="mr-2 h-4 w-4" />
-                Use as remote
+                {t.room.useAsRemote}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setSettingsOpen(true)} className="rounded-lg">
                 <Settings className="mr-2 h-4 w-4" />
-                Room settings
+                {t.room.settings}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={handleResync} className="rounded-lg">
                 <RefreshCw className="mr-2 h-4 w-4" />
-                Sync with the room
+                {t.room.syncMenu}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={handleLeave} className="rounded-lg text-destructive focus:text-destructive">
                 <LogOut className="mr-2 h-4 w-4" />
-                Leave room
+                {t.room.leave}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -1136,7 +1137,7 @@ const Room = () => {
           aroundVideo && 'flex-col gap-3 md:!pt-20 lg:!pt-6',
           cinema ? 'p-0' : 'p-3 sm:p-6'
         )}>
-          <h2 className="sr-only">Stage</h2>
+          <h2 className="sr-only">{t.room.stage}</h2>
           <div
             ref={videoStageRef}
             className={cn(
@@ -1161,15 +1162,15 @@ const Room = () => {
               <div className="pointer-events-none absolute inset-x-0 top-4 z-20 flex justify-center">
                 <div role="status" className="flex items-center gap-2 rounded-full bg-black/70 px-4 py-2 text-sm text-white">
                   <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
-                  {vocalRemoval.label ?? 'Removing vocals…'}
+                  {vocalRemoval.label ?? t.room.removingVocals}
                 </div>
               </div>
             )}
-            {!aroundVideo && <StageAnnouncement announcement={announcement} users={users} userId={user.id} />}
+            {!aroundVideo && <StageAnnouncement announcement={announcement} users={users} />}
 
             {stageMode === 'video' && showStageLyrics && currentSong && lyricsLoading && !stageLine && (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center bg-black/50 px-4 pb-6 pt-5">
-                <span className="text-sm text-white/70">Finding lyrics…</span>
+                <span className="text-sm text-white/70">{t.room.findingLyrics}</span>
               </div>
             )}
 
@@ -1186,7 +1187,7 @@ const Room = () => {
                   onClick={() => setStageMode('video')}
                 >
                   <Minimize2 className="h-4 w-4" />
-                  Back to video
+                  {t.room.backToVideo}
                 </Button>
                 <SingLyrics lyrics={lyricsSynced ? lyrics : []} currentLineIndex={currentLineIndex} currentTime={lyricTime} playing={effectiveIsPlaying} />
               </div>
@@ -1195,26 +1196,26 @@ const Room = () => {
             {!currentSong && (
               <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 bg-black px-6 text-center">
                 <div>
-                  <p className="text-sm uppercase tracking-wide text-muted-foreground">Room code</p>
+                  <p className="text-sm uppercase tracking-wide text-muted-foreground">{t.room.codeLabel}</p>
                   <p className="mt-1 font-mono text-5xl font-bold tracking-[0.3em] text-foreground">{code}</p>
                   <p className="mt-3 max-w-sm text-sm text-muted-foreground">
                     {isWideDesktop
-                      ? 'Search for a song in the panel to start, or share the code so friends can join.'
-                      : 'Tap the panel button to add a song, or share the code so friends can join.'}
+                      ? t.room.emptyWide
+                      : t.room.emptyNarrow}
                   </p>
                 </div>
                 {isWideDesktop ? (
                   // The stage PC is not the remote: hand the phone a way in.
                   <div className="flex items-center gap-3 text-left">
                     <div className="rounded-lg bg-white p-1.5">
-                      <QRCodeSVG value={remoteUrl} size={88} title="Scan to join as remote" />
+                      <QRCodeSVG value={remoteUrl} size={88} title={t.room.qrTitle} />
                     </div>
-                    <p className="max-w-[11rem] text-sm text-muted-foreground">Scan with your phone to use it as the remote</p>
+                    <p className="max-w-[11rem] text-sm text-muted-foreground">{t.room.qrStageHint}</p>
                   </div>
                 ) : (
                   <Button variant="ghost" size="sm" className="rounded-full text-muted-foreground" onClick={() => setRole('remote')}>
                     <Smartphone className="h-4 w-4" />
-                    Use this phone as a remote
+                    {t.room.useThisPhone}
                   </Button>
                 )}
               </div>
@@ -1224,7 +1225,7 @@ const Room = () => {
             <>
               <div className="relative min-h-0 w-full flex-1 overflow-hidden rounded-lg bg-black/60">
                 <p className="truncate px-3 pt-2 text-center text-sm leading-normal text-muted-foreground">
-                  {singerName(currentSong, users, user.id) ? `Now singing: ${singerName(currentSong, users, user.id)}` : 'Now singing'}
+                  {t.stage.nowSinging(singerName(currentSong, users))}
                 </p>
                 {showStageLyrics && lyricsSynced && lyrics.length ? (
                   <StageLyrics lyrics={lyrics} currentLineIndex={currentLineIndex} time={lyricTime} playing={effectiveIsPlaying} />
@@ -1232,12 +1233,12 @@ const Room = () => {
                   <div className="flex flex-col items-center px-4 pt-4 text-center">
                     <p className="line-clamp-2 break-words text-lg font-semibold leading-normal">{currentSong.title}</p>
                     <p className="mt-1 text-sm leading-normal text-muted-foreground">
-                      {lyricsLoading ? 'Finding lyrics…' : showStageLyrics ? 'No timed lyrics for this song' : 'Lyrics are off'}
+                      {lyricsLoading ? t.room.findingLyrics : showStageLyrics ? t.room.noTimedLyrics : t.room.lyricsOff}
                     </p>
                   </div>
                 )}
               </div>
-              <NextSinger song={queue[playbackState.currentSongIndex + 1]} users={users} userId={user.id} />
+              <NextSinger song={queue[playbackState.currentSongIndex + 1]} users={users} />
             </>
           )}
         </main>
@@ -1275,8 +1276,8 @@ const Room = () => {
 
       <Sheet open={!cinema && utilitySheetOpen} onOpenChange={setUtilitySheetOpen}>
         <SheetContent className="flex w-[min(92vw,30rem)] flex-col border-white/10 bg-[hsl(var(--surface))] p-0 pt-12 shadow-2xl sm:max-w-md [&>button]:right-1 [&>button]:top-0.5 [&>button]:flex [&>button]:h-11 [&>button]:w-11 [&>button]:items-center [&>button]:justify-center">
-          <SheetTitle className="sr-only">Search, queue and lyrics</SheetTitle>
-          <SheetDescription className="sr-only">Room queue, search, and lyric tools.</SheetDescription>
+          <SheetTitle className="sr-only">{t.room.panelTitle}</SheetTitle>
+          <SheetDescription className="sr-only">{t.room.panelDescription}</SheetDescription>
           {renderUtilityContent()}
         </SheetContent>
       </Sheet>
@@ -1288,7 +1289,7 @@ const Room = () => {
         style={{ display: cinema ? 'none' : undefined }}
       >
         <Plus className="h-4 w-4" />
-        Add song
+        {t.room.addSong}
       </Button>
 
       <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} pitch={pitch} onPitchChange={handlePitch} originals={searchOriginals} />

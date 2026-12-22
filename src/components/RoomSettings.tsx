@@ -19,12 +19,10 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { desktopApp } from '@/lib/audioBridge';
 import { useLyricPrefs } from '@/hooks/useLyricPrefs';
 import { LYRIC_VIEWS, type LyricView } from '@/lib/lyricViews';
+import { useT } from '@/lib/i18n';
+import { LanguageSwitch } from '@/components/LanguageSwitch';
 
-const QUALITIES: { value: VocalQuality; name: string; hint: string }[] = [
-  { value: 'fast', name: 'Fast', hint: 'For slower graphics cards' },
-  { value: 'high', name: 'High', hint: 'Recommended' },
-  { value: 'best', name: 'Best', hint: 'Cleanest, takes twice as long' },
-];
+const QUALITIES: VocalQuality[] = ['fast', 'high', 'best'];
 
 interface RoomSettingsProps {
   open?: boolean;
@@ -40,6 +38,7 @@ interface RoomSettingsProps {
 }
 
 export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, showTrigger = true, audioBridge, vocalRemoval, pitch = 0, onPitchChange, originals = false }) => {
+  const t = useT();
   const { karaokeFilter, setKaraokeFilter } = useTheme();
   const filterMode = originals ? 'vocalsRemoved' : 'normal';
   const [copied, setCopied] = useState(false);
@@ -54,16 +53,16 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
   };
 
   const vocalsText = vocalRemoval?.needsUpdate
-    ? 'Update the app to use this without bit-perfect audio.'
+    ? t.vocals.needsUpdate
     : engine?.state === 'failed'
-      ? engine.error ?? 'Vocal removal could not start on this PC.'
-      : vocalRemoval?.label ?? 'Sing over the original recording. Downloads 460 MB the first time.';
+      ? engine.error ?? t.vocals.startFailedPc
+      : vocalRemoval?.label ?? t.vocals.about;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       {showTrigger && (
         <SheetTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label="Open room settings">
+          <Button variant="ghost" size="icon" aria-label={t.settings.open}>
             <Settings className="w-4 h-4" />
           </Button>
         </SheetTrigger>
@@ -72,55 +71,60 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
         <SheetHeader>
           <SheetTitle className="flex items-center gap-2">
             <Settings className="w-5 h-5 text-primary" />
-            Room Settings
+            {t.settings.title}
           </SheetTitle>
           <SheetDescription>
-            Tune shared-room controls
+            {t.settings.description}
           </SheetDescription>
         </SheetHeader>
 
         <div className="mt-6 space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+            <span className="text-sm font-medium">{t.language}</span>
+            <LanguageSwitch />
+          </div>
+
           <div className="flex items-center justify-between gap-4 border-t border-white/10 py-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-sm font-medium">
                 <Search className="w-4 h-4 text-primary" />
-                Karaoke versions first
+                {t.settings.karaokeFirst}
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 {originals
-                  ? 'Off is best while vocals are removed: searches then find the original recording.'
-                  : 'Search results start with karaoke and instrumental versions.'}
+                  ? t.settings.karaokeOriginals
+                  : t.settings.karaokeNormal}
               </p>
             </div>
             <Switch
               checked={karaokeFilter[filterMode]}
               onCheckedChange={(on) => setKaraokeFilter(filterMode, on)}
-              aria-label="Karaoke versions first"
+              aria-label={t.settings.karaokeFirst}
             />
           </div>
 
           <div className="space-y-2 border-t border-white/10 py-4">
-            <div id="lyric-view-label" className="text-sm font-medium">Lyrics on this device</div>
+            <div id="lyric-view-label" className="text-sm font-medium">{t.settings.lyricsHere}</div>
             <RadioGroupPrimitive.Root
               aria-labelledby="lyric-view-label"
               value={lyricPrefs.view ?? ''}
               onValueChange={(v) => lyricPrefs.setView(v as LyricView)}
             >
               {LYRIC_VIEWS.map((o) => (
-                <label key={o.value} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+                <label key={o} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
                   <RadioGroupPrimitive.Item
-                    value={o.value}
+                    value={o}
                     className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-white/30 data-[state=checked]:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                   >
                     <RadioGroupPrimitive.Indicator className="block h-2 w-2 rounded-full bg-primary" />
                   </RadioGroupPrimitive.Item>
-                  {o.label}
+                  {t.lyricsPanel.view[o]}
                 </label>
               ))}
             </RadioGroupPrimitive.Root>
             {!lyricPrefs.view && (
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Until you choose, Japanese, Korean and Chinese songs also show romanized lines. Thai songs do not.
+                {t.settings.lyricsDefault}
               </p>
             )}
           </div>
@@ -129,25 +133,25 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
             <div className="space-y-3 border-t border-white/10 py-4">
               <div className="flex items-center justify-between gap-4">
                 <div className="space-y-1">
-                  <div className="text-sm font-medium">Bit-Perfect Audio (WASAPI)</div>
+                  <div className="text-sm font-medium">{t.settings.bitPerfect}</div>
                   {desktopApp() ? (
                     <p
                       className={cn('flex items-center gap-2 text-xs', audioBridge.exclusive && audioBridge.connected ? 'text-neon-green' : 'text-muted-foreground')}
                       role="status"
                     >
                       <span className={cn('h-2 w-2 shrink-0 rounded-full', audioBridge.exclusive && audioBridge.connected ? 'bg-neon-green' : 'bg-muted-foreground/50')} />
-                      {!audioBridge.connected ? 'Starting…' : audioBridge.exclusive ? 'Connected' : 'Off'}
+                      {!audioBridge.connected ? t.settings.starting : audioBridge.exclusive ? t.settings.connected : t.settings.off}
                     </p>
                   ) : (
                     <p className="text-xs leading-relaxed text-muted-foreground">
-                      Windows only. Needs the KodHard desktop app.{' '}
+                      {t.settings.windowsOnly}{' '}
                       <a
                         href="https://github.com/BossTheDev2209/karaoke-connect/releases/latest"
                         target="_blank"
                         rel="noopener noreferrer"
                         className="text-primary underline-offset-2 hover:underline"
                       >
-                        Get the Windows app
+                        {t.settings.getApp}
                       </a>
                     </p>
                   )}
@@ -156,13 +160,13 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                   <Switch
                     checked={audioBridge.exclusive && audioBridge.connected}
                     onCheckedChange={audioBridge.setExclusive}
-                    aria-label="Toggle bit-perfect audio"
+                    aria-label={t.settings.toggleBitPerfect}
                   />
                 )}
               </div>
               {desktopApp() && (
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  Sends the sound to your device untouched. Other apps go silent while it is on.
+                  {t.settings.bitPerfectHint}
                 </p>
               )}
             </div>
@@ -172,14 +176,14 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
             <div className="space-y-3 border-t border-white/10 py-4">
               <div className="flex items-center justify-between gap-4">
                 <div className="space-y-1">
-                  <div className="text-sm font-medium">Remove vocals</div>
+                  <div className="text-sm font-medium">{t.settings.removeVocals}</div>
                   <p className="text-xs leading-relaxed text-muted-foreground" role="status">{vocalsText}</p>
                   {vocalRemoval.enabled && engine?.state === 'ready' && engine.device && (
-                    <p className="text-xs text-muted-foreground">Using {engine.device}</p>
+                    <p className="text-xs text-muted-foreground">{t.settings.using(engine.device)}</p>
                   )}
                   {vocalRemoval.enabled && engine?.state === 'failed' && (
                     <Button variant="outline" size="sm" onClick={copyDetails}>
-                      {copied ? 'Copied' : 'Copy details'}
+                      {copied ? t.settings.copied : t.settings.copyDetails}
                     </Button>
                   )}
                 </div>
@@ -187,30 +191,30 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                   checked={vocalRemoval.enabled}
                   onCheckedChange={vocalRemoval.setEnabled}
                   disabled={vocalRemoval.needsUpdate}
-                  aria-label="Toggle vocal removal"
+                  aria-label={t.settings.toggleVocals}
                 />
               </div>
               {vocalRemoval.enabled && qualities.length > 0 && (
                 <div className="space-y-2">
-                  <div id="vocals-quality-label" className="text-xs text-muted-foreground">Quality</div>
+                  <div id="vocals-quality-label" className="text-xs text-muted-foreground">{t.settings.quality}</div>
                   <RadioGroupPrimitive.Root
                     aria-labelledby="vocals-quality-label"
                     value={vocalRemoval.quality}
                     onValueChange={(v) => vocalRemoval.setQuality(v as VocalQuality)}
                     className="space-y-2"
                   >
-                    {QUALITIES.filter((q) => qualities.includes(q.value)).map((q) => (
-                      <div key={q.value} className="flex items-start gap-3">
+                    {QUALITIES.filter((q) => qualities.includes(q)).map((q) => (
+                      <div key={q} className="flex items-start gap-3">
                         <RadioGroupPrimitive.Item
-                          id={`vocals-quality-${q.value}`}
-                          value={q.value}
+                          id={`vocals-quality-${q}`}
+                          value={q}
                           className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-white/30 data-[state=checked]:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                         >
                           <RadioGroupPrimitive.Indicator className="block h-2 w-2 rounded-full bg-primary" />
                         </RadioGroupPrimitive.Item>
-                        <label htmlFor={`vocals-quality-${q.value}`} className="cursor-pointer space-y-0.5">
-                          <span className="block text-sm font-medium">{q.name}</span>
-                          <span className="block text-xs text-muted-foreground">{q.hint}</span>
+                        <label htmlFor={`vocals-quality-${q}`} className="cursor-pointer space-y-0.5">
+                          <span className="block text-sm font-medium">{t.settings.qualities[q].name}</span>
+                          <span className="block text-xs text-muted-foreground">{t.settings.qualities[q].hint}</span>
                         </label>
                       </div>
                     ))}
@@ -222,13 +226,13 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
 
           {audioBridge?.active && onPitchChange && (
             <div className="flex items-center justify-between gap-4 border-t border-white/10 py-4">
-              <span className="text-xs text-muted-foreground">Pitch (semitones)</span>
+              <span className="text-xs text-muted-foreground">{t.settings.pitch}</span>
               <div className="flex items-center gap-2">
-                <Button variant="outline" size="icon" className="h-7 w-7" aria-label="Lower pitch" disabled={pitch <= -6} onClick={() => onPitchChange(pitch - 1)}>
+                <Button variant="outline" size="icon" className="h-7 w-7" aria-label={t.settings.lowerPitch} disabled={pitch <= -6} onClick={() => onPitchChange(pitch - 1)}>
                   <Minus className="h-3 w-3" />
                 </Button>
                 <span className="w-8 text-center text-sm tabular-nums" aria-live="polite">{pitch > 0 ? `+${pitch}` : pitch}</span>
-                <Button variant="outline" size="icon" className="h-7 w-7" aria-label="Raise pitch" disabled={pitch >= 6} onClick={() => onPitchChange(pitch + 1)}>
+                <Button variant="outline" size="icon" className="h-7 w-7" aria-label={t.settings.raisePitch} disabled={pitch >= 6} onClick={() => onPitchChange(pitch + 1)}>
                   <Plus className="h-3 w-3" />
                 </Button>
               </div>

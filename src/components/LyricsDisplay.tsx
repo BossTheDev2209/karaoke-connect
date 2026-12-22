@@ -26,13 +26,14 @@ import { useLyricPrefs } from '@/hooks/useLyricPrefs';
 import { useRomanized } from '@/hooks/useRomanized';
 import { LYRIC_VIEWS, lineViews, resolveView, type LyricView } from '@/lib/lyricViews';
 import { canRomanize, isThaiSong } from '@/lib/romanChunks';
+import { useT } from '@/lib/i18n';
 
 interface LyricsDisplayProps extends Partial<LyricsSearchProps> {
   lyrics: LyricLine[];
   currentLineIndex: number;
   currentTime: number;
   isLoading: boolean;
-  error: string | null;
+  error: 'notFound' | 'loadFailed' | null;
   isSynced?: boolean;
   source?: string | null;
   offset?: number;
@@ -104,6 +105,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   onPickLyrics,
   initialSearch,
 }) => {
+  const t = useT();
   const containerRef = useRef<HTMLDivElement>(null);
   const activeLineRef = useRef<HTMLDivElement>(null);
   const loadingProgress = useLoadingProgress(isLoading);
@@ -181,16 +183,16 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   const viewMenu = romanizable && (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className="rounded-full bg-background/30 px-2.5 text-xs" aria-label="Lyric display">
+        <Button variant="ghost" size="sm" className="rounded-full bg-background/30 px-2.5 text-xs" aria-label={t.lyricsPanel.display}>
           <Languages className="mr-1 h-3.5 w-3.5" />
-          {view === 'original' ? 'Original' : view === 'both' ? 'Both' : 'Romanized'}
+          {t.lyricsPanel.viewShort[view]}
           <ChevronDown className="ml-1 h-3 w-3" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="z-[70]">
         <DropdownMenuRadioGroup value={view} onValueChange={(v) => prefs.setView(v as LyricView)}>
           {LYRIC_VIEWS.map((o) => (
-            <DropdownMenuRadioItem key={o.value} value={o.value} className="min-h-11 text-sm">{o.label}</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem key={o} value={o} className="min-h-11 text-sm">{t.lyricsPanel.view[o]}</DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
@@ -209,7 +211,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
           </div>
         </div>
         <span className="text-xs text-muted-foreground tabular-nums">
-          Loading lyrics... {loadingProgress}%
+          {t.lyricsPanel.loading(loadingProgress)}
         </span>
       </div>
     );
@@ -219,11 +221,11 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
     return (
       <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-2">
         <Music className="w-6 h-6 opacity-50" />
-        <p className="text-sm">{error || 'No lyrics available'}</p>
+        <p className="text-sm">{error ? t.lyricsPanel[error] : t.lyricsPanel.none}</p>
         {onResearch && (
           <LyricsSearchPopover onResearch={onResearch} onPickLyrics={onPickLyrics} initialSearch={initialSearch}>
             <button type="button" className="text-xs font-medium text-primary underline-offset-2 hover:underline">
-              Wrong lyrics? Search again
+              {t.lyricsPanel.searchAgain}
             </button>
           </LyricsSearchPopover>
         )}
@@ -238,7 +240,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
             )}
           >
             <Subtitles className="w-3.5 h-3.5" />
-            {areCaptionsEnabled ? 'CC On' : 'Show YouTube CC'}
+            {areCaptionsEnabled ? t.lyricsPanel.captionsOn : t.lyricsPanel.showCaptions}
           </Button>
         )}
       </div>
@@ -252,12 +254,12 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
           const badgeClass = 'mr-auto rounded-full bg-white/5 px-2.5 py-1 text-xs text-muted-foreground';
           return onResearch ? (
             <LyricsSearchPopover onResearch={onResearch} onPickLyrics={onPickLyrics} initialSearch={initialSearch}>
-              <button type="button" className={cn(badgeClass, 'transition-colors hover:text-foreground')} title="Wrong lyrics? Search again">
-                Lyrics: {providerLabel}
+              <button type="button" className={cn(badgeClass, 'transition-colors hover:text-foreground')} title={t.lyricsPanel.searchAgain}>
+                {t.lyricsPanel.source(providerLabel)}
               </button>
             </LyricsSearchPopover>
           ) : (
-            <span className={badgeClass}>Lyrics: {providerLabel}</span>
+            <span className={badgeClass}>{t.lyricsPanel.source(providerLabel)}</span>
           );
         })()}
 
@@ -269,31 +271,31 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
             aria-expanded={timingOpen}
             onClick={() => setTimingOpen((open) => !open)}
           >
-            Lyrics off? Adjust
-            {offset !== 0 && <span className="ml-1 tabular-nums text-foreground">{offset > 0 ? '+' : ''}{offset.toFixed(1)}s</span>}
+            {t.lyricsPanel.adjust}
+            {offset !== 0 && <span className="ml-1 tabular-nums text-foreground">{t.lyricsPanel.seconds(`${offset > 0 ? '+' : ''}${offset.toFixed(1)}`)}</span>}
             <ChevronDown className={cn('ml-1 h-3 w-3 transition-transform', timingOpen && 'rotate-180')} />
           </Button>
         )}
         {onOffsetChange && isSynced && timingOpen && (
           <div className="order-last w-full pt-3">
             <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-xs font-medium text-foreground">Lyric timing</span>
+              <span className="text-xs font-medium text-foreground">{t.lyricsPanel.timing}</span>
               {offset !== 0 && (
                 <button
                   type="button"
                   onClick={() => onOffsetChange(0)}
                   className="text-xs font-medium text-primary transition-opacity hover:opacity-70"
                 >
-                  Reset
+                  {t.lyricsPanel.reset}
                 </button>
               )}
             </div>
             <p className="mb-2 text-center text-xs text-muted-foreground" aria-live="polite">
               {offset === 0
-                ? 'On time'
+                ? t.lyricsPanel.onTime
                 : offset < 0
-                  ? `Lyrics ${Math.abs(offset).toFixed(1)}s earlier`
-                  : `Lyrics ${offset.toFixed(1)}s later`}
+                  ? t.lyricsPanel.linesEarlier(Math.abs(offset).toFixed(1))
+                  : t.lyricsPanel.linesLater(offset.toFixed(1))}
             </p>
             <Slider
               value={[offset]}
@@ -301,12 +303,12 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
               max={5}
               step={0.1}
               onValueChange={([value]) => onOffsetChange(value)}
-              aria-label="Lyric timing: drag left for earlier, right for later"
-              getValueText={(value) => (value === 0 ? 'On time' : `${Math.abs(value).toFixed(1)} s ${value < 0 ? 'earlier' : 'later'}`)}
+              aria-label={t.lyricsPanel.timingSlider}
+              getValueText={(value) => (value === 0 ? t.lyricsPanel.onTime : (value < 0 ? t.lyricsPanel.valueEarlier : t.lyricsPanel.valueLater)(Math.abs(value).toFixed(1)))}
             />
             <div className="mt-1.5 flex justify-between text-xs uppercase tracking-wide text-muted-foreground">
-              <span>Earlier</span>
-              <span>Later</span>
+              <span>{t.lyricsPanel.earlier}</span>
+              <span>{t.lyricsPanel.later}</span>
             </div>
           </div>
         )}
@@ -320,7 +322,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
               'rounded-full px-2.5 text-xs',
               areCaptionsEnabled && 'bg-primary/10 text-primary'
             )}
-            title={areCaptionsEnabled ? 'Disable YouTube captions' : 'Enable YouTube captions'}
+            title={areCaptionsEnabled ? t.lyricsPanel.disableCaptions : t.lyricsPanel.enableCaptions}
           >
             <Subtitles className="mr-1 h-3.5 w-3.5" />
             CC
@@ -330,7 +332,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
         {viewMenu}
         {romajiError && view !== 'original' && (
           <span className="text-xs text-muted-foreground" title={romajiError}>
-            Romaji engine unavailable (kana only)
+            {t.lyricsPanel.kanaOnly}
           </span>
         )}
 
@@ -342,16 +344,16 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                 variant="ghost"
                 size="sm"
                 className="rounded-full bg-background/30 px-2.5 text-xs"
-                title="View full lyrics"
+                title={t.lyricsPanel.viewFull}
               >
                 <List className="w-3 h-3 mr-1" />
-                Full Lyrics
+                {t.lyricsPanel.full}
               </Button>
             </DialogTrigger>
             <DialogContent className="max-w-lg max-h-[80vh] overflow-hidden flex flex-col">
               <DialogHeader>
                 <DialogTitle className="flex items-center justify-between pr-8">
-                  <span>Full Lyrics</span>
+                  <span>{t.lyricsPanel.full}</span>
                   {viewMenu}
                 </DialogTitle>
               </DialogHeader>
@@ -376,15 +378,15 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
       {hasPlainLyrics ? (
         <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground gap-2 px-4 text-center">
           <Music className="w-6 h-6 opacity-50" />
-          <p className="text-sm">Sync not available for this song</p>
-          <p className="text-xs opacity-70">Open Full Lyrics to read the text</p>
+          <p className="text-sm">{t.lyricsPanel.noSync}</p>
+          <p className="text-xs opacity-70">{t.lyricsPanel.openFull}</p>
         </div>
       ) : (
         <div
           ref={containerRef}
           className="scrollbar-hide flex-1 overflow-y-auto px-2 py-4"
         >
-          <div className="space-y-1 text-center" role="listbox" aria-label="Lyric lines. Choosing one jumps there.">
+          <div className="space-y-1 text-center" role="listbox" aria-label={t.lyricsPanel.lines}>
             {lyrics.map((line, index) => {
               const isActive = index === currentLineIndex && phase?.kind !== 'break' && phase?.kind !== 'over';
               const isPast = index <= currentLineIndex && !isActive;
@@ -432,10 +434,10 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
 
       {jump && (
         <div role="status" className="flex items-center justify-center gap-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-          Jumped to another line
+          {t.lyricsPanel.jumped}
           <Button variant="outline" size="sm" className="rounded-full text-xs" onClick={undoJump}>
             <Undo2 className="mr-1 h-3.5 w-3.5" />
-            Undo
+            {t.undo}
           </Button>
         </div>
       )}

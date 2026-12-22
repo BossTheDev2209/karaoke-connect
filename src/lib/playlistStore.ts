@@ -1,4 +1,5 @@
 import { Song } from '@/types/karaoke';
+import { strings } from '@/lib/i18n';
 
 export interface SavedPlaylist {
   id: string;
@@ -10,7 +11,7 @@ export interface SavedPlaylist {
 
 const PLAYLIST_STORAGE_KEY = 'karaoke_playlists';
 
-const playlistName = (name: string) => name.trim() || 'Untitled playlist';
+const playlistName = (name: string) => name.trim() || strings().playlist.untitled;
 
 const isSong = (value: unknown): value is Song => {
   if (!value || typeof value !== 'object') return false;

@@ -2,6 +2,7 @@ import React from 'react';
 import { Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { ImportState } from '@/hooks/usePlaylistImport';
+import { useT } from '@/lib/i18n';
 
 interface PlaylistImportStatusProps {
   state: ImportState;
@@ -13,9 +14,8 @@ interface PlaylistImportStatusProps {
 // The server reads at most this many songs from one playlist.
 const IMPORT_LIMIT = 100;
 
-const songsLabel = (n: number) => `${n} ${n === 1 ? 'song' : 'songs'}`;
-
 export const PlaylistImportStatus: React.FC<PlaylistImportStatusProps> = ({ state, onCancel, onUndo, onDismiss }) => {
+  const t = useT();
   if (state.status === 'idle') return null;
 
   const closeButton = (
@@ -24,7 +24,7 @@ export const PlaylistImportStatus: React.FC<PlaylistImportStatusProps> = ({ stat
       size="icon"
       className="h-11 w-11 shrink-0 rounded-full text-muted-foreground"
       onClick={onDismiss}
-      aria-label="Close playlist import message"
+      aria-label={t.importing.closeMessage}
     >
       <X className="h-4 w-4" />
     </Button>
@@ -35,9 +35,9 @@ export const PlaylistImportStatus: React.FC<PlaylistImportStatusProps> = ({ stat
       {state.status === 'reading' && (
         <div className="flex items-center gap-2 text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
-          <span className="flex-1">Reading playlist…</span>
+          <span className="flex-1">{t.importing.reading}</span>
           <Button variant="ghost" size="sm" className="h-11 rounded-full" onClick={onCancel}>
-            Cancel
+            {t.cancel}
           </Button>
         </div>
       )}
@@ -47,10 +47,10 @@ export const PlaylistImportStatus: React.FC<PlaylistImportStatusProps> = ({ stat
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <p className="truncate font-semibold text-foreground">{state.name}</p>
-              <p className="text-xs text-muted-foreground">{state.done} of {state.count}</p>
+              <p className="text-xs text-muted-foreground">{t.importing.progress(state.done, state.count)}</p>
             </div>
             <Button variant="ghost" size="sm" className="h-11 rounded-full text-muted-foreground" onClick={onCancel}>
-              Cancel
+              {t.cancel}
             </Button>
           </div>
           <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/10">
@@ -66,11 +66,11 @@ export const PlaylistImportStatus: React.FC<PlaylistImportStatusProps> = ({ stat
         <>
           <div className="flex items-center gap-2">
             <p className="min-w-0 flex-1 text-foreground">
-              Added {songsLabel(state.added)} from <span className="font-semibold">{state.name}</span>
+              {t.importing.addedFrom(state.added)} <span className="font-semibold">{state.name}</span>
             </p>
             {state.added > 0 && (
               <Button variant="ghost" size="sm" className="h-11 rounded-full" onClick={onUndo}>
-                Undo
+                {t.undo}
               </Button>
             )}
             {closeButton}
@@ -78,7 +78,7 @@ export const PlaylistImportStatus: React.FC<PlaylistImportStatusProps> = ({ stat
           {state.missed.length > 0 && (
             <details className="mt-2">
               <summary className="cursor-pointer py-1 text-xs text-muted-foreground">
-                {state.missed.length} {state.missed.length === 1 ? 'song' : 'songs'} not found
+                {t.importing.missed(state.missed.length)}
               </summary>
               <ul className="mt-1 max-h-32 space-y-0.5 overflow-y-auto text-xs text-muted-foreground">
                 {state.missed.map((title, i) => (
@@ -88,7 +88,7 @@ export const PlaylistImportStatus: React.FC<PlaylistImportStatusProps> = ({ stat
             </details>
           )}
           {state.total > IMPORT_LIMIT && (
-            <p className="mt-2 text-xs text-muted-foreground">Only the first {IMPORT_LIMIT} songs are imported.</p>
+            <p className="mt-2 text-xs text-muted-foreground">{t.importing.limit(IMPORT_LIMIT)}</p>
           )}
         </>
       )}
@@ -96,9 +96,9 @@ export const PlaylistImportStatus: React.FC<PlaylistImportStatusProps> = ({ stat
       {state.status === 'error' && (
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
-            <p className="text-destructive">{state.message}</p>
+            <p className="text-destructive">{state.reason === 'unsupportedLink' ? t.playlist.unsupportedLink : t.importing[state.reason]}</p>
             {state.added > 0 && (
-              <p className="mt-1 text-xs text-muted-foreground">{songsLabel(state.added)} added before it stopped.</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t.importing.addedBeforeStop(state.added)}</p>
             )}
           </div>
           {closeButton}

@@ -153,10 +153,9 @@ describe('counts and announcements', () => {
     expect(stageAnnouncement(list, 1, 190, 200, true)).toBeNull();
     expect(stageAnnouncement(list, 0, 3, 200, false)).toBeNull();
   });
-  it('says You for the local user and keeps the stamped name of someone who left', () => {
-    expect(singerName(song('a'), [], 'u')).toBe('You');
-    expect(singerName({ ...song('a'), addedByName: 'Mai' }, [], 'me')).toBe('Mai');
-    expect(singerName(song('a'), [], 'me')).toBeUndefined();
+  it('keeps the stamped name of someone who left', () => {
+    expect(singerName({ ...song('a'), addedByName: 'Mai' }, [])).toBe('Mai');
+    expect(singerName(song('a'), [])).toBeUndefined();
   });
 });
 

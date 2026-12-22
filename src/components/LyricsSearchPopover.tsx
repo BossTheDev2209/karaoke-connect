@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { lookupLrclib, parseLrclibInput, type LrclibTrack } from '@/lib/lrclib';
+import { useT } from '@/lib/i18n';
 
 export interface LyricsSearchProps {
   /** Re-run the automatic search, optionally forcing one provider. */
@@ -13,7 +14,7 @@ export interface LyricsSearchProps {
 }
 
 const PROVIDER_CHOICES: { value: string | undefined; label: string }[] = [
-  { value: undefined, label: 'Auto' },
+  { value: undefined, label: '' }, // "Auto", from the dictionary
   { value: 'lyricsplus', label: 'LyricsPlus' },
   { value: 'apple', label: 'Apple Music' },
   { value: 'lrcmux', label: 'lrcmux' },
@@ -29,17 +30,18 @@ export const LyricsSearchPopover: React.FC<LyricsSearchProps & { children: React
   onPickLyrics,
   initialSearch,
 }) => {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [results, setResults] = useState<LrclibTrack[]>([]);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<'hint' | 'searching' | 'none' | 'noResponse' | null>(null);
   const requestRef = useRef<AbortController | null>(null);
 
   // Reset on open and on song change, and drop any request so it can't land on the wrong song.
   useEffect(() => {
     setText(initialSearch ?? '');
     setResults([]);
-    setMessage('');
+    setMessage(null);
     return () => requestRef.current?.abort();
   }, [open, initialSearch]);
 
@@ -52,22 +54,22 @@ export const LyricsSearchPopover: React.FC<LyricsSearchProps & { children: React
     e.preventDefault();
     const input = parseLrclibInput(text);
     if (!input) {
-      setMessage('Type a song name, or paste an LRCLIB track link.');
+      setMessage('hint');
       return;
     }
     requestRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
     setResults([]);
-    setMessage('Searching…');
+    setMessage('searching');
     try {
       const found = await lookupLrclib(input, controller.signal);
       if (controller.signal.aborted) return;
       if ('id' in input && found[0]) return pick(found[0]); // a pasted link is already the choice
       setResults(found);
-      setMessage(found.length ? '' : 'No lyrics found on LRCLIB.');
+      setMessage(found.length ? null : 'none');
     } catch {
-      if (!controller.signal.aborted) setMessage('LRCLIB did not respond. Try again.');
+      if (!controller.signal.aborted) setMessage('noResponse');
     }
   };
 
@@ -76,14 +78,14 @@ export const LyricsSearchPopover: React.FC<LyricsSearchProps & { children: React
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] space-y-3">
         <form onSubmit={submit} className="space-y-1">
-          <label htmlFor="lyrics-search" className="text-xs font-medium">Search LRCLIB or paste a link</label>
+          <label htmlFor="lyrics-search" className="text-xs font-medium">{t.lyricSearch.label}</label>
           <div className="flex gap-1">
             <Input id="lyrics-search" value={text} onChange={(e) => setText(e.target.value)} />
-            <Button type="submit" size="sm">Search</Button>
+            <Button type="submit" size="sm">{t.search}</Button>
           </div>
         </form>
 
-        <p role="status" className="text-xs text-muted-foreground empty:hidden">{message}</p>
+        <p role="status" className="text-xs text-muted-foreground empty:hidden">{message && t.lyricSearch[message]}</p>
 
         {results.length > 0 && (
           <ul className="max-h-60 space-y-1 overflow-y-auto">
@@ -96,7 +98,7 @@ export const LyricsSearchPopover: React.FC<LyricsSearchProps & { children: React
                 >
                   <span className="block truncate text-sm font-medium">{track.trackName}</span>
                   <span className="block truncate text-xs opacity-70">
-                    {[track.syncedLyrics ? 'Synced' : 'Plain', formatDuration(track.duration), track.artistName, track.albumName]
+                    {[track.syncedLyrics ? t.lyricSearch.synced : t.lyricSearch.plain, formatDuration(track.duration), track.artistName, track.albumName]
                       .filter(Boolean)
                       .join(' · ')}
                   </span>
@@ -107,11 +109,11 @@ export const LyricsSearchPopover: React.FC<LyricsSearchProps & { children: React
         )}
 
         <div className="space-y-1 border-t border-border/60 pt-2">
-          <p className="text-xs text-muted-foreground">Or search automatically again</p>
-          <div role="group" aria-label="Automatic search provider" className="flex flex-wrap gap-1">
+          <p className="text-xs text-muted-foreground">{t.lyricSearch.again}</p>
+          <div role="group" aria-label={t.lyricSearch.providers} className="flex flex-wrap gap-1">
             {PROVIDER_CHOICES.map((choice) => (
               <Button
-                key={choice.label}
+                key={choice.value ?? 'auto'}
                 type="button"
                 size="sm"
                 variant="outline"
@@ -121,7 +123,7 @@ export const LyricsSearchPopover: React.FC<LyricsSearchProps & { children: React
                   setOpen(false);
                 }}
               >
-                {choice.label}
+                {choice.label || t.lyricSearch.auto}
               </Button>
             ))}
           </div>

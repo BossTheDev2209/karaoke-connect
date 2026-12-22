@@ -6,7 +6,8 @@ interface UseLyricsReturn {
   lyrics: LyricLine[];
   currentLineIndex: number;
   isLoading: boolean;
-  error: string | null;
+  /** A key of the dictionary's `lyricsPanel` words. */
+  error: 'notFound' | 'loadFailed' | null;
   offset: number;
   setOffset: (offset: number) => void;
   isSynced: boolean;
@@ -23,7 +24,7 @@ export const useLyrics = (
 ): UseLyricsReturn => {
   const [lyrics, setLyrics] = useState<LyricLine[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<'notFound' | 'loadFailed' | null>(null);
   const [isSynced, setIsSynced] = useState(false);
   const [source, setSource] = useState<string | null>(null);
   // Offset in seconds: positive = lyrics delayed (for lyrics ahead of audio)
@@ -51,7 +52,7 @@ export const useLyrics = (
     if (preloadedData && preloadedData.status === 'not_found') {
       setLyrics([]);
       setIsSynced(false);
-      setError('No lyrics found');
+      setError('notFound');
       setIsLoading(false);
       return;
     }
@@ -60,7 +61,7 @@ export const useLyrics = (
     if (preloadedData && preloadedData.status === 'error') {
       setLyrics([]);
       setIsSynced(false);
-      setError('Could not load lyrics');
+      setError('loadFailed');
       setIsLoading(false);
       return;
     }

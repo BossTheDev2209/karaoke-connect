@@ -108,8 +108,8 @@
     font-weight: 400;
   }
 
-  /* Better Thai text rendering */
-  :lang(th) {
+  /* Better Thai text rendering. Not the whole page: the Thai interface keeps the layout's own line heights. */
+  :lang(th):not(html, html[lang='th'] *) {
     line-height: 1.8;
   }
 
@@ -467,6 +467,12 @@
     }
   }
 }
+
+/* Thai interface: room for the vowels and tone marks above and below, and no letter-spacing. */
+html:lang(th) body { line-height: 1.65; }
+html:lang(th) :is(.truncate, .line-clamp-2) { line-height: 1.65; }
+html:lang(th) h1 { line-height: 1.25; letter-spacing: 0; }
+html:lang(th) .uppercase:is(.tracking-wide, .tracking-wider) { letter-spacing: 0; }
 
 /* Landing page stage scene: its lyric sizes follow the picture. */
 .landing-stage { container-type: inline-size; }

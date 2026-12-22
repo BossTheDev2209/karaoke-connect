@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { YouTubeSearchResult, YouTubeChannel, Song } from '@/types/karaoke';
 import { cn } from '@/lib/utils';
+import { strings, useT } from '@/lib/i18n';
 import { useTheme } from '@/contexts/ThemeContext';
 import { toast } from '@/hooks/use-toast';
 import { parsePlaylistLink } from '@/lib/playlistImport';
@@ -58,6 +59,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   originals = false,
   onPlaylistLink,
 }) => {
+  const t = useT();
   const { karaokeFilter, setKaraokeFilter } = useTheme();
   const filterMode = originals ? 'vocalsRemoved' : 'normal';
   const karaokeOn = karaokeFilter[filterMode];
@@ -69,7 +71,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   const [activeTab, setActiveTab] = useState<SearchTab>('songs');
   const [selectedChannel, setSelectedChannel] = useState<YouTubeChannel | null>(null);
   const [channelVideos, setChannelVideos] = useState<YouTubeSearchResult[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [addedVideoIds, setAddedVideoIds] = useState<Set<string>>(() => new Set());
@@ -94,7 +96,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
 
     setAddedVideoIds(new Set());
     setIsLoading(true);
-    setError(null);
+    setError(false);
     setHasSearched(true);
     setIsOpen(true);
     setSelectedChannel(null);
@@ -122,7 +124,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
       console.error('Search error:', err);
       setResults([]);
       setChannels([]);
-      setError("Couldn't load results. Check your connection and try again.");
+      setError(true);
     } finally {
       setIsLoading(false);
     }
@@ -156,7 +158,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
         !voiceErrorToastShownRef.current
       ) {
         voiceErrorToastShownRef.current = true;
-        toast({ title: 'Mic blocked', description: 'Allow microphone access to use voice search.' });
+        toast({ title: strings().songSearch.micBlocked, description: strings().songSearch.micAllow });
       }
     };
     recognition.onend = () => {
@@ -174,7 +176,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
       setIsListening(false);
       if (!voiceErrorToastShownRef.current) {
         voiceErrorToastShownRef.current = true;
-        toast({ title: 'Voice search unavailable', description: 'Try typing the search instead.' });
+        toast({ title: strings().songSearch.voiceUnavailable, description: strings().songSearch.typeInstead });
       }
     }
   };
@@ -239,7 +241,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
     setQuery('');
     setResults([]);
     setChannels([]);
-    setError(null);
+    setError(false);
     setHasSearched(false);
     setAddedVideoIds(new Set());
   };
@@ -250,7 +252,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
     setChannels([]);
     setSelectedChannel(null);
     setChannelVideos([]);
-    setError(null);
+    setError(false);
     setHasSearched(false);
   };
 
@@ -258,7 +260,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   const hasResults = activeTab === 'songs' 
     ? videosToShow.length > 0 
     : (selectedChannel ? channelVideos.length > 0 : channels.length > 0);
-  const showResults = isOpen && (hasResults || isLoading || error !== null || hasSearched);
+  const showResults = isOpen && (hasResults || isLoading || error || hasSearched);
   // In the room panel, open results take the queue's place (see [data-search-open] in index.css).
   const ownsPanel = showResults && resultsPlacement === 'inline' && !fill;
 
@@ -292,11 +294,11 @@ export const SongSearch: React.FC<SongSearchProps> = ({
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               ref={inputRef}
-              aria-label={activeTab === 'songs' ? 'Search songs' : 'Search artists'}
+              aria-label={activeTab === 'songs' ? t.songSearch.songsLabel : t.songSearch.artistsLabel}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-              placeholder={activeTab === 'songs' ? "Search for songs..." : "Search for artists..."}
+              placeholder={activeTab === 'songs' ? t.songSearch.songsPlaceholder : t.songSearch.artistsPlaceholder}
               enterKeyHint="search"
               inputMode="search"
               className="rounded-xl border-border bg-background/55 pl-10 text-base md:text-base"
@@ -309,9 +311,9 @@ export const SongSearch: React.FC<SongSearchProps> = ({
               size="icon"
               onClick={handleVoiceSearch}
               className="h-11 w-11 shrink-0 rounded-xl"
-              aria-label={isListening ? 'Stop voice search' : 'Start voice search'}
+              aria-label={isListening ? t.songSearch.stopVoice : t.songSearch.startVoice}
               aria-pressed={isListening}
-              title={isListening ? 'Stop voice search' : 'Start voice search'}
+              title={isListening ? t.songSearch.stopVoice : t.songSearch.startVoice}
             >
               <Mic className={cn('h-4 w-4', isListening && 'text-primary motion-safe:animate-pulse')} />
             </Button>
@@ -321,7 +323,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
             disabled={isLoading}
             className="h-11 shrink-0"
           >
-            {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Search'}
+            {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : t.search}
           </Button>
         </div>
 
@@ -338,7 +340,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
             )}
           >
             <Music className="w-3.5 h-3.5" />
-            Songs
+            {t.songSearch.songsTab}
           </button>
           <button
             onClick={() => handleTabChange('artists')}
@@ -351,12 +353,12 @@ export const SongSearch: React.FC<SongSearchProps> = ({
             )}
           >
             <User className="w-3.5 h-3.5" />
-            Artists
+            {t.songSearch.artistsTab}
           </button>
           <button
             onClick={() => setKaraokeFilter(filterMode, !karaokeOn)}
             aria-pressed={karaokeOn}
-            title="Surface karaoke / instrumental versions first"
+            title={t.songSearch.karaokeHint}
             className={cn(
               'ml-auto flex min-h-11 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors',
               karaokeOn
@@ -365,7 +367,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
             )}
           >
             {karaokeOn ? <Check className="w-3.5 h-3.5" /> : <Mic2 className="w-3.5 h-3.5" />}
-            Karaoke
+            {t.songSearch.karaoke}
           </button>
         </div>
       </div>
@@ -381,24 +383,24 @@ export const SongSearch: React.FC<SongSearchProps> = ({
             {selectedChannel ? (
               <Button variant="ghost" size="sm" onClick={handleBackToChannels} className="text-muted-foreground">
                 <ArrowLeft className="w-4 h-4" />
-                Back to artists
+                {t.songSearch.backToArtists}
               </Button>
             ) : ownsPanel ? (
               <Button variant="ghost" size="sm" onClick={handleClose}>
                 <ArrowLeft className="w-4 h-4" />
-                Back to queue
+                {t.songSearch.backToQueue}
               </Button>
             ) : (
               <span className="px-2 text-sm text-muted-foreground">
-                {activeTab === 'songs' ? `${results.length} songs` : `${channels.length} artists`}
+                {activeTab === 'songs' ? t.songs(results.length) : t.artists(channels.length)}
               </span>
             )}
             {ownsPanel && !selectedChannel ? (
               <span className="px-2 text-sm text-muted-foreground">
-                {activeTab === 'songs' ? `${results.length} songs` : `${channels.length} artists`}
+                {activeTab === 'songs' ? t.songs(results.length) : t.artists(channels.length)}
               </span>
             ) : (
-              <Button variant="ghost" size="icon" onClick={handleClose} aria-label="Close results">
+              <Button variant="ghost" size="icon" onClick={handleClose} aria-label={t.songSearch.closeResults}>
                 <X className="w-4 h-4" />
               </Button>
             )}
@@ -415,7 +417,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
               <div>
                 <p className="font-semibold">{selectedChannel.title}</p>
                 <p className="text-xs text-muted-foreground">
-                  {selectedChannel.subscriberCount} subscribers • {selectedChannel.videoCount} videos
+                  {t.songSearch.subscribers(selectedChannel.subscriberCount)} • {t.songSearch.videos(Number(selectedChannel.videoCount))}
                 </p>
               </div>
             </div>
@@ -428,10 +430,10 @@ export const SongSearch: React.FC<SongSearchProps> = ({
               </div>
             )}
             {!isLoading && error && (
-              <div className="px-3 py-6 text-center text-sm text-destructive">{error}</div>
+              <div className="px-3 py-6 text-center text-sm text-destructive">{t.songSearch.failed}</div>
             )}
             {!isLoading && !error && hasSearched && !hasResults && (
-              <div className="px-3 py-6 text-center text-sm text-muted-foreground">No matches found.</div>
+              <div className="px-3 py-6 text-center text-sm text-muted-foreground">{t.songSearch.noMatches}</div>
             )}
             {/* Show channels list */}
             {activeTab === 'artists' && !selectedChannel && channels.map((channel) => (
@@ -453,7 +455,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium truncate">{channel.title}</p>
                   <p className="text-xs text-muted-foreground">
-                    {channel.subscriberCount} subscribers
+                    {t.songSearch.subscribers(channel.subscriberCount)}
                   </p>
                   {channel.description && (
                     <p className="text-xs text-muted-foreground truncate mt-0.5">
@@ -473,7 +475,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
                 <button
                   key={result.videoId}
                   onClick={() => handleAddSong(result)}
-                  aria-label={isAdded ? `Added ${result.title}. Add again` : `Add ${result.title} to queue`}
+                  aria-label={isAdded ? t.songSearch.addedAgain(result.title) : t.songSearch.add(result.title)}
                   className={cn(
                     'w-full flex items-center gap-3 p-2 rounded-lg transition-colors',
                     'hover:bg-muted/50 text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
@@ -499,7 +501,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
                     {isAdded ? (
                       <span className="flex items-center gap-1 text-xs font-semibold text-[hsl(var(--success))]">
                         <Check className="w-5 h-5" />
-                        Added
+                        {t.songSearch.added}
                       </span>
                     ) : (
                       <Plus className="w-5 h-5 text-[hsl(var(--success))] opacity-60 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none" />

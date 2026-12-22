@@ -3,10 +3,10 @@ import { connectionStatus } from './connectionStatus';
 
 describe('connectionStatus', () => {
   it('reports a live state when connected', () => {
-    expect(connectionStatus(true)).toEqual({ label: 'Live', tone: 'ok' });
+    expect(connectionStatus(true)).toEqual({ label: 'live', tone: 'ok' });
   });
 
   it('reports a reconnecting state when disconnected', () => {
-    expect(connectionStatus(false)).toEqual({ label: 'Reconnecting', tone: 'bad' });
+    expect(connectionStatus(false)).toEqual({ label: 'reconnecting', tone: 'bad' });
   });
 });

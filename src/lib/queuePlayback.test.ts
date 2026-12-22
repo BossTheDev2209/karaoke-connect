@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { removeSongFromQueue, removeSongsFromQueue } from './queuePlayback';
+import { queueSingerName, removeSongFromQueue, removeSongsFromQueue, singerName } from './queuePlayback';
 import type { Song } from '@/types/karaoke';
 
 const song = (id: string): Song => ({
@@ -10,6 +10,21 @@ const song = (id: string): Song => ({
   thumbnail: '',
   duration: '3:00',
   addedBy: 'user',
+});
+
+describe('singer names', () => {
+  const own = { ...song('a'), addedByName: 'บอส' };
+  const users = [{ id: 'user', nickname: 'บอส', avatarId: '', isSpeaking: false }];
+
+  it('shows the real name on shared screens, also for your own song', () => {
+    expect(singerName(own, users)).toBe('บอส');
+    expect(singerName(song('b'), users)).toBe('บอส');
+  });
+
+  it('says You only in your own queue list', () => {
+    expect(queueSingerName(own, users, 'user', 'You')).toBe('You');
+    expect(queueSingerName(own, users, 'someone-else', 'You')).toBe('บอส');
+  });
 });
 
 describe('removeSongFromQueue', () => {

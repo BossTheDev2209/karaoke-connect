@@ -1,5 +1,6 @@
 import { KARAOKE_PROVIDERS } from '../../supabase/functions/youtube-search/karaokeRank';
 import type { Song } from '@/types/karaoke';
+import { strings } from '@/lib/i18n';
 
 export const VOCALS_POLL_MS = 1000;
 /** A cold song that takes longer than this starts with its vocals and loses them once they are removed. */
@@ -49,17 +50,18 @@ export function isVocalsPending(song: Song | undefined, reply: VocalsReply | nul
 /** One line for the settings panel, or null when there is nothing to say. */
 export function vocalsLabel(song: Song | undefined, reply: VocalsReply | null): string | null {
   if (!song) return null;
-  if (isBackingTrack(song)) return 'This video already has no vocals';
+  const t = strings().vocals;
+  if (isBackingTrack(song)) return t.alreadyNone;
   const s = reply?.songs[song.videoId];
   const e = reply?.engine;
-  const slow = e?.slow ? ' (slow on this PC)' : '';
-  if (s?.state === 'ready') return 'Vocals removed';
-  if (s?.state === 'live') return `Vocals removed, finishing the rest ${Math.floor((s.progress ?? 0) * 100)}%${slow}`;
-  if (s?.state === 'failed') return `Playing the original: ${s.error ?? 'vocal removal failed'}`;
-  if (e?.state === 'failed') return `Vocal removal could not start: ${e.error ?? 'unknown error'}`;
-  if (reply?.modelProgress != null) return `Downloading the vocal model ${Math.floor(reply.modelProgress * 100)}%`;
-  if (e?.state === 'starting') return 'Starting the vocal engine…';
+  const slow = e?.slow ? t.slow : '';
+  if (s?.state === 'ready') return t.removed;
+  if (s?.state === 'live') return `${t.finishing(Math.floor((s.progress ?? 0) * 100))}${slow}`;
+  if (s?.state === 'failed') return t.playingOriginal(s.error ?? t.failed);
+  if (e?.state === 'failed') return t.couldNotStart(e.error ?? t.unknown);
+  if (reply?.modelProgress != null) return t.downloading(Math.floor(reply.modelProgress * 100));
+  if (e?.state === 'starting') return t.startingEngine;
   if (!s) return null;
-  if (s.state === 'working') return s.progress ? `Removing vocals ${Math.floor(s.progress * 100)}%${slow}` : `Loading the song…${slow}`;
-  return 'Waiting…';
+  if (s.state === 'working') return `${s.progress ? t.removing(Math.floor(s.progress * 100)) : t.loadingSong}${slow}`;
+  return t.waiting;
 }

@@ -1,10 +1,11 @@
+import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 /** Three dots that fill as an instrumental break passes. Sized by the surrounding font size. */
 export const BreakDots = ({ progress, className }: { progress: number; className?: string }) => {
   const stepped = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   return (
-    <span role="img" aria-label="Instrumental break" className={cn('flex justify-center gap-[0.4em]', className)}>
+    <span role="img" aria-label={useT().instrumentalBreak} className={cn('flex justify-center gap-[0.4em]', className)}>
       {[0, 1, 2].map((i) => {
         const fill = Math.min(1, Math.max(0, progress * 3 - i));
         return (

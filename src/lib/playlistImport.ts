@@ -1,9 +1,8 @@
 export { parsePlaylistLink } from '../../supabase/functions/playlist-import/link';
 import type { Song, YouTubeSearchResult } from '@/types/karaoke';
+import { strings } from '@/lib/i18n';
 
 export const CHUNK = 10;
-
-export const UNSUPPORTED_LINK_MESSAGE = 'That link is not a Spotify, YouTube or Apple Music playlist.';
 
 interface ImportTrack { title: string; artist: string; durationSec: number }
 export interface ImportReply { error?: string; name?: string; total?: number; tracks?: ImportTrack[]; songs?: (YouTubeSearchResult | null)[] }
@@ -37,7 +36,7 @@ export async function importPlaylist(o: ImportOptions): Promise<ImportResult> {
     return reply;
   };
   const head = await ask({ url: o.url });
-  const name = head.name || 'Playlist';
+  const name = head.name || strings().playlist.fallbackName;
   const result: ImportResult = { name, songs: [], missed: [], total: head.total ?? 0 };
   const add = (found: (YouTubeSearchResult | null)[], done: number) => {
     const songs = found.filter((v): v is YouTubeSearchResult => !!v).map((v) => toSong(v, o.userId));

@@ -104,8 +104,12 @@ const insertAt = (queue: Song[], index: number, song: Song): Song[] => [
 ];
 
 // The name stamped on the song outlives the singer's visit; the user id does not.
-export const singerName = (song: Song, users: User[], userId: string): string | undefined =>
-  song.addedBy === userId ? 'You' : song.addedByName || users.find((u) => u.id === song.addedBy)?.nickname;
+export const singerName = (song: Song, users: User[]): string | undefined =>
+  song.addedByName || users.find((u) => u.id === song.addedBy)?.nickname;
+
+// The name in the queue list, which one person reads on their own device. Shared screens use singerName.
+export const queueSingerName = (song: Song, users: User[], userId: string, you: string): string | undefined =>
+  song.addedBy === userId ? you : singerName(song, users);
 
 export const upcomingCount = (queue: Song[], currentIndex: number): number =>
   Math.max(0, queue.length - currentIndex - 1);

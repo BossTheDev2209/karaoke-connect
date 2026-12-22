@@ -7,6 +7,7 @@ import { lineViews, resolveView } from '@/lib/lyricViews';
 import { isThaiSong } from '@/lib/romanChunks';
 import { BreakDots } from '@/components/BreakDots';
 import { lyricPhase } from '@/lib/lyricBreak';
+import { useT } from '@/lib/i18n';
 
 interface SingLyricsProps {
   lyrics: LyricLine[];
@@ -16,6 +17,7 @@ interface SingLyricsProps {
 }
 
 const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyricsProps) => {
+  const t = useT();
   const activeLine = lyrics[currentLineIndex];
   const previousLine = lyrics[currentLineIndex - 1];
   const nextLine = lyrics[currentLineIndex + 1];
@@ -34,7 +36,7 @@ const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyric
     return (
       <div className="mx-auto flex max-w-[min(94cqw,90rem)] flex-col items-center gap-[min(1.25rem,2.5cqh)] px-6 text-center">
         <p className="text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-white/45">
-          Get ready…
+          {t.lyricsPanel.getReady}
         </p>
         {phase.kind === 'break' && <BreakDots progress={phase.progress} className="text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] text-white" />}
         <p className="text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] font-semibold leading-[1.45] text-white/70 [text-wrap:balance]">
@@ -42,7 +44,7 @@ const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyric
         </p>
         <div className="min-h-14">
           {phase.kind === 'line' && startsIn > 0 && startsIn <= 3 && (
-            <div className="mt-4 flex justify-center gap-2" aria-label="First lyric line starting soon">
+            <div className="mt-4 flex justify-center gap-2" aria-label={t.lyricsPanel.firstSoon}>
               {[3, 2, 1].map((second) => (
                 <span key={second} className={cn('h-1.5 w-1.5 rounded-full', startsIn <= second ? 'bg-primary' : 'bg-white/20')} />
               ))}
@@ -54,7 +56,7 @@ const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyric
   }
 
   if (!activeLine) {
-    return <p className="text-center text-lg text-white/45">Timed lyrics unavailable.</p>;
+    return <p className="text-center text-lg text-white/45">{t.lyricsPanel.noTimed}</p>;
   }
 
   if (phase.kind === 'over') return null;
@@ -82,7 +84,7 @@ const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyric
           {show(nextLine) ?? ' '}
         </p>
         {nextLineStartsIn !== null && nextLineStartsIn > 0 && nextLineStartsIn <= 3 && (
-          <div className="mt-4 flex justify-center gap-2" aria-label="Next lyric line starting soon">
+          <div className="mt-4 flex justify-center gap-2" aria-label={t.lyricsPanel.nextSoon}>
             {[3, 2, 1].map((second) => (
               <span key={second} className={cn('h-1.5 w-1.5 rounded-full', nextLineStartsIn <= second ? 'bg-primary' : 'bg-white/20')} />
             ))}

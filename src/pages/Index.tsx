@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { StageBackground } from '@/components/StageBackground';
 import { OutlineLine } from '@/components/KaraokeLine';
+import { LanguageSwitch } from '@/components/LanguageSwitch';
+import { useT } from '@/lib/i18n';
 
 // A made-up line, never a real lyric. Each pair is [sung, still to sing].
 const LINE = ['ไมค์อยู่ในมือ ', 'เพื่อนรออยู่ข้างจอ'];
@@ -14,10 +16,10 @@ const HalfSung = ({ parts: [sung, rest] }: { parts: string[] }) => (
 );
 
 /** What the room's screen looks like mid-line: a backing picture with the words on it. */
-const StageScene = () => (
+const StageScene = ({ label }: { label: string }) => (
   <div
     role="img"
-    aria-label="The stage screen: a Thai lyric line, half sung, with its romanized words below"
+    aria-label={label}
     className="landing-stage relative aspect-video w-full overflow-hidden rounded-xl border border-white/10"
   >
     <svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full" aria-hidden="true">
@@ -42,7 +44,9 @@ const StageScene = () => (
   </div>
 );
 
-const Index = () => (
+const Index = () => {
+  const t = useT();
+  return (
   <div className="relative isolate min-h-dvh overflow-hidden">
     <StageBackground />
     <main className="mx-auto flex min-h-dvh w-full max-w-7xl flex-col px-5 py-5 sm:px-10 sm:py-8">
@@ -51,33 +55,34 @@ const Index = () => (
           <Mic2 className="h-4 w-4 text-primary" />
           KodHard
         </span>
-        {/* Top right is kept free for the Thai / English switch. */}
+        <LanguageSwitch />
       </header>
 
       <div className="grid flex-1 content-center items-center gap-10 py-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-12">
         <section>
           <h1 className="text-[clamp(3.25rem,7.4vw,6rem)] font-semibold leading-[0.98] tracking-[-0.04em] text-foreground [text-wrap:balance]">
-            Sing in sync.
+            {t.landing.title}
           </h1>
           <p className="mt-6 max-w-md text-base leading-7 text-muted-foreground sm:text-lg">
-            Put the lyrics on one big screen. Friends add songs from their phones to the same queue.
+            {t.landing.intro}
           </p>
-          <nav className="mt-8 flex flex-wrap items-center gap-3" aria-label="Room actions">
+          <nav className="mt-8 flex flex-wrap items-center gap-3" aria-label={t.landing.actions}>
             <Button asChild size="lg" className="h-12 rounded-full px-6 text-base">
               <Link to="/create">
-                Start Room
+                {t.landing.start}
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </Button>
             <Button asChild variant="outline" size="lg" className="h-12 rounded-full px-6 text-base">
-              <Link to="/join">Join Room</Link>
+              <Link to="/join">{t.landing.join}</Link>
             </Button>
           </nav>
         </section>
-        <StageScene />
+        <StageScene label={t.landing.scene} />
       </div>
     </main>
   </div>
-);
+  );
+};
 
 export default Index;

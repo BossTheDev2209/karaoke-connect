@@ -4,11 +4,8 @@ import { timeChunks, type RomanChunk } from '@/lib/romanChunks';
 
 export type LyricView = 'original' | 'both' | 'romanized';
 
-export const LYRIC_VIEWS: { value: LyricView; label: string }[] = [
-  { value: 'original', label: 'Original only' },
-  { value: 'both', label: 'Original with romanized below' },
-  { value: 'romanized', label: 'Romanized with original below' },
-];
+/** In menu order; their names are in the dictionary under `lyricsPanel.view`. */
+export const LYRIC_VIEWS: LyricView[] = ['original', 'both', 'romanized'];
 
 /** Until someone chooses: Thai stays as written, other scripts get the romanized line too. */
 export const resolveView = (choice: LyricView | null, thaiSong: boolean): LyricView => choice ?? (thaiSong ? 'original' : 'both');

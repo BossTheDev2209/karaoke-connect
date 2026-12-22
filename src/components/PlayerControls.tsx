@@ -11,6 +11,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { cn } from '@/lib/utils';
+import { useT } from '@/lib/i18n';
 
 interface PlayerControlsProps {
   isPlaying: boolean;
@@ -55,6 +56,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   disabled = false,
   quietPlay = false,
 }) => {
+  const t = useT();
   const [syncSpinning, setSyncSpinning] = useState(false);
   const syncTimerRef = useRef<number | null>(null);
   // While dragging, the handle follows the finger; the song jumps once, on release.
@@ -96,8 +98,8 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
           disabled={disabled}
           seek
           className="cursor-pointer"
-          aria-label="Song position"
-          getValueText={(v) => `${formatTime(v)} of ${formatTime(duration)}`}
+          aria-label={t.player.position}
+          getValueText={(v) => t.timeOf(formatTime(v), formatTime(duration))}
         />
         <div className="flex justify-between font-mono text-xs text-muted-foreground">
           <span>{formatTime(shownTime)}</span>
@@ -113,8 +115,8 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
             size="icon"
             onClick={handleSyncClick}
             className="h-9 w-9 rounded-full text-muted-foreground hover:text-foreground"
-            title="Sync with room"
-            aria-label="Sync with room"
+            title={t.room.sync}
+            aria-label={t.room.sync}
           >
             <RefreshCw className={cn('h-4 w-4', syncSpinning && 'animate-spin motion-reduce:animate-none')} />
           </Button>
@@ -128,7 +130,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
             onClick={onPrevious}
             disabled={!canGoPrevious}
             className="rounded-full h-11 w-11"
-            aria-label="Previous song"
+            aria-label={t.player.previous}
           >
             <SkipBack className="h-5 w-5" />
           </Button>
@@ -138,20 +140,21 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
             onClick={onPlayPause}
             disabled={disabled}
             className={cn(
-              !quietPlay && 'shadow-lg shadow-primary/30',
+              // quiet, but still the clearest thing among the transport buttons
+              quietPlay ? 'border-white/30 bg-white/15 hover:bg-white/25' : 'shadow-lg shadow-primary/30',
               'flex items-center justify-center rounded-full p-0 transition-transform duration-150 ease-out hover:scale-105 active:scale-90 motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100',
               'h-14 w-14',
             )}
-            aria-label={isPlaying ? 'Pause' : 'Play'}
+            aria-label={isPlaying ? t.pause : t.play}
           >
             <span
               key={isPlaying ? 'pause' : 'play'}
               className="flex animate-in fade-in zoom-in-75 duration-150 motion-reduce:animate-none"
             >
               {isPlaying ? (
-                <Pause className="h-6 w-6" />
+                <Pause className="h-6 w-6 fill-current" />
               ) : (
-                <Play className="ml-0.5 h-6 w-6" />
+                <Play className="ml-0.5 h-6 w-6 fill-current" />
               )}
             </span>
           </Button>
@@ -162,7 +165,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
             onClick={onNext}
             disabled={!canGoNext}
             className="rounded-full h-11 w-11"
-            aria-label="Next song"
+            aria-label={t.player.next}
           >
             <SkipForward className="h-5 w-5" />
           </Button>
@@ -177,7 +180,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
                 size="icon"
                 onClick={onMuteToggle}
                 className="h-9 w-9 rounded-full text-muted-foreground hover:text-foreground"
-                aria-label={isMuted ? 'Unmute' : 'Mute'}
+                aria-label={isMuted ? t.unmute : t.mute}
               >
                 {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </Button>
@@ -189,8 +192,8 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
                 onValueChange={([value]) => onVolumeChange(value)}
                 seek
                 className="w-20"
-                aria-label="Volume"
-                getValueText={(v) => `${v}%`}
+                aria-label={t.volume}
+                getValueText={t.percent}
               />
             </div>
           )}

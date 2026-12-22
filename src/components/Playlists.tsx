@@ -14,7 +14,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { usePlaylists } from '@/hooks/usePlaylists';
 import { filterPlaylists, SavedPlaylist } from '@/lib/playlistStore';
-import { parsePlaylistLink, UNSUPPORTED_LINK_MESSAGE } from '@/lib/playlistImport';
+import { parsePlaylistLink } from '@/lib/playlistImport';
+import { strings, useT } from '@/lib/i18n';
 import { Song } from '@/types/karaoke';
 import { toast } from '@/hooks/use-toast';
 
@@ -28,14 +29,6 @@ interface PlaylistsProps {
 
 // Below this many, the whole list is easier to scan than to search.
 const SEARCH_FROM = 6;
-
-const formatUpdatedAt = (updatedAt: number) =>
-  new Intl.DateTimeFormat(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(new Date(updatedAt));
 
 const queueSongId = () => {
   try {
@@ -51,10 +44,8 @@ const cloneSongsForQueue = (songs: Song[]) =>
     id: queueSongId(),
   }));
 
-const playlistSongCount = (playlist: SavedPlaylist) =>
-  `${playlist.songs.length} ${playlist.songs.length === 1 ? 'song' : 'songs'}`;
-
 export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImportLink, importing }) => {
+  const t = useT();
   const { playlists, create, rename, remove, removeSong } = usePlaylists();
   const [link, setLink] = useState('');
   const [linkError, setLinkError] = useState(false);
@@ -82,7 +73,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
   };
 
   const showSaveFailure = () => {
-    toast({ title: "Couldn't save playlist on this device", variant: 'destructive' });
+    toast({ title: strings().playlist.saveFailed, variant: 'destructive' });
   };
 
   const handleCreate = () => {
@@ -92,7 +83,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
       return;
     }
 
-    toast({ title: 'Playlist saved', description: `${queue.length} songs saved on this device.` });
+    toast({ title: strings().playlist.savedToast, description: strings().playlist.savedCount(queue.length) });
     setNewName('');
   };
 
@@ -131,7 +122,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
   const handleLoad = (playlist: SavedPlaylist) => {
     if (playlist.songs.length === 0) return;
     onQueueSongs(cloneSongsForQueue(playlist.songs));
-    toast({ title: 'Playlist loaded', description: `${playlistSongCount(playlist)} added to the queue.` });
+    toast({ title: strings().playlist.loaded, description: strings().playlist.loadedCount(playlist.songs.length) });
   };
 
   return (
@@ -142,7 +133,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
           importLink(link);
         }}
       >
-        <label htmlFor="playlist-link" className="mb-2 block text-sm font-semibold text-foreground">Add a playlist</label>
+        <label htmlFor="playlist-link" className="mb-2 block text-sm font-semibold text-foreground">{t.playlist.addTitle}</label>
         <div className="flex gap-2">
           <Input
             id="playlist-link"
@@ -157,32 +148,32 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
               event.preventDefault();
               importLink(text);
             }}
-            placeholder="Paste a playlist link"
+            placeholder={t.playlist.linkPlaceholder}
             inputMode="url"
             className="h-11 min-w-0 rounded-xl border-border bg-background/55 text-base md:text-sm"
             aria-invalid={linkError}
             aria-describedby={linkError ? 'playlist-link-error' : 'playlist-link-hint'}
           />
           <Button type="submit" variant="secondary" disabled={importing || !link.trim()} className="h-11 shrink-0 rounded-xl">
-            Add songs
+            {t.playlist.addSongs}
           </Button>
         </div>
         {linkError ? (
-          <p id="playlist-link-error" role="alert" className="mt-2 text-xs text-destructive">{UNSUPPORTED_LINK_MESSAGE}</p>
+          <p id="playlist-link-error" role="alert" className="mt-2 text-xs text-destructive">{t.playlist.unsupportedLink}</p>
         ) : (
-          <p id="playlist-link-hint" className="mt-2 text-xs text-muted-foreground">Spotify, YouTube or Apple Music</p>
+          <p id="playlist-link-hint" className="mt-2 text-xs text-muted-foreground">{t.playlist.sources}</p>
         )}
       </form>
 
-      <p className="text-sm font-semibold text-foreground">Saved on this device</p>
+      <p className="text-sm font-semibold text-foreground">{t.playlist.saved}</p>
       {playlists.length >= SEARCH_FROM && (
         <div className="relative">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search playlists"
-            aria-label="Search playlists"
+            placeholder={t.playlist.searchPlaceholder}
+            aria-label={t.playlist.searchPlaceholder}
             className="rounded-xl border-border bg-background/55 pl-10 text-base md:text-sm"
             inputMode="search"
             enterKeyHint="search"
@@ -194,10 +185,10 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
         {playlists.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center px-4 py-10 text-center text-muted-foreground">
             <Save className="mb-3 h-10 w-10 opacity-50" />
-            <p className="text-sm font-medium">Playlists you save show up here.</p>
+            <p className="text-sm font-medium">{t.playlist.noneSaved}</p>
           </div>
         ) : visiblePlaylists.length === 0 ? (
-          <div className="px-3 py-8 text-center text-sm text-muted-foreground">No playlists match.</div>
+          <div className="px-3 py-8 text-center text-sm text-muted-foreground">{t.playlist.noMatch}</div>
         ) : (
           <div className="divide-y divide-white/10">
             {visiblePlaylists.map((playlist) => {
@@ -213,7 +204,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
                       size="icon"
                       className="h-9 w-9 shrink-0 rounded-full"
                       onClick={() => setExpandedId(expanded ? null : playlist.id)}
-                      aria-label={expanded ? 'Close playlist' : 'Open playlist'}
+                      aria-label={expanded ? t.playlist.close : t.playlist.open}
                       aria-expanded={expanded}
                     >
                       {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
@@ -237,7 +228,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
                             size="icon"
                             className="h-9 w-9 shrink-0 rounded-full text-[hsl(var(--success))]"
                             onClick={() => handleRename(playlist.id)}
-                            aria-label="Save playlist name"
+                            aria-label={t.playlist.saveName}
                           >
                             <Check className="h-4 w-4" />
                           </Button>
@@ -246,7 +237,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
                             size="icon"
                             className="h-9 w-9 shrink-0 rounded-full text-muted-foreground"
                             onClick={() => setRenamingId(null)}
-                            aria-label="Cancel rename"
+                            aria-label={t.playlist.cancelRename}
                           >
                             <X className="h-4 w-4" />
                           </Button>
@@ -255,7 +246,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
                         <>
                           <p className="truncate text-sm font-semibold text-foreground">{playlist.name}</p>
                           <p className="mt-0.5 text-xs text-muted-foreground">
-                            {playlistSongCount(playlist)} · updated {formatUpdatedAt(playlist.updatedAt)}
+                            {t.playlist.updated(playlist.songs.length, playlist.updatedAt)}
                           </p>
                         </>
                       )}
@@ -271,7 +262,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
                       disabled={playlist.songs.length === 0}
                     >
                       <ListPlus className="h-4 w-4" />
-                      Load
+                      {t.playlist.load}
                     </Button>
                     <Button
                       variant="ghost"
@@ -280,7 +271,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
                       onClick={() => startRename(playlist)}
                     >
                       <Pencil className="h-4 w-4" />
-                      Rename
+                      {t.playlist.rename}
                     </Button>
                     {confirmingDelete ? (
                       <>
@@ -290,7 +281,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
                           className="h-9 rounded-full text-destructive hover:text-destructive"
                           onClick={() => handleDelete(playlist.id)}
                         >
-                          Delete
+                          {t.playlist.delete}
                         </Button>
                         <Button
                           variant="ghost"
@@ -298,7 +289,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
                           className="h-9 rounded-full text-muted-foreground"
                           onClick={() => setConfirmDeleteId(null)}
                         >
-                          Cancel
+                          {t.cancel}
                         </Button>
                       </>
                     ) : (
@@ -312,7 +303,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
                         }}
                       >
                         <Trash2 className="h-4 w-4" />
-                        Delete
+                        {t.playlist.delete}
                       </Button>
                     )}
                   </div>
@@ -320,7 +311,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
                   {expanded && (
                     <div className="mt-3 space-y-1 pl-11">
                       {playlist.songs.length === 0 ? (
-                        <p className="rounded-lg bg-white/[0.03] px-3 py-4 text-sm text-muted-foreground">Playlist is empty.</p>
+                        <p className="rounded-lg bg-white/[0.03] px-3 py-4 text-sm text-muted-foreground">{t.playlist.empty}</p>
                       ) : playlist.songs.map((song) => (
                         <div
                           key={song.id}
@@ -343,7 +334,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
                             size="icon"
                             className="h-9 w-9 shrink-0 rounded-full text-destructive/80 hover:text-destructive"
                             onClick={() => handleRemoveSong(playlist.id, song.id)}
-                            aria-label={`Remove ${song.title}`}
+                            aria-label={t.playlist.removeSong(song.title)}
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
@@ -365,14 +356,14 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
           onKeyDown={(event) => {
             if (event.key === 'Enter') handleCreate();
           }}
-          placeholder="Name this queue"
-          aria-label="Name for the current queue"
+          placeholder={t.playlist.namePlaceholder}
+          aria-label={t.playlist.nameLabel}
           className="h-11 min-w-0 rounded-xl border-border bg-background/55 text-base md:text-sm"
           disabled={queue.length === 0}
         />
         <Button variant="secondary" onClick={handleCreate} disabled={queue.length === 0} className="h-11 shrink-0 rounded-xl">
           <Save className="h-4 w-4" />
-          Save queue
+          {t.playlist.saveQueue}
         </Button>
       </div>
     </div>
