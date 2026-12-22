@@ -13,6 +13,14 @@ describe('hasOnScreenLyrics', () => {
     expect(hasOnScreenLyrics({ title: 'Yellow', artist: 'Sing King' })).toBe(true);
   });
 
+  it('reads a song named Karaoke on an original upload as a song', () => {
+    expect(hasOnScreenLyrics({ title: 'TATTOO COLOUR - คาราโอเกะ | Karaoke [Music Video]', artist: 'SMALLROOM' })).toBe(false);
+    expect(hasOnScreenLyrics({ title: 'TATTOO COLOUR - คาราโอเกะ | Karaoke [Karaoke Version]', artist: 'SMALLROOM Karaoke' })).toBe(true);
+    expect(hasOnScreenLyrics({ title: 'SOMKIAT - ขอวอน 2 | TOGETHER II [Karaoke]', artist: 'x' })).toBe(true);
+    expect(hasOnScreenLyrics({ title: 'Yellow (Karaoke) Official Audio', artist: 'x' })).toBe(true);
+    expect(hasOnScreenLyrics({ title: 'Karaoke (Official Lyric Video)', artist: 'x' })).toBe(true);
+  });
+
   it('leaves official videos and instrumentals alone', () => {
     expect(hasOnScreenLyrics({ title: 'YOASOBI「アイドル」Official Music Video', artist: 'Ayase / YOASOBI' })).toBe(false);
     expect(hasOnScreenLyrics({ title: 'Idol (Instrumental)', artist: 'x' })).toBe(false);

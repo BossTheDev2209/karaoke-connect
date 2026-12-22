@@ -12,6 +12,49 @@ describe('isBackingTrack', () => {
     'is true for %s', (t) => expect(isBackingTrack(song('a', t))).toBe(true));
   it('is true for a known karaoke channel', () => expect(isBackingTrack(song('a', 'Yellow', 'Sing King'))).toBe(true));
   it('is false for an original', () => expect(isBackingTrack(song('a', 'Yellow (Official Video)'))).toBe(false));
+  it.each([
+    ['TATTOO COLOUR - คาราโอเกะ | Karaoke [Music Video]', 'SMALLROOM', false],
+    ['TATTOO COLOUR - คาราโอเกะ | Karaoke [Karaoke Version]', 'SMALLROOM Karaoke', true],
+    ['SOMKIAT - ขอวอน 2 | TOGETHER II [Karaoke]', 'SMALLROOM Karaoke', true],
+    ['Mellow Mood - Small Room (Instrumental Dub Version with Karaoke lyrics)', 'Borka B', true],
+    ['Yellow (Karaoke) [Official Video]', 'x', true],
+    ['Idol – YOASOBI (Romaji Karaoke with guide)', 'x', false],
+    ['アイドル カラオケ ガイドボーカル', 'Sing King', false],
+    ['Yellow karaoke (guide vocal)', 'x', false],
+    ['รักแรกพบ คาราโอเกะ มีเสียงร้อง', 'x', false],
+    ['Yellow karaoke without guide vocals', 'x', true],
+    ['Yellow karaoke with guide melody', 'x', true],
+    ['Yellow Inst.', 'x', true],
+    ['Yellow (MR)', 'x', true],
+    ['Yellow (no vocals)', 'x', true],
+    ['Yellow without vocals', 'x', true],
+    ['รักแรกพบ (ดนตรี)', 'x', true],
+    ['รักแรกพบ | ดนตรี', 'x', true],
+    ['รักแรกพบ ตัดเสียงร้อง', 'x', true],
+    ['รักแรกพบ ไม่มีเสียงร้อง', 'x', true],
+    ['The Killers - Mr. Brightside', 'x', false],
+    ['Instagram', 'x', false],
+    ['เสียงดนตรี', 'x', false],
+    ['วง | ดนตรีในหัวใจ', 'x', false],
+  ])('%s | %s -> %s', (title, artist, expected) => expect(isBackingTrack(song('a', title, artist))).toBe(expected));
+});
+
+describe('a correction by someone in the room', () => {
+  const sung = { ...song('a', 'Yellow (Karaoke)', 'Sing King'), hasVocals: true };
+  const bare = { ...song('a'), hasVocals: false };
+  it('removes the vocals of a song they say has them', () => {
+    expect(wantedVideoIds([sung], 0, 20)).toEqual(['a']);
+    expect(isVocalsPending(sung, null)).toBe(true);
+    expect(vocalsLabel(sung, reply({ state: 'ready' }))).toBe('Vocals removed');
+    expect(vocalsNotice(sung, null, { lost: true })).not.toBeNull();
+  });
+  it('leaves a song alone that they say has none, even with an older reply about it', () => {
+    expect(wantedVideoIds([bare], 0, 20)).toEqual([]);
+    expect(isVocalsPending(bare, null)).toBe(false);
+    expect(isVocalsReady(bare, reply({ state: 'ready' }))).toBe(false);
+    expect(vocalsLabel(bare, reply({ state: 'ready' }))).toBe('This video already has no vocals');
+    expect(vocalsNotice(bare, null, { lost: true })).toBeNull();
+  });
 });
 
 describe('wantedVideoIds', () => {

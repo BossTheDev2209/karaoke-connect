@@ -1,6 +1,7 @@
 import { KARAOKE_PROVIDERS } from '../../supabase/functions/youtube-search/karaokeRank';
 import type { Song } from '@/types/karaoke';
 import { strings } from '@/lib/i18n';
+import { saysKaraoke } from '@/lib/karaokeVideo';
 
 export const VOCALS_POLL_MS = 1000;
 /** While the song on stage waits for its first seconds without vocals: the app needs well under a second for them. */
@@ -19,12 +20,17 @@ export interface VocalsEngine { state: 'off' | 'starting' | 'ready' | 'failed'; 
 /** Reply of the desktop app's `/vocals` path. `modelProgress` is null once the model is downloaded. */
 export interface VocalsReply { songs: Record<string, VocalsSong>; modelProgress: number | null; quality?: VocalQuality; engine?: VocalsEngine }
 
-const NO_VOCALS = /karaoke|instrumental|off[\s-]*vocal|backing track|minus one|カラオケ|オフボーカル|คาราโอเกะ|노래방/i;
+const NO_VOCALS = /instrumental|off[\s-]*vocal|backing track|minus one|オフボーカル|\binst\.(?![a-z])|[([【（［]\s*(?:inst|mr)\s*[)\]】）］]|\b(?:no|without)[\s-]+vocals?\b|(?:[([【（［]|\|)\s*(?:เฉพาะ)?ดนตรี(?:ล้วน)?\s*(?=[)\]】）］|]|$)|ตัดเสียงร้อง|ไม่มีเสียงร้อง/i;
+/** A karaoke or backing video that still has someone singing along. */
+const GUIDE_VOCAL = /(?<!(?:no|without|off)[\s-]*)guide[\s-]*vocals?(?![\s-]*(?:off|removed))|\bwith (?:a )?guide(?![a-z]|[\s-]*(?:melody|vocal))|(?<!no )\bwith vocals?\b(?![\s-]*(?:off|removed))|ガイドボーカル(?!なし|オフ|off)|(?<!ไม่)มีเสียงร้อง/i;
 
-/** True when the video already has no lead vocal, so there is nothing to remove. */
-export function isBackingTrack(song: Pick<Song, 'title' | 'artist'>): boolean {
+/** True when the video already has no lead vocal, so there is nothing to remove. What someone in the room said wins. */
+export function isBackingTrack(song: Pick<Song, 'title' | 'artist' | 'hasVocals'>): boolean {
+  if (typeof song.hasVocals === 'boolean') return !song.hasVocals;
+  const title = song.title || '';
+  if (GUIDE_VOCAL.test(title)) return false;
   const channel = (song.artist || '').toLowerCase();
-  return NO_VOCALS.test(song.title || '') || KARAOKE_PROVIDERS.some((p) => channel.includes(p));
+  return NO_VOCALS.test(title) || saysKaraoke(title) || KARAOKE_PROVIDERS.some((p) => channel.includes(p));
 }
 
 /** Video ids to prepare now, most urgent first: the current song and every later one, cut to `limit` (what the app accepts). */
@@ -40,7 +46,8 @@ export function replyFor(quality: VocalQuality, reply: VocalsReply | null): Voca
 
 /** The song can be played without vocals now. */
 export function isVocalsReady(song: Song | undefined, reply: VocalsReply | null): boolean {
-  const state = song && reply?.songs[song.videoId]?.state;
+  // an earlier reply can still list a song that was since marked as having no vocals
+  const state = song && !isBackingTrack(song) && reply?.songs[song.videoId]?.state;
   return state === 'live' || state === 'ready';
 }
 

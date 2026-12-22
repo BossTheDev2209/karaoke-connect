@@ -41,6 +41,10 @@ export interface Song {
   addedBy: string;
   /** Stamped when the song enters the queue: the user id does not survive the singer leaving. */
   addedByName?: string;
+  /** Someone in the room said whether this video has a singer. Missing: the title and channel decide. */
+  hasVocals?: boolean;
+  /** Seconds the lyrics start later in this video than in the song they were timed to (a karaoke intro). Shared by the room. */
+  lyricOffset?: number;
 }
 
 export interface LyricWord {
