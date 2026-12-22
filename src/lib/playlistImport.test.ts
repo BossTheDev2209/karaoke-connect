@@ -93,6 +93,24 @@ describe('rankKaraoke', () => {
     ]);
     expect(out.map((x) => x.videoId)).toEqual(['kara']);
   });
+  it('drops the same title by another artist', () => {
+    const out = rankKaraoke(t('Airdrop', 'BLVCKHEART', 181), [
+      c('bryant', 'Bryant Myers - Airdrop (Karaoke/Instrumental) | [FKM] Free Karaoke Music', '[FKM] - Free Karaoke Music', 186),
+      c('sung', 'Airdrop - มาร์ค (MARK) | BLVCKHEART Cover Version | Official Video', 'Mark', 180),
+    ]);
+    expect(out).toEqual([]);
+  });
+  it('puts the upload that names the artist before a longer title that contains this one', () => {
+    const out = rankKaraoke(t('วาสนา', '1ST, SPRITE, K6Y, The BESTS', 264), [
+      c('other', 'วาสนานำพา 有缘份 - คาราโอเกะ (instrumental)', 'Karaoke ดนตรีต้นฉบับ', 289),
+      c('kia', 'วาสนา【คาราโอเกะ】1ST ft. SPRITE-The BESTS-K6Y', 'KIA Midi & 【คาราโอเกะ】', 267),
+    ]);
+    expect(out[0].videoId).toBe('kia');
+  });
+  it('keeps an upload that writes the artist in Thai', () => {
+    const out = rankKaraoke(t('ก่อนตาย', 'Big Ass', 257), [c('x', 'ก่อนตาย-บิ๊กแอส ( Karaoke Edit )', 'Darkblack', 281)]);
+    expect(out).toHaveLength(1);
+  });
 });
 
 describe('parseMusicSongs', () => {

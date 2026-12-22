@@ -9,7 +9,10 @@ type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 // YouTube nests results differently per layout, so collect a renderer wherever it is.
 function collect(node: Json, key: string, out: Json[] = []): Json[] {
   if (node && typeof node === 'object') {
-    for (const [k, v] of Object.entries(node)) k === key ? out.push(v) : collect(v, key, out);
+    for (const [k, v] of Object.entries(node)) {
+      if (k === key) out.push(v);
+      else collect(v, key, out);
+    }
   }
   return out;
 }

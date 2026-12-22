@@ -7,11 +7,11 @@ export interface VideoCandidate { videoId: string; title: string; channelTitle: 
 const MIN_TITLE = 0.6;
 const KEEP = 3; // spares, in case the best one may not be embedded
 
+const flat = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+const NON_LATIN = /[^\P{L}\p{Script=Latin}]/u;
+
 // "ขึ้นใจ (3am call) (feat. X)" and "ขึ้นใจ" are the same song: compare without the brackets.
-const plain = (s: string) => {
-  const flat = (x: string) => x.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
-  return flat(s.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')) || flat(s);
-};
+const plain = (s: string) => flat(s.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')) || flat(s);
 
 export function rankSongs(track: ImportTrack, found: VideoCandidate[]): VideoCandidate[] {
   const title = plain(track.title);
@@ -31,5 +31,14 @@ export function rankSongs(track: ImportTrack, found: VideoCandidate[]): VideoCan
 
 export function rankKaraoke(track: ImportTrack, found: VideoCandidate[]): VideoCandidate[] {
   const title = plain(track.title);
-  return rankForKaraoke(found.filter((v) => karaokeScore(v) > 0 && plain(v.title).includes(title))).slice(0, KEEP);
+  const artists = track.artist.split(/[,&]/).map(flat).filter(Boolean);
+  const names = (v: VideoCandidate) => artists.some((a) => flat(`${v.title} ${v.channelTitle}`).includes(a));
+  // An upload that names nobody we know may still be this song with the artist written in another
+  // script (Big Ass / บิ๊กแอส). All Latin beside a Latin artist, it is somebody else's song.
+  const otherArtist = (v: VideoCandidate) =>
+    !names(v) && !NON_LATIN.test(track.artist) && !NON_LATIN.test(`${v.title} ${v.channelTitle}`);
+  // A "cover version" alone is somebody singing, not a backing track.
+  const backing = (v: VideoCandidate) => karaokeScore({ ...v, title: v.title.replace(/cover version/gi, '') }) > 0;
+  const usable = found.filter((v) => backing(v) && plain(v.title).includes(title) && !otherArtist(v));
+  return rankForKaraoke(usable).sort((a, b) => Number(names(b)) - Number(names(a))).slice(0, KEEP);
 }
