@@ -3,6 +3,7 @@ import { LyricLine } from '@/types/karaoke';
 import { cn } from '@/lib/utils';
 import { Languages, List, Music, Subtitles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { KaraokeLine } from '@/components/KaraokeLine';
 import { Slider } from '@/components/ui/slider';
 import { LyricsSearchPopover, type LyricsSearchProps } from '@/components/LyricsSearchPopover';
 import {
@@ -31,6 +32,7 @@ interface LyricsDisplayProps extends Partial<LyricsSearchProps> {
   offset?: number;
   onOffsetChange?: (offset: number) => void;
   onSeek?: (time: number) => void;
+  playing?: boolean;
   areCaptionsEnabled?: boolean;
   hasCaptionsAvailable?: boolean;
   onEnableCaptions?: () => void;
@@ -41,6 +43,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   lyricsplus: 'LyricsPlus',
   apple: 'Apple Music',
   lrclib: 'LRCLIB',
+  lrcmux: 'lrcmux',
 };
 
 // Simulate loading progress
@@ -104,6 +107,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   offset = 0,
   onOffsetChange,
   onSeek,
+  playing = false,
   areCaptionsEnabled = false,
   hasCaptionsAvailable = false,
   onEnableCaptions,
@@ -125,7 +129,6 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
 
   const hasCJK = hasCJKLyrics(lyrics);
   const languageLabel = getLanguageLabel(lyrics);
-  const activeLine = lyrics[currentLineIndex];
   const nextLine = lyrics[currentLineIndex + 1];
   const nextLineStartsInSec = nextLine ? nextLine.time - currentTime : null;
 
@@ -235,15 +238,15 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
     <div className="relative flex h-full flex-col overflow-hidden">
       <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 pb-3">
         {providerLabel && (() => {
-          const badgeClass = 'mr-auto rounded-full border border-border/60 bg-background/30 px-2 py-1 font-mono text-xs uppercase tracking-wider text-muted-foreground';
+          const badgeClass = 'mr-auto rounded-full bg-white/5 px-2.5 py-1 text-xs text-muted-foreground';
           return onResearch ? (
             <LyricsSearchPopover onResearch={onResearch} onPickLyrics={onPickLyrics} initialSearch={initialSearch}>
               <button type="button" className={cn(badgeClass, 'transition-colors hover:text-foreground')} title="Wrong lyrics? Search again">
-                via {providerLabel}
+                Lyrics: {providerLabel}
               </button>
             </LyricsSearchPopover>
           ) : (
-            <span className={badgeClass}>via {providerLabel}</span>
+            <span className={badgeClass}>Lyrics: {providerLabel}</span>
           );
         })()}
 
@@ -362,7 +365,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                     <div key={index} className="leading-relaxed">
                       <p className="text-sm">{line.text}</p>
                       {romanization && (
-                        <p className="text-xs text-muted-foreground italic">{romanization}</p>
+                        <p className="text-xs text-muted-foreground">{romanization}</p>
                       )}
                     </div>
                   );
@@ -419,28 +422,19 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                   onClick={() => {
                     setSelectedLineIndex(isSelected ? null : index);
                     if (seekOnClick && onSeek && Number.isFinite(line.time)) {
-                      onSeek(Math.max(0, line.time));
+                      onSeek(Math.max(0, line.time + offset));
                     }
                   }}
                   className={cn(
-                    'lyric-line cursor-pointer rounded-lg px-2 py-0.5 transition-[background-color,color,opacity,transform] duration-200',
+                    'lyric-line cursor-pointer rounded-lg px-2 py-0.5',
                     isActive && 'active',
                     isPast && 'past',
                     isSelected && 'ring-2 ring-primary bg-primary/10'
                   )}
                 >
                   <div>
-                    {isActive && activeLine?.words?.length ? (
-                      <span>
-                        {activeLine.words.map((word, wordIndex) => (
-                          <span
-                            key={wordIndex}
-                            className={word.time <= currentTime ? 'text-primary' : 'text-muted-foreground'}
-                          >
-                            {word.text}{wordIndex < activeLine.words!.length - 1 ? ' ' : ''}
-                          </span>
-                        ))}
-                      </span>
+                    {isActive ? (
+                      <KaraokeLine line={line} nextLineTime={nextLine?.time} time={currentTime} playing={playing} />
                     ) : (
                       <span>{line.text}</span>
                     )}
@@ -455,7 +449,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                   {romanization && (
                     <div className={cn(
                       'text-xs mt-0.5 transition-colors duration-300',
-                      isActive ? 'text-primary/80' : 'text-muted-foreground/60 italic'
+                      isActive ? 'text-primary/80' : 'text-muted-foreground/60'
                     )}>
                       {romanization}
                     </div>

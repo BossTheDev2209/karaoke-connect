@@ -1,13 +1,15 @@
 import type { LyricLine } from '@/types/karaoke';
 import { cn } from '@/lib/utils';
+import { KaraokeLine } from '@/components/KaraokeLine';
 
 interface SingLyricsProps {
   lyrics: LyricLine[];
   currentLineIndex: number;
   currentTime: number;
+  playing: boolean;
 }
 
-export const SingLyrics = ({ lyrics, currentLineIndex, currentTime }: SingLyricsProps) => {
+export const SingLyrics = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyricsProps) => {
   const activeLine = lyrics[currentLineIndex];
   const previousLine = lyrics[currentLineIndex - 1];
   const nextLine = lyrics[currentLineIndex + 1];
@@ -24,7 +26,7 @@ export const SingLyrics = ({ lyrics, currentLineIndex, currentTime }: SingLyrics
         <p className="text-[clamp(1.25rem,2.2vw,2rem)] font-medium leading-relaxed text-white/45">
           Get ready…
         </p>
-        <p className="text-[clamp(2.2rem,5vw,5rem)] font-semibold leading-[1.15] tracking-[-0.06em] text-white/70">
+        <p className="text-[clamp(2.2rem,5vw,5rem)] font-semibold leading-[1.45] text-white/70 [text-wrap:balance]">
           {firstLine.text}
         </p>
         <div className="min-h-14">
@@ -46,21 +48,15 @@ export const SingLyrics = ({ lyrics, currentLineIndex, currentTime }: SingLyrics
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col items-center gap-5 px-6 text-center">
-      <p className="text-[clamp(1.25rem,2.2vw,2rem)] font-medium leading-relaxed text-white/25">
+      <p className="text-[clamp(1.25rem,2.2vw,2rem)] font-medium leading-relaxed text-white/40">
         {previousLine?.text ?? ' '}
       </p>
-      <p className="text-[clamp(2.2rem,5vw,5rem)] font-semibold leading-[1.15] tracking-[-0.06em] text-white">
-        {activeLine.words?.length ? activeLine.words.map((word, index) => (
-          <span
-            key={`${word.time}-${index}`}
-            className={cn('transition-colors', word.time <= currentTime ? 'text-primary' : 'text-white')}
-          >
-            {word.text}{index < activeLine.words!.length - 1 ? ' ' : ''}
-          </span>
-        )) : activeLine.text}
+      {/* The base colour is set here, not on the token, because the unswept part must read on black. */}
+      <p className="text-[clamp(2.2rem,5vw,5rem)] font-semibold leading-[1.45] text-white [--word-base:white] [text-wrap:balance]">
+        <KaraokeLine line={activeLine} nextLineTime={nextLine?.time} time={currentTime} playing={playing} />
       </p>
       <div className="min-h-14">
-        <p className="text-[clamp(1.25rem,2.2vw,2rem)] font-medium leading-relaxed text-white/45">
+        <p className="text-[clamp(1.25rem,2.2vw,2rem)] font-medium leading-relaxed text-white/60">
           {nextLine?.text ?? ' '}
         </p>
         {nextLineStartsIn !== null && nextLineStartsIn > 0 && nextLineStartsIn <= 3 && (

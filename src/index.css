@@ -52,8 +52,8 @@
     --gradient-neon: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--primary-hover)));
     --gradient-glow: none;
 
-    --font-display: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-display: 'Anuphan Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-sans: 'Anuphan Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
     --theme-transition: 160ms ease-out;
@@ -68,7 +68,6 @@
   html {
     font-family: var(--font-sans);
     font-weight: 400;
-    letter-spacing: 0.01em;
   }
 
   body {
@@ -83,8 +82,8 @@
   h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-display);
     font-weight: 700;
-    letter-spacing: -0.03em;
-    line-height: 1.3;
+    letter-spacing: 0;
+    line-height: 1.35;
   }
 
   h1 { @apply text-4xl md:text-5xl; }
@@ -204,36 +203,28 @@
     transition: background-color 150ms ease-out, border-color 150ms ease-out;
   }
 
+  /* Same size and weight in every state, so the list never jumps when the line changes. */
   .lyric-line {
-    @apply transition-[opacity,transform,color] duration-500 ease-out py-2.5 text-lg opacity-60 font-normal;
-    transform: translateY(0) scale(1);
-    line-height: 1.8;
+    @apply py-2 text-lg font-semibold transition-colors duration-200 ease-out;
+    color: hsl(var(--foreground) / 0.55);
+    line-height: 1.7;
   }
 
-  .lyric-line.active {
-    @apply text-xl font-semibold opacity-100;
-    transform: translateY(0) scale(1.02);
-    color: hsl(var(--foreground));
+  .lyric-line.active { color: hsl(var(--foreground)); }
+  .lyric-line.past { color: hsl(var(--foreground) / 0.4); }
+
+  /* One word filling from left to right. The vertical padding keeps Thai tone marks inside the painted area. */
+  .karaoke-word {
+    --p: 0%;
+    padding-block: 0.35em;
+    color: transparent;
+    background: linear-gradient(90deg, hsl(var(--primary)) var(--p), var(--word-base, hsl(var(--foreground))) var(--p));
+    -webkit-background-clip: text;
+    background-clip: text;
   }
 
-  .lyric-line.past {
-    @apply text-muted-foreground/40 opacity-40 font-normal;
-    transform: translateY(-2px) scale(0.98);
-  }
-
-  /* Karaoke word-by-word styles */
-  .karaoke-word-active {
-    color: hsl(var(--primary));
-    transform: scale(1.1);
-    display: inline-block;
-  }
-
-  .karaoke-word-past {
-    color: hsl(var(--primary));
-  }
-
-  .karaoke-word-upcoming {
-    color: hsl(var(--foreground) / 0.5);
+  @media (forced-colors: active) {
+    .karaoke-word { color: CanvasText; background: none; }
   }
 
   .avatar-speaking {
@@ -308,26 +299,6 @@
 
   .animate-firework-particle {
     animation: firework-particle 1.2s ease-out forwards;
-  }
-
-  /* Reaction float animation */
-  @keyframes reaction-float {
-    0% {
-      transform: translateY(0) scale(1);
-      opacity: 1;
-    }
-    50% {
-      transform: translateY(-150px) scale(1.2);
-      opacity: 0.8;
-    }
-    100% {
-      transform: translateY(-300px) scale(0.8);
-      opacity: 0;
-    }
-  }
-
-  .animate-reaction-float {
-    animation: reaction-float 3s ease-out forwards;
   }
 
   /* Scrollbar hide utility */
@@ -550,17 +521,16 @@
 .karaoke-fullscreen-stage:fullscreen .karaoke-fullscreen-lyrics > div {
   max-width: min(92vw, 72rem);
   font-size: clamp(2rem, 5vw, 4.75rem);
-  line-height: 1.25;
-  text-shadow:
-    0 4px 18px hsl(0 0% 0% / 0.95);
+  line-height: 1.45;
+  /* text-shadow would paint under the transparent sweep text, so the shadow goes on the element as a filter. */
+  filter: drop-shadow(0 2px 8px hsl(0 0% 0% / 0.9));
 }
 
 .cinema-stage .karaoke-fullscreen-lyrics > div {
   max-width: min(92vw, 72rem);
   font-size: clamp(2rem, 5vw, 4.75rem);
-  line-height: 1.25;
-  text-shadow:
-    0 4px 18px hsl(0 0% 0% / 0.95);
+  line-height: 1.45;
+  filter: drop-shadow(0 2px 8px hsl(0 0% 0% / 0.9));
 }
 
 @media (prefers-reduced-motion: reduce) {
