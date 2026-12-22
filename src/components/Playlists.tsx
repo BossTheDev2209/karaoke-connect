@@ -163,7 +163,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
             aria-invalid={linkError}
             aria-describedby={linkError ? 'playlist-link-error' : 'playlist-link-hint'}
           />
-          <Button type="submit" disabled={importing || !link.trim()} className="h-11 shrink-0 rounded-xl">
+          <Button type="submit" variant="secondary" disabled={importing || !link.trim()} className="h-11 shrink-0 rounded-xl">
             Add songs
           </Button>
         </div>

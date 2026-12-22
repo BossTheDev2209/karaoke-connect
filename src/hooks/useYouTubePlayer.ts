@@ -221,6 +221,7 @@ export const useYouTubePlayer = (
         events: {
           onReady: () => {
             isPlayerReady.current = true;
+            document.getElementById(containerId)?.setAttribute('tabindex', '-1');
             isInitializing.current = false;
             setIsReady(true);
             setDuration(newPlayer.getDuration());
@@ -265,6 +266,8 @@ export const useYouTubePlayer = (
         newPlayer = createClipPlayer(video, videoId, config.events);
       } else {
         newPlayer = new window.YT.Player(containerId, config);
+        // The iframe has its own controls off; left in the tab order it swallows Tab presses.
+        document.getElementById(containerId)?.setAttribute('tabindex', '-1');
       }
       playerRef.current = newPlayer;
     };

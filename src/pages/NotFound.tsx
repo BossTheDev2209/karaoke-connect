@@ -14,18 +14,19 @@ const NotFound = () => {
   return (
     <div className="relative isolate flex min-h-dvh items-center justify-center overflow-hidden px-6">
       <StageBackground />
-      <div className="max-w-md text-center">
+      <main className="max-w-md text-center">
         <Mic2 className="mx-auto mb-6 h-5 w-5 text-primary" />
-        <p className="font-mono text-xs tracking-[0.3em] text-primary">404</p>
-        <h1 className="mt-3 text-5xl font-semibold tracking-[-0.07em]">Room not found.</h1>
-        <p className="mt-4 text-base text-muted-foreground">This route left the set.</p>
+        <h1 className="text-4xl font-semibold tracking-[-0.04em] sm:text-5xl">Page not found.</h1>
+        <p className="mt-4 text-base text-muted-foreground">
+          Check the link. To join a room, you only need its four-letter code.
+        </p>
         <Button asChild variant="ghost" className="mt-6 rounded-full">
           <Link to="/">
             <ArrowLeft className="h-4 w-4" />
-            Return home
+            Go to the home page
           </Link>
         </Button>
-      </div>
+      </main>
     </div>
   );
 };

@@ -9,7 +9,7 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-[hsl(var(--primary-hover))]",
+        default: "bg-[hsl(var(--primary-action))] text-primary-foreground hover:bg-[hsl(var(--primary-action-hover))]",
         destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
         outline: "border border-[hsl(var(--border))] bg-transparent text-foreground hover:bg-[hsl(var(--surface)/0.6)]",
         secondary: "border border-[hsl(var(--border))] bg-transparent text-foreground hover:bg-[hsl(var(--surface)/0.6)]",

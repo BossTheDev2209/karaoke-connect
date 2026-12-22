@@ -38,6 +38,7 @@ export const UserAvatars = ({
 
   const handleKeyEnter = (e: KeyboardEvent, index: number) => {
     if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
       setHoveredIndex(index);
     }
   };
@@ -78,7 +79,8 @@ export const UserAvatars = ({
             tabIndex={0}
             role="button"
             aria-label={user.name}
-            className="relative outline-none cursor-pointer"
+            // On touch each avatar gets its own 44 px box, so they stop overlapping.
+            className="group relative flex cursor-pointer items-center justify-center rounded-full outline-none [@media(pointer:coarse)]:!ml-0 [@media(pointer:coarse)]:!h-11 [@media(pointer:coarse)]:!w-11"
             style={{
               width: size,
               height: size,
@@ -97,7 +99,7 @@ export const UserAvatars = ({
             transition={{ type: "spring", stiffness: 200, damping: 20 }}
           >
             <div
-              className="w-full h-full rounded-full overflow-hidden border-2 border-background bg-muted flex items-center justify-center"
+              className="shrink-0 rounded-full overflow-hidden border-2 border-background bg-muted flex items-center justify-center group-focus-visible:border-[hsl(var(--ring))] group-focus-visible:ring-2 group-focus-visible:ring-[hsl(var(--ring))]"
               style={{ width: size, height: size }}
             >
               {isLengthBubble ? (

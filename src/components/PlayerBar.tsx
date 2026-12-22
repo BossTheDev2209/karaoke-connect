@@ -54,6 +54,7 @@ export const PlayerBar = (props: PlayerBarProps) => {
       onValueCommit={([v]) => { props.onSeek(v); setDragTime(null); }}
       className={className}
       aria-label="Song position"
+      getValueText={(v) => `${formatTime(v)} of ${formatTime(duration)}`}
     />
   );
   const toggle = (on: boolean) => cn(iconButton, on && 'text-primary hover:text-primary');
@@ -143,10 +144,10 @@ export const PlayerBar = (props: PlayerBarProps) => {
             <Button variant="ghost" size="icon" onClick={props.onMuteToggle} className={iconButton} aria-label={muted ? 'Unmute' : 'Mute'}>
               {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
             </Button>
-            <Slider value={[muted ? 0 : volume]} max={100} step={1} onValueChange={([v]) => props.onVolumeChange(v)} seek aria-label="Volume" />
+            <Slider value={[muted ? 0 : volume]} max={100} step={1} onValueChange={([v]) => props.onVolumeChange(v)} seek aria-label="Volume" getValueText={(v) => `${v}%`} />
           </PopoverContent>
         </Popover>
-        <Slider value={[muted ? 0 : volume]} max={100} step={1} onValueChange={([v]) => props.onVolumeChange(v)} seek className="hidden w-24 cursor-pointer lg:flex" aria-label="Volume" />
+        <Slider value={[muted ? 0 : volume]} max={100} step={1} onValueChange={([v]) => props.onVolumeChange(v)} seek className="hidden w-24 cursor-pointer lg:flex" aria-label="Volume" getValueText={(v) => `${v}%`} />
         <Button variant="ghost" size="icon" onClick={props.onFullscreenToggle} className={iconButton} aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} title="Fullscreen">
           {fullscreen ? <Minimize2 className="h-5 w-5" /> : <Maximize2 className="h-5 w-5" />}
         </Button>
