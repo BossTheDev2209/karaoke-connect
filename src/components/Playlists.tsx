@@ -157,18 +157,20 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImp
               event.preventDefault();
               importLink(text);
             }}
-            placeholder="Paste a Spotify, YouTube or Apple Music link"
+            placeholder="Paste a playlist link"
             inputMode="url"
             className="h-11 min-w-0 rounded-xl border-border bg-background/55 text-base md:text-sm"
             aria-invalid={linkError}
-            aria-describedby={linkError ? 'playlist-link-error' : undefined}
+            aria-describedby={linkError ? 'playlist-link-error' : 'playlist-link-hint'}
           />
           <Button type="submit" disabled={importing || !link.trim()} className="h-11 shrink-0 rounded-xl">
             Add songs
           </Button>
         </div>
-        {linkError && (
+        {linkError ? (
           <p id="playlist-link-error" role="alert" className="mt-2 text-xs text-destructive">{UNSUPPORTED_LINK_MESSAGE}</p>
+        ) : (
+          <p id="playlist-link-hint" className="mt-2 text-xs text-muted-foreground">Spotify, YouTube or Apple Music</p>
         )}
       </form>
 
