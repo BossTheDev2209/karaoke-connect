@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { LyricLine } from '@/types/karaoke';
-import { PreloadedLyrics, loadLyrics } from './useLyricsPreload';
+import { PreloadedLyrics } from './useLyricsPreload';
 
 interface UseLyricsReturn {
   lyrics: LyricLine[];
@@ -65,48 +65,15 @@ export const useLyrics = (
       return;
     }
 
-    // Preload queued or in progress for THIS song: clear the previous song's
+    // No entry yet, queued or in progress for THIS song: clear the previous song's
     // lyrics immediately so a slow fetch can't leave the prior song's words on
-    // screen, and show the loading state until they arrive.
-    if (preloadedData && (preloadedData.status === 'loading' || preloadedData.status === 'pending')) {
-      setLyrics([]);
-      setIsSynced(false);
-      setSource(null);
-      setError(null);
-      setOffset(0);
-      setIsLoading(true);
-      return;
-    }
-
-    // Fallback: fetch if no preloaded data (shouldn't happen often)
-    const fetchLyrics = async () => {
-      setIsLoading(true);
-      setError(null);
-      setOffset(0);
-      setLyrics([]);
-      setIsSynced(false);
-      setSource(null);
-
-      try {
-        const result = await loadLyrics({ artist, title });
-        setSource(result.source);
-        setLyrics(result.lyrics);
-        setIsSynced(result.isSynced);
-        if (result.status === 'not_found') setError('No lyrics found');
-      } catch (err) {
-        console.error('Error fetching lyrics:', err);
-        setError('Could not load lyrics');
-        setLyrics([]);
-        setIsSynced(false);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    // Only fetch if no preload data at all
-    if (!preloadedData) {
-      fetchLyrics();
-    }
+    // screen, and show the loading state until useLyricsPreload delivers them.
+    setLyrics([]);
+    setIsSynced(false);
+    setSource(null);
+    setError(null);
+    setOffset(0);
+    setIsLoading(true);
   }, [artist, title, preloadedData]);
 
   const currentLineIndex = useMemo(() => {

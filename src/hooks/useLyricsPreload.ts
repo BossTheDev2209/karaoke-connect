@@ -41,8 +41,7 @@ const toPreloaded = (data: LyricsPayload): Omit<PreloadedLyrics, 'songId'> => {
   return { status: 'not_found', lyrics: [], isSynced: false, source };
 };
 
-// useLyrics' no-preload fallback only knows artist/title, so videoId/duration are optional (no videoId = no cache).
-export async function loadLyrics(song: Pick<Song, 'artist' | 'title'> & Partial<Pick<Song, 'videoId' | 'duration'>>, opts?: LoadOptions): Promise<Omit<PreloadedLyrics, 'songId'>> {
+async function loadLyrics(song: Song, opts?: LoadOptions): Promise<Omit<PreloadedLyrics, 'songId'>> {
   if (!opts?.bypassCache && song.videoId) {
     const hit = readLyricsCache(song.videoId);
     if (hit) return toPreloaded(hit);
