@@ -25,8 +25,6 @@ pub const FADE: usize = 441;
 const SCOUT_SHARE: f32 = 0.35;
 /// Segments from the playhead on that the scout finishes before the main model gets a turn.
 const LEAD: usize = 3;
-/// The main model starts this many segments after the playhead: what is being played is not swapped under the player.
-const AHEAD: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Net { Scout, Main }
@@ -259,26 +257,27 @@ impl Separator {
         self.pass(net).map_or(vec![], |p| (0..self.segments()).filter(|&k| p.chunks_of(k, self.n).contains(&c)).collect())
     }
 
-    /// The scout first clears the next seconds, then the main model works from a little after the playhead to the end and
-    /// then the gaps before it, never ahead of the scout. `main_ready`: the main model is loaded.
+    /// The scout first clears the next seconds, then the main model works from the playhead to the end and then the gaps
+    /// before it, never ahead of the scout. Chunks that overlap the segment being played come last, so it is not swapped
+    /// under the player while there is other work. `main_ready`: the main model is loaded.
     pub fn next_job(&self, playhead_segment: usize, main_ready: bool) -> Job {
         if self.n == 0 { return Job::Done; }
         let from = playhead_segment.min(self.segments() - 1);
         let missing = |p: &Pass, ks: std::ops::Range<usize>| ks.flat_map(|k| p.chunks_of(k, self.n)).find(|&c| !p.done[c]);
-        let first = |p: &Pass, k: usize| {
-            let s = p.chunks_of(k, self.n).start.min(p.done.len());
-            (s..p.done.len()).chain(0..s).find(|&c| !p.done[c])
+        let first = |p: &Pass, skip: std::ops::Range<usize>| {
+            let s = p.chunks_of(from, self.n).start.min(p.done.len());
+            (s..p.done.len()).chain(0..s).find(|c| !p.done[*c] && !skip.contains(c))
         };
         if let Some(c) = self.scout.as_ref().and_then(|p| missing(p, from..(from + LEAD).min(self.segments()))) { return Job::Run(Net::Scout, c); }
         if let (Some(p), true) = (&self.main, main_ready) {
-            let start = if self.scout.is_some() { (from + AHEAD).min(self.segments() - 1) } else { from };
-            if let Some(c) = first(p, start) {
+            let playing = if self.scout.is_some() { p.chunks_of(from, self.n) } else { 0..0 };
+            if let Some(c) = first(p, playing).or_else(|| first(p, 0..0)) {
                 let under = self.touched(Net::Main, c);
                 let gap = self.scout.as_ref().and_then(|s| under.iter().find_map(|&k| missing(s, k..k + 1)));
                 return gap.map_or(Job::Run(Net::Main, c), |g| Job::Run(Net::Scout, g));
             }
         }
-        if let Some(c) = self.scout.as_ref().and_then(|p| first(p, from)) { return Job::Run(Net::Scout, c); }
+        if let Some(c) = self.scout.as_ref().and_then(|p| first(p, 0..0)) { return Job::Run(Net::Scout, c); }
         if self.main.as_ref().is_some_and(|p| p.done.contains(&false)) { Job::Wait } else { Job::Done }
     }
 
@@ -632,11 +631,17 @@ mod tests {
 
     #[test]
     fn the_segment_being_played_is_refined_last() {
-        let mut s = Separator::with_scout(song(60), Quality::High, true);
-        let mut refined = vec![];
-        drive(&mut s, 5, true, |s, _, _| for k in 0..15 { if s.level(k) == 2 && !refined.contains(&k) { refined.push(k); } });
-        assert_eq!(refined[0], 7);
-        assert!(refined.iter().position(|&k| k == 5) > refined.iter().position(|&k| k == 14), "{refined:?}");
+        for q in [Quality::High, Quality::Best] {
+            for at in [0, 5, 13, 14] { // also where nothing comes after it
+                let mut s = Separator::with_scout(song(60), q, true);
+                let playing = s.chunks_of(at);
+                let mut main = vec![];
+                drive(&mut s, at, true, |_, net, c| if net == Net::Main { main.push(c) });
+                let (others, last) = main.split_at(main.len() - playing.len());
+                assert!(others.iter().all(|c| !playing.contains(c)) && last.iter().all(|c| playing.contains(c)), "{q:?} at {at}: {main:?}");
+                if at == 5 { assert_eq!(main[0], playing.end); } // and it goes on right after it
+            }
+        }
     }
 
     #[test]

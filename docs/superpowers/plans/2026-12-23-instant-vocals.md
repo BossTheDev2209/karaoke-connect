@@ -58,7 +58,7 @@ Cider: its 4.1.0 notes say only "turn down the vocals" and that it downloads wha
 
 ## How it behaves
 
-- The scout finishes three segments (12 s) from the playhead, then the main model starts two segments after it, so what is being played is not swapped under the player.
+- The scout finishes three segments (12 s) from the playhead, then the main model takes the chunks after the segment being played. Chunks that overlap that segment come last, so it is not swapped under the player while there is other work.
 - On a card that worked last time the app says ready when the scout is loaded; the main model loads meanwhile. After a crash that shortcut is off.
 - Cards below 7.5 GB: the main model alone for High and Best (as before), the scout alone for Fast.
 - If the scout cannot be downloaded, everything works as before.
