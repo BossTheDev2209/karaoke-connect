@@ -14,14 +14,20 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { usePlaylists } from '@/hooks/usePlaylists';
 import { filterPlaylists, SavedPlaylist } from '@/lib/playlistStore';
-import { cn } from '@/lib/utils';
+import { parsePlaylistLink, UNSUPPORTED_LINK_MESSAGE } from '@/lib/playlistImport';
 import { Song } from '@/types/karaoke';
 import { toast } from '@/hooks/use-toast';
 
 interface PlaylistsProps {
   queue: Song[];
   onQueueSongs: (songs: Song[]) => void;
+  /** Starts filling the queue from a Spotify, YouTube or Apple Music playlist. */
+  onImportLink: (url: string) => void;
+  importing: boolean;
 }
+
+// Below this many, the whole list is easier to scan than to search.
+const SEARCH_FROM = 6;
 
 const formatUpdatedAt = (updatedAt: number) =>
   new Intl.DateTimeFormat(undefined, {
@@ -48,8 +54,10 @@ const cloneSongsForQueue = (songs: Song[]) =>
 const playlistSongCount = (playlist: SavedPlaylist) =>
   `${playlist.songs.length} ${playlist.songs.length === 1 ? 'song' : 'songs'}`;
 
-export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs }) => {
+export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs, onImportLink, importing }) => {
   const { playlists, create, rename, remove, removeSong } = usePlaylists();
+  const [link, setLink] = useState('');
+  const [linkError, setLinkError] = useState(false);
   const [query, setQuery] = useState('');
   const [newName, setNewName] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -57,7 +65,21 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs }) => 
   const [renameName, setRenameName] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const visiblePlaylists = useMemo(() => filterPlaylists(playlists, query), [playlists, query]);
+  const visiblePlaylists = useMemo(
+    () => (playlists.length < SEARCH_FROM ? playlists : filterPlaylists(playlists, query)),
+    [playlists, query]
+  );
+
+  const importLink = (text: string) => {
+    if (importing || !text.trim()) return;
+    if (!parsePlaylistLink(text)) {
+      setLinkError(true);
+      return;
+    }
+    setLink('');
+    setLinkError(false);
+    onImportLink(text.trim());
+  };
 
   const showSaveFailure = () => {
     toast({ title: "Couldn't save playlist on this device", variant: 'destructive' });
@@ -114,56 +136,63 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs }) => 
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      <div className="space-y-3">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          importLink(link);
+        }}
+      >
+        <label htmlFor="playlist-link" className="mb-2 block text-sm font-semibold text-foreground">Add a playlist</label>
+        <div className="flex gap-2">
+          <Input
+            id="playlist-link"
+            value={link}
+            onChange={(event) => {
+              setLink(event.target.value);
+              setLinkError(false);
+            }}
+            onPaste={(event) => {
+              const text = event.clipboardData.getData('text');
+              if (importing || !parsePlaylistLink(text)) return;
+              event.preventDefault();
+              importLink(text);
+            }}
+            placeholder="Paste a Spotify, YouTube or Apple Music link"
+            inputMode="url"
+            className="h-11 min-w-0 rounded-xl border-border bg-background/55 text-base md:text-sm"
+            aria-invalid={linkError}
+            aria-describedby={linkError ? 'playlist-link-error' : undefined}
+          />
+          <Button type="submit" disabled={importing || !link.trim()} className="h-11 shrink-0 rounded-xl">
+            Add songs
+          </Button>
+        </div>
+        {linkError && (
+          <p id="playlist-link-error" role="alert" className="mt-2 text-xs text-destructive">{UNSUPPORTED_LINK_MESSAGE}</p>
+        )}
+      </form>
+
+      <p className="text-sm font-semibold text-foreground">Saved on this device</p>
+      {playlists.length >= SEARCH_FROM && (
         <div className="relative">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search playlists"
+            aria-label="Search playlists"
             className="rounded-xl border-border bg-background/55 pl-10 text-base md:text-sm"
             inputMode="search"
             enterKeyHint="search"
           />
         </div>
-
-        <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-semibold text-foreground">Save current queue</p>
-              <p className="text-xs text-muted-foreground">Saved on this device</p>
-            </div>
-            <span className="shrink-0 font-mono text-xs text-muted-foreground">{queue.length}</span>
-          </div>
-          <div className="flex gap-2">
-            <Input
-              value={newName}
-              onChange={(event) => setNewName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') handleCreate();
-              }}
-              placeholder="Playlist name"
-              className="min-w-0 rounded-xl border-border bg-background/55"
-              disabled={queue.length === 0}
-            />
-            <Button
-              onClick={handleCreate}
-              disabled={queue.length === 0}
-              className="h-11 shrink-0 rounded-xl"
-            >
-              <Save className="h-4 w-4" />
-              Save
-            </Button>
-          </div>
-        </div>
-      </div>
+      )}
 
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-karaoke">
         {playlists.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center px-4 py-10 text-center text-muted-foreground">
             <Save className="mb-3 h-10 w-10 opacity-50" />
-            <p className="text-sm font-medium">No saved playlists</p>
-            <p className="mt-1 text-xs">Save the current queue to start a playlist.</p>
+            <p className="text-sm font-medium">Playlists you save show up here.</p>
           </div>
         ) : visiblePlaylists.length === 0 ? (
           <div className="px-3 py-8 text-center text-sm text-muted-foreground">No playlists match.</div>
@@ -325,6 +354,24 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, onQueueSongs }) => 
             })}
           </div>
         )}
+      </div>
+
+      <div className="flex gap-2 border-t border-white/10 pt-3">
+        <Input
+          value={newName}
+          onChange={(event) => setNewName(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') handleCreate();
+          }}
+          placeholder="Name this queue"
+          aria-label="Name for the current queue"
+          className="h-11 min-w-0 rounded-xl border-border bg-background/55 text-base md:text-sm"
+          disabled={queue.length === 0}
+        />
+        <Button variant="secondary" onClick={handleCreate} disabled={queue.length === 0} className="h-11 shrink-0 rounded-xl">
+          <Save className="h-4 w-4" />
+          Save queue
+        </Button>
       </div>
     </div>
   );

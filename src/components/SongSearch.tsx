@@ -7,6 +7,7 @@ import { YouTubeSearchResult, YouTubeChannel, Song } from '@/types/karaoke';
 import { cn } from '@/lib/utils';
 import { useTheme } from '@/contexts/ThemeContext';
 import { toast } from '@/hooks/use-toast';
+import { parsePlaylistLink } from '@/lib/playlistImport';
 import { finalTranscriptFromSpeechEvent, type SpeechResultEventLike } from '@/lib/voiceSearch';
 
 interface SpeechRecognitionErrorLike extends Event {
@@ -43,6 +44,8 @@ interface SongSearchProps {
   queueFeedback?: boolean;
   /** The player removes vocals itself, so look for the original recording. */
   originals?: boolean;
+  /** A pasted playlist link goes here instead of being searched for. */
+  onPlaylistLink?: (url: string) => void;
 }
 
 type SearchTab = 'songs' | 'artists';
@@ -55,8 +58,11 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   voiceSearch = false,
   queueFeedback = false,
   originals = false,
+  onPlaylistLink,
 }) => {
-  const { karaokeFilterEnabled, setKaraokeFilterEnabled } = useTheme();
+  const { karaokeFilter, setKaraokeFilter } = useTheme();
+  const filterMode = originals ? 'vocalsRemoved' : 'normal';
+  const karaokeOn = karaokeFilter[filterMode];
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<YouTubeSearchResult[]>([]);
   const [channels, setChannels] = useState<YouTubeChannel[]>([]);
@@ -81,6 +87,11 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   const handleSearch = async (searchQuery = query) => {
     const trimmedQuery = searchQuery.trim();
     if (!trimmedQuery) return;
+    if (onPlaylistLink && parsePlaylistLink(trimmedQuery)) {
+      onPlaylistLink(trimmedQuery);
+      setQuery('');
+      return;
+    }
 
     setIsLoading(true);
     setError(null);
@@ -94,7 +105,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
         // The edge function biases the query and re-ranks known karaoke
         // providers to the top when the karaoke flag is set.
         const { data, error } = await supabase.functions.invoke('youtube-search', {
-          body: { query: trimmedQuery, type: 'video', karaoke: karaokeFilterEnabled && !originals },
+          body: { query: trimmedQuery, type: 'video', karaoke: karaokeOn },
         });
         if (error) throw error;
         setResults(data.results || []);
@@ -328,19 +339,20 @@ export const SongSearch: React.FC<SongSearchProps> = ({
             <User className="w-3.5 h-3.5" />
             Artists
           </button>
-          {!originals && <button
-            onClick={() => setKaraokeFilterEnabled(!karaokeFilterEnabled)}
+          <button
+            onClick={() => setKaraokeFilter(filterMode, !karaokeOn)}
+            aria-pressed={karaokeOn}
             title="Surface karaoke / instrumental versions first"
             className={cn(
               'ml-auto flex min-h-11 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors',
-              karaokeFilterEnabled
+              karaokeOn
                 ? 'border-primary/50 bg-primary/10 text-primary'
                 : 'border-border bg-transparent text-muted-foreground hover:bg-[hsl(var(--surface)/0.7)] hover:text-foreground'
             )}
           >
             <Mic2 className="w-3.5 h-3.5" />
             Karaoke
-          </button>}
+          </button>
         </div>
       </div>
 

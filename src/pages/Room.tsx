@@ -12,6 +12,7 @@ import { useVocalRemoval } from '@/hooks/useVocalRemoval';
 import { bridge as bridgeApi, clampSemitones, interpolateBridgeTime, isTrackFinished, isTrackLoaded, isTrackStalled, videoNeedsCorrection } from '@/lib/audioBridge';
 import { lrclibSearchText, type LrclibTrack } from '@/lib/lrclib';
 import { initRomanization, containsJapanese } from '@/lib/romanization';
+import { usePlaylistImport } from '@/hooks/usePlaylistImport';
 import { useTheme } from '@/contexts/ThemeContext';
 import { LyricsDisplay } from '@/components/LyricsDisplay';
 import { SingLyrics } from '@/components/SingLyrics';
@@ -21,6 +22,7 @@ import { SongQueue } from '@/components/SongQueue';
 import { SongSearch } from '@/components/SongSearch';
 import { PlayerBar } from '@/components/PlayerBar';
 import { Playlists } from '@/components/Playlists';
+import { PlaylistImportStatus } from '@/components/PlaylistImportStatus';
 import { UserAvatars } from '@/components/ui/user-avatars';
 import { RoomCodeDisplay } from '@/components/RoomCodeDisplay';
 import { RoomSettings } from '@/components/RoomSettings';
@@ -29,7 +31,7 @@ import { toast } from '@/hooks/use-toast';
 import { Captions, Ellipsis, Library, ListMusic, Loader2, LogOut, Maximize2, Minimize2, Monitor, Plus, QrCode, RefreshCw, Settings, Smartphone, Subtitles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { expectedPosition, shouldCorrect } from '@/lib/playbackClock';
-import { removeSongFromQueue } from '@/lib/queuePlayback';
+import { removeSongFromQueue, removeSongsFromQueue } from '@/lib/queuePlayback';
 import { hasOnScreenLyrics } from '@/lib/karaokeVideo';
 import { parseDurationSec } from '../../supabase/functions/fetch-lyrics/lyricMatch';
 import { StageBackground } from '@/components/StageBackground';
@@ -81,7 +83,7 @@ const Room = () => {
   const handlePlayerCommand = useCallback((cmd: PlayerCommand) => {
     playerCommandHandlerRef.current(cmd);
   }, []);
-  const { setVideoId } = useTheme();
+  const { setVideoId, karaokeFilter } = useTheme();
 
   useEffect(() => {
     const stored = sessionStorage.getItem('karaoke_user');
@@ -532,6 +534,35 @@ const Room = () => {
   const latestQueueRef = useRef({ queue, playbackState });
   latestQueueRef.current = { queue, playbackState };
 
+  // Imports finish later and in parts, so they always extend the queue as it is now.
+  const appendSongs = (songs: Song[]) => {
+    if (!songs.length) return;
+    const next = [...latestQueueRef.current.queue, ...songs];
+    latestQueueRef.current.queue = next; // the next part can arrive before React renders this one
+    updateQueue(next);
+  };
+  const undoImport = (songs: Song[]) => {
+    const { queue: q, playbackState: p } = latestQueueRef.current;
+    const next = removeSongsFromQueue(q, p.currentSongIndex, songs.map((song) => song.id));
+    updateQueue(next.queue);
+    // A new playback state is stamped with the time now, so it needs the position now too.
+    if (Object.keys(next.playback).length) updatePlayback({ currentTime: effectiveTime, ...next.playback });
+  };
+  const playlistImport = usePlaylistImport({
+    karaoke: karaokeFilter[searchOriginals ? 'vocalsRemoved' : 'normal'],
+    userId: user?.id ?? '',
+    onSongs: appendSongs,
+    onUndo: undoImport,
+  });
+  const importStatus = (
+    <PlaylistImportStatus
+      state={playlistImport.state}
+      onCancel={playlistImport.cancel}
+      onUndo={playlistImport.undo}
+      onDismiss={playlistImport.dismiss}
+    />
+  );
+
   const handleAddSong = (song: Song) => {
     const startsNow = queue.length <= playbackState.currentSongIndex;
     updateQueue([...queue, song]);
@@ -615,7 +646,8 @@ const Room = () => {
     <div className="flex h-full flex-col bg-[hsl(var(--surface))]">
       {/* Search is always pinned to the top of the panel */}
       <div className="border-b border-white/10 p-4">
-        <SongSearch originals={searchOriginals} onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" />
+        <SongSearch originals={searchOriginals} onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" onPlaylistLink={playlistImport.start} />
+        {importStatus}
       </div>
 
       {/* Queue / Lyrics / Playlists tabs */}
@@ -675,7 +707,12 @@ const Room = () => {
         </div>
       ) : sidebarTab === 'playlists' ? (
         <div className="min-h-0 flex-1 p-4">
-          <Playlists queue={queue} onQueueSongs={(songs) => updateQueue([...queue, ...songs])} />
+          <Playlists
+            queue={queue}
+            onQueueSongs={appendSongs}
+            onImportLink={playlistImport.start}
+            importing={playlistImport.state.status === 'reading' || playlistImport.state.status === 'adding'}
+          />
         </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto p-4 scrollbar-karaoke">
@@ -832,7 +869,8 @@ const Room = () => {
               <SheetDescription>Search and add to the shared queue.</SheetDescription>
             </SheetHeader>
             <div className="flex min-h-0 flex-1 flex-col px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
-              <SongSearch originals={searchOriginals} onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" fill voiceSearch queueFeedback />
+              <SongSearch originals={searchOriginals} onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" fill voiceSearch queueFeedback onPlaylistLink={playlistImport.start} />
+              {importStatus}
             </div>
           </SheetContent>
         </Sheet>
@@ -862,7 +900,7 @@ const Room = () => {
           </SheetContent>
         </Sheet>
 
-        <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} pitch={pitch} onPitchChange={handlePitch} />
+        <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} pitch={pitch} onPitchChange={handlePitch} originals={searchOriginals} />
       </div>
     );
   }
@@ -1094,7 +1132,7 @@ const Room = () => {
         Add song
       </Button>
 
-      <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} pitch={pitch} onPitchChange={handlePitch} />
+      <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} pitch={pitch} onPitchChange={handlePitch} originals={searchOriginals} />
     </div>
   );
 };

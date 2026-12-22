@@ -15,9 +15,9 @@ const GENERIC_MESSAGE = "Couldn't load the playlist. Try again.";
 const MESSAGES: Record<string, string> = { unsupported_link: UNSUPPORTED_LINK_MESSAGE, not_found: NOT_FOUND_MESSAGE };
 
 // A transport failure becomes the generic error, so it never escapes as an uncaught throw.
-const invokeImport: ImportCall = async (body) => {
+const invokeImport: ImportCall = async (body, signal) => {
   try {
-    const { data, error } = await supabase.functions.invoke('playlist-import', { body });
+    const { data, error } = await supabase.functions.invoke('playlist-import', { body, signal });
     if (error) return { error: 'unavailable' };
     return (data ?? {}) as ImportReply;
   } catch {
@@ -70,8 +70,8 @@ export function usePlaylistImport({ karaoke, userId, onSongs, onUndo }: Options)
     } catch (err) {
       const added = addedRef.current.length;
       if (controller.signal.aborted) {
-        // Cancel keeps the songs already added; nothing else is pending.
-        setState({ status: 'done', name, added, missed: [], total: count });
+        // Cancel keeps the songs already added.
+        setState(added ? { status: 'done', name, added, missed: [], total: count } : { status: 'idle' });
       } else {
         setState({ status: 'error', message: MESSAGES[(err as Error).message] ?? GENERIC_MESSAGE, added });
       }

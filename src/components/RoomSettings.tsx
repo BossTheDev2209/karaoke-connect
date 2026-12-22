@@ -33,10 +33,13 @@ interface RoomSettingsProps {
   vocalRemoval?: UseVocalRemoval;
   pitch?: number;
   onPitchChange?: (n: number) => void;
+  /** The room's player removes vocals, so searches look for originals unless told otherwise. */
+  originals?: boolean;
 }
 
-export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, showTrigger = true, audioBridge, vocalRemoval, pitch = 0, onPitchChange }) => {
-  const { karaokeFilterEnabled, setKaraokeFilterEnabled } = useTheme();
+export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, showTrigger = true, audioBridge, vocalRemoval, pitch = 0, onPitchChange, originals = false }) => {
+  const { karaokeFilter, setKaraokeFilter } = useTheme();
+  const filterMode = originals ? 'vocalsRemoved' : 'normal';
   const [copied, setCopied] = useState(false);
   const engine = vocalRemoval?.engine;
   const qualities = audioBridge?.features.vocalQualities ?? [];
@@ -74,25 +77,24 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
         </SheetHeader>
 
         <div className="mt-6 space-y-6">
-          {/* with vocal removal on, searches look for originals */}
-          {!(vocalRemoval?.supported && vocalRemoval.enabled) && (
-            <div className="flex items-center justify-between gap-4 border-t border-white/10 py-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 text-sm font-medium">
-                  <Search className="w-4 h-4 text-primary" />
-                  Karaoke search filter
-                </div>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  Add karaoke terms when searching songs.
-                </p>
+          <div className="flex items-center justify-between gap-4 border-t border-white/10 py-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <Search className="w-4 h-4 text-primary" />
+                Karaoke versions first
               </div>
-              <Switch
-                checked={karaokeFilterEnabled}
-                onCheckedChange={setKaraokeFilterEnabled}
-                aria-label="Toggle karaoke search filter"
-              />
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {originals
+                  ? 'Off is best while vocals are removed: searches then find the original recording.'
+                  : 'Search results start with karaoke and instrumental versions.'}
+              </p>
             </div>
-          )}
+            <Switch
+              checked={karaokeFilter[filterMode]}
+              onCheckedChange={(on) => setKaraokeFilter(filterMode, on)}
+              aria-label="Karaoke versions first"
+            />
+          </div>
 
           {audioBridge && (
             <div className="space-y-3 border-t border-white/10 py-4">

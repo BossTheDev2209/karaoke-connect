@@ -1,10 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { readKaraokeFilter, writeKaraokeFilter, type KaraokeFilter } from '@/lib/karaokeFilter';
 
 const DEFAULT_AMBIENT = '40 100% 56%';
 
 interface ThemeContextValue {
-  karaokeFilterEnabled: boolean;
-  setKaraokeFilterEnabled: (enabled: boolean) => void;
+  karaokeFilter: KaraokeFilter;
+  setKaraokeFilter: (mode: keyof KaraokeFilter, on: boolean) => void;
   setVideoId: (videoId: string | null) => void;
 }
 
@@ -94,29 +95,14 @@ interface ThemeProviderProps {
 }
 
 export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
-  const [karaokeFilterEnabled, setKaraokeFilterEnabledState] = useState(true);
+  const [karaokeFilter, setKaraokeFilterState] = useState(() => readKaraokeFilter());
   const [videoId, setVideoId] = useState<string | null>(null);
   const [ambient, setAmbient] = useState(DEFAULT_AMBIENT);
   const extractionRef = useRef<string | null>(null);
 
-  const setKaraokeFilterEnabled = useCallback((enabled: boolean) => {
-    setKaraokeFilterEnabledState(enabled);
-    try {
-      localStorage.setItem('karaoke_search_filter', enabled ? 'true' : 'false');
-    } catch {
-      // Search still works if storage is unavailable.
-    }
-  }, []);
-
-  useEffect(() => {
-    try {
-      const savedFilter = localStorage.getItem('karaoke_search_filter');
-      if (savedFilter !== null) {
-        setKaraokeFilterEnabledState(savedFilter === 'true');
-      }
-    } catch {
-      // Keep default when storage is unavailable.
-    }
+  const setKaraokeFilter = useCallback((mode: keyof KaraokeFilter, on: boolean) => {
+    setKaraokeFilterState((current) => ({ ...current, [mode]: on }));
+    writeKaraokeFilter(mode, on);
   }, []);
 
   useEffect(() => {
@@ -143,8 +129,8 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
 
   return (
     <ThemeContext.Provider value={{
-      karaokeFilterEnabled,
-      setKaraokeFilterEnabled,
+      karaokeFilter,
+      setKaraokeFilter,
       setVideoId,
     }}>
       {children}

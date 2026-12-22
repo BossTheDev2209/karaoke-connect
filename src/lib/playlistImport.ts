@@ -7,7 +7,7 @@ export const UNSUPPORTED_LINK_MESSAGE = 'That link is not a Spotify, YouTube or 
 
 interface ImportTrack { title: string; artist: string; durationSec: number }
 export interface ImportReply { error?: string; name?: string; total?: number; tracks?: ImportTrack[]; songs?: (YouTubeSearchResult | null)[] }
-export type ImportCall = (body: object) => Promise<ImportReply>;
+export type ImportCall = (body: object, signal: AbortSignal) => Promise<ImportReply>;
 
 export interface ImportOptions {
   url: string;
@@ -31,7 +31,7 @@ export async function importPlaylist(o: ImportOptions): Promise<ImportResult> {
   // Checked before each request too, so a cancel never starts another one.
   const ask = async (body: object) => {
     o.signal.throwIfAborted();
-    const reply = await o.call(body);
+    const reply = await o.call(body, o.signal);
     o.signal.throwIfAborted();
     if (reply.error) throw new Error(reply.error);
     return reply;
