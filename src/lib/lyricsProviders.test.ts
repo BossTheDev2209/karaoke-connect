@@ -43,7 +43,27 @@ describe('lyricsPlusToLrc', () => {
       type: 'Line',
       lyrics: [{ time: 1000, duration: 500, text: 'a' }, { time: 2500, duration: 500, text: 'b' }],
     });
-    expect(lrc).toBe('[00:01.00]a\n[00:02.50]b');
+    expect(lrc).toBe('[00:01.00]a\n[00:02.50]b\n[00:03.00]');
+  });
+  it('keeps pauses: an empty line between lines, an empty tag inside one', () => {
+    expect(lyricsPlusToLrc({
+      type: 'Line',
+      lyrics: [{ time: 1000, duration: 500, text: 'a' }, { time: 9000, text: 'b' }],
+    })).toBe('[00:01.00]a\n[00:01.50]\n[00:09.00]b');
+    const word = lyricsPlusToLrc({
+      type: 'Word',
+      lyrics: [{
+        time: 1000, text: 'hi you',
+        syllabus: [{ time: 1000, duration: 400, text: 'hi ' }, { time: 3000, duration: 500, text: 'you' }],
+      }],
+    })!;
+    expect(word).toBe('[00:01.00]<00:01.00>hi <00:01.40><00:03.00>you<00:03.50>');
+    expect(parseSyncedLyrics(word)[0]).toMatchObject({ text: 'hi you', end: 3.5, words: [{ end: 1.4 }, { end: 3.5 }] });
+  });
+  it('keeps lrcmux pauses the same way', () => {
+    const words = [{ text: 'a ', start: 1000, end: 1400 }, { text: 'b', start: 3000, end: 3500 }];
+    expect(lrcmuxToLrc({ lines: [{ text: 'a b', start: 1000, words }] })!.synced).toBe('[00:01.00]<00:01.00>a <00:01.40><00:03.00>b<00:03.50>');
+    expect(lrcmuxToLrc({ lines: [{ text: 'a', start: 1000, end: 2000 }] })!.synced).toBe('[00:01.00]a\n[00:02.00]');
   });
   it('returns null for type None, empty, or the real 404 error body', () => {
     expect(lyricsPlusToLrc({ type: 'None', lyrics: [] })).toBeNull();

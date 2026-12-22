@@ -2,6 +2,8 @@ import type { LyricLine, LyricWord } from "@/types/karaoke";
 
 const LINE_TAG = /\[(\d{2}):(\d{2})\.(\d{2})\]/;
 const WORD_TAG = /<(\d{2}):(\d{2})\.(\d{2})>/g;
+// Empty, or only music notes: the source marking that nobody is singing.
+const BLANK = /^[\s♩♪♫♬]*$/;
 
 function toSeconds(m: number, s: number, cs: number): number {
   return m * 60 + s + cs / 100;
@@ -9,6 +11,10 @@ function toSeconds(m: number, s: number, cs: number): number {
 
 export function parseSyncedLyrics(lrc: string): LyricLine[] {
   const out: LyricLine[] = [];
+  const stop = (time: number) => {
+    const prev = out[out.length - 1];
+    if (prev && prev.end === undefined && time > prev.time) prev.end = time;
+  };
   for (const raw of lrc.split("\n")) {
     const line = raw.trimEnd();
     const tag = line.match(LINE_TAG);
@@ -32,10 +38,13 @@ export function parseSyncedLyrics(lrc: string): LyricLine[] {
         }
       }
       const text = words.map((w) => w.text).join("").trim();
-      if (text) out.push({ time, text, words });
+      if (BLANK.test(text)) stop(time);
+      else if (words[words.length - 1].end === undefined) out.push({ time, text, words });
+      else out.push({ time, text, words, end: Math.max(...words.map((w) => w.end ?? w.time)) });
     } else {
       const text = rest.trim();
-      if (text) out.push({ time, text });
+      if (BLANK.test(text)) stop(time);
+      else out.push({ time, text });
     }
   }
   return out;

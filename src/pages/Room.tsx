@@ -17,6 +17,8 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { LyricsDisplay } from '@/components/LyricsDisplay';
 import { SingLyrics } from '@/components/SingLyrics';
 import { KaraokeLine } from '@/components/KaraokeLine';
+import { BreakDots } from '@/components/BreakDots';
+import { lyricPhase } from '@/lib/lyricBreak';
 import { PlayerControls } from '@/components/PlayerControls';
 import { SongQueue } from '@/components/SongQueue';
 import { SongSearch } from '@/components/SongSearch';
@@ -428,6 +430,7 @@ const Room = () => {
     if (currentSong) applyLyrics(currentSong, { ...track, source: 'lrclib' });
   };
   const stageLine = lyricsSynced && currentLineIndex >= 0 ? lyrics[currentLineIndex] : null;
+  const stagePhase = lyricsSynced && lyrics.length ? lyricPhase(lyrics, currentLineIndex, lyricTime) : null;
 
   // Start the ~5 s Kuromoji dictionary load before the user toggles Romaji
   useEffect(() => {
@@ -1029,10 +1032,14 @@ const Room = () => {
               </div>
             )}
 
-            {stageMode === 'video' && showStageLyrics && stageLine && (
+            {stageMode === 'video' && showStageLyrics && currentSong && (stagePhase?.kind === 'break' || (stageLine && stagePhase?.kind === 'line')) && (
               <div className="karaoke-fullscreen-lyrics pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center bg-gradient-to-t from-black/90 via-black/60 to-transparent px-4 pb-6 pt-12">
                 <div className="max-w-5xl text-center text-[clamp(1.5rem,3.2vw,2.75rem)] font-semibold leading-[1.45] text-white [--word-base:white] [text-wrap:balance]">
-                  <KaraokeLine line={stageLine} nextLineTime={lyrics[currentLineIndex + 1]?.time} time={lyricTime} playing={effectiveIsPlaying} />
+                  {stagePhase.kind === 'break' ? (
+                    <BreakDots progress={stagePhase.progress} className="py-3" />
+                  ) : (
+                    <KaraokeLine line={stageLine} nextLineTime={lyrics[currentLineIndex + 1]?.time} time={lyricTime} playing={effectiveIsPlaying} />
+                  )}
                   <p className="mt-1 text-[0.55em] font-medium leading-[1.5] text-white/65">{lyrics[currentLineIndex + 1]?.text ?? ' '}</p>
                 </div>
               </div>

@@ -52,6 +52,8 @@ export interface LyricLine {
   text: string;
   romanization?: string;
   words?: LyricWord[];
+  /** Where singing stops, when the source says. */
+  end?: number;
 }
 
 export interface PlaybackState {

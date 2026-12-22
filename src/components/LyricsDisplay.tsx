@@ -4,6 +4,8 @@ import { cn } from '@/lib/utils';
 import { Languages, List, Music, Subtitles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { KaraokeLine } from '@/components/KaraokeLine';
+import { BreakDots } from '@/components/BreakDots';
+import { lyricPhase } from '@/lib/lyricBreak';
 import { Slider } from '@/components/ui/slider';
 import { LyricsSearchPopover, type LyricsSearchProps } from '@/components/LyricsSearchPopover';
 import {
@@ -131,6 +133,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   const languageLabel = getLanguageLabel(lyrics);
   const nextLine = lyrics[currentLineIndex + 1];
   const nextLineStartsInSec = nextLine ? nextLine.time - currentTime : null;
+  const phase = isSynced ? lyricPhase(lyrics, currentLineIndex, currentTime) : null;
 
   // Reset selected line when the lyrics list changes (e.g. song change)
   useEffect(() => {
@@ -183,6 +186,8 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
         behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
       });
     }
+    // Seeking back into the intro has no active line to follow.
+    if (currentLineIndex < 0) containerRef.current?.scrollTo({ top: 0 });
   }, [currentLineIndex]);
 
 
@@ -411,8 +416,9 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
           <div className="space-y-1 text-center">
             {lyrics.map((line, index) => {
               const romanization = showRomanization ? getRomanizedText(line.text) : null;
-              const isActive = index === currentLineIndex;
-              const isPast = index < currentLineIndex;
+              const isActive = index === currentLineIndex && phase?.kind !== 'break' && phase?.kind !== 'over';
+              const isPast = index <= currentLineIndex && !isActive;
+              const dots = phase?.kind === 'break' && <BreakDots progress={phase.progress} className="py-2 text-2xl" />;
               const isSelected = index === selectedLineIndex;
 
               return (
@@ -432,6 +438,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                     isSelected && 'ring-2 ring-primary bg-primary/10'
                   )}
                 >
+                  {currentLineIndex < 0 && index === 0 && dots}
                   <div>
                     {isActive ? (
                       <KaraokeLine line={line} nextLineTime={nextLine?.time} time={currentTime} playing={playing} />
@@ -454,6 +461,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                       {romanization}
                     </div>
                   )}
+                  {index === currentLineIndex && dots}
                 </div>
               );
             })}

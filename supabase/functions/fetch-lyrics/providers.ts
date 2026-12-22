@@ -15,6 +15,28 @@ export function msToLrcTag(ms: number, bracket: '[]' | '<>' = '[]'): string {
   return bracket === '[]' ? `[${body}]` : `<${body}>`;
 }
 
+// Shorter silences are just articulation or breathing, so no end is written for them.
+const WORD_PAUSE_MS = 300;
+const LINE_PAUSE_MS = 2000;
+
+// Word tags, with an empty tag (it closes the word before) wherever singing stops and after the last word.
+function wordTags(words: { time: number; end?: number; text: string }[]): string {
+  return words.map((w, i) => {
+    const next = words[i + 1];
+    const stops = w.end && (!next || next.time - w.end >= WORD_PAUSE_MS);
+    return `${msToLrcTag(w.time, '<>')}${w.text}${stops ? msToLrcTag(w.end!, '<>') : ''}`;
+  }).join('');
+}
+
+// Line-timed lyrics say where singing stops with an empty timed line.
+function joinLines(lines: { start: number; end?: number; lrc: string }[]): string {
+  return lines.flatMap(({ start, end, lrc }, i) => {
+    const next = lines[i + 1];
+    const stops = end && end > start && (!next || next.start - end >= LINE_PAUSE_MS);
+    return stops ? [lrc, msToLrcTag(end)] : [lrc];
+  }).join('\n');
+}
+
 interface LpSyl { time: number; duration?: number; text: string }
 interface LpLine { time: number; duration?: number; text: string; syllabus?: LpSyl[] }
 export interface LyricsPlusResponse { type?: string; metadata?: { title?: string; artist?: string }; lyrics?: LpLine[] }
@@ -25,12 +47,14 @@ export function lyricsPlusToLrc(r: LyricsPlusResponse | null | undefined): strin
   const lines = r.lyrics
     .filter((l) => Number.isFinite(l.time) && (l.text ?? '').trim())
     .map((l) => {
-      if (r.type !== 'Word' || !l.syllabus?.length) return `${msToLrcTag(l.time)}${l.text.trim()}`;
-      const last = l.syllabus[l.syllabus.length - 1];
-      const end = last.duration ? msToLrcTag(last.time + last.duration, '<>') : '';
-      return `${msToLrcTag(l.time)}${l.syllabus.map((w) => `${msToLrcTag(w.time, '<>')}${w.text}`).join('')}${end}`;
+      const tag = msToLrcTag(l.time);
+      if (r.type !== 'Word' || !l.syllabus?.length) {
+        return { start: l.time, end: l.duration ? l.time + l.duration : undefined, lrc: `${tag}${l.text.trim()}` };
+      }
+      const words = l.syllabus.map((w) => ({ time: w.time, end: w.duration ? w.time + w.duration : undefined, text: w.text }));
+      return { start: l.time, lrc: `${tag}${wordTags(words)}` };
     });
-  return lines.length ? lines.join('\n') : null;
+  return lines.length ? joinLines(lines) : null;
 }
 
 // Asks in each order. A first reply naming another song is only a fallback: the names may just be
@@ -91,7 +115,7 @@ export function paxsenixToLrc(r: unknown): string | null {
 }
 
 interface MuxWord { text: string; start: number; end?: number }
-interface MuxLine { text?: string; start?: number | null; words?: MuxWord[] | null }
+interface MuxLine { text?: string; start?: number | null; end?: number | null; words?: MuxWord[] | null }
 export interface LrcmuxResponse {
   track?: { title?: string; artist?: string; duration?: number };
   meta?: { level?: string };
@@ -105,11 +129,11 @@ export function lrcmuxToLrc(r: LrcmuxResponse | null | undefined): { synced: str
   if (!lines.every((l) => Number.isFinite(l.start))) return { synced: null, plain: lines.map((l) => l.text!.trim()).join('\n') };
   const synced = lines.map((l) => {
     const tag = msToLrcTag(l.start as number);
-    if (!l.words?.length) return `${tag}${l.text!.trim()}`;
-    const end = l.words[l.words.length - 1].end;
-    return `${tag}${l.words.map((w) => `${msToLrcTag(w.start, '<>')}${w.text}`).join('')}${end ? msToLrcTag(end, '<>') : ''}`;
+    const start = l.start as number;
+    if (!l.words?.length) return { start, end: l.end ?? undefined, lrc: `${tag}${l.text!.trim()}` };
+    return { start, lrc: `${tag}${wordTags(l.words.map((w) => ({ time: w.start, end: w.end, text: w.text })))}` };
   });
-  return { synced: synced.join('\n'), plain: null };
+  return { synced: joinLines(synced), plain: null };
 }
 
 export interface LrclibItem {
