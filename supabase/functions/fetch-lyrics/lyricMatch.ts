@@ -134,6 +134,7 @@ export const MATCH_FLOOR = 0.5;
 // vs a Thai-script LRCLIB artist). Plain-ASCII titles are far more ambiguous, so
 // they still require real artist agreement.
 function hasNonLatinLetters(s: string): boolean {
+  // eslint-disable-next-line no-control-regex
   return /[^\u0000-\u024F]/.test(s || '');
 }
 
@@ -230,7 +231,7 @@ export function sanitizeYouTubeMeta(rawTitle: string, channel?: string, duration
 
 // Upload titles are word groups in no reliable order, often without the artist. So each group is also
 // searched on its own, and a result is trusted only if its own names can be found in the video.
-const SEPARATORS = /[-–—|｜/／:：・()（）\[\]【】「」『』"“”]+/;
+const SEPARATORS = /[-–—|｜/／:：・()（）[\]【】「」『』"“”]+/;
 const FILLER =
   /\b(?:official|music video|lyrics?|karaoke|instrumental|off\s*vocal|english|romaji|romanized|eng sub|with guide|with lyrics|original key|songs|version|mv|audio|hd|hq|4k)\b|カラオケ|คาราโอเกะ/gi;
 

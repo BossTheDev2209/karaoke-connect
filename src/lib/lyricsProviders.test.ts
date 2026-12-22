@@ -163,7 +163,7 @@ describe('runChain', () => {
     const out = await runChain(['lyricsplus', 'apple', 'lrclib'], {
       lyricsplus: async () => { await delay(40); return lrc('LP'); },
       apple: async () => lrc('AP'),
-      lrclib: async () => lrc('LB'),
+      lrcmux: miss, lrclib: async () => lrc('LB'),
     }, 1000);
     expect(out.result?.source).toBe('lyricsplus');
     expect(out.attempts.map((a) => a.provider)).toEqual(['lyricsplus']);
@@ -172,7 +172,7 @@ describe('runChain', () => {
     const out = await runChain(['lyricsplus', 'apple', 'lrclib'], {
       lyricsplus: async () => { throw new Error('HTTP 503'); },
       apple: async () => 'skipped',
-      lrclib: async () => lrc('LB'),
+      lrcmux: miss, lrclib: async () => lrc('LB'),
     }, 1000);
     expect(out.result?.source).toBe('lrclib');
     expect(out.attempts.map((a) => a.status)).toEqual(['error', 'skipped', 'hit']);
@@ -181,7 +181,7 @@ describe('runChain', () => {
     const out = await runChain(['lyricsplus', 'apple', 'lrclib'], {
       lyricsplus: miss,
       apple: async () => ({ synced: null, plain: 'plain-apple' }),
-      lrclib: async () => ({ synced: null, plain: 'plain-lb' }),
+      lrcmux: miss, lrclib: async () => ({ synced: null, plain: 'plain-lb' }),
     }, 1000);
     expect(out.result).toMatchObject({ source: 'apple', plain: 'plain-apple', synced: null });
     expect(out.attempts.map((a) => a.status)).toEqual(['miss', 'miss', 'miss']);
@@ -190,7 +190,7 @@ describe('runChain', () => {
     const out = await runChain(['apple', 'lrclib'], {
       lyricsplus: miss,
       apple: async () => ({ synced: null, plain: 'plain' }),
-      lrclib: async () => lrc('LB'),
+      lrcmux: miss, lrclib: async () => lrc('LB'),
     }, 1000);
     expect(out.result?.source).toBe('lrclib');
     expect(out.result?.synced).toBe('LB');
@@ -200,7 +200,7 @@ describe('runChain', () => {
     const out = await runChain(['lyricsplus', 'lrclib'], {
       lyricsplus: (s) => { sig = s; return never(s); },
       apple: miss,
-      lrclib: async () => lrc('LB'),
+      lrcmux: miss, lrclib: async () => lrc('LB'),
     }, 20);
     expect(out.attempts.map((a) => a.status)).toEqual(['timeout', 'hit']);
     expect(sig?.aborted).toBe(true);
@@ -210,12 +210,12 @@ describe('runChain', () => {
     await runChain(['lyricsplus', 'lrclib'], {
       lyricsplus: async () => lrc('LP'),
       apple: miss,
-      lrclib: (s) => { sig = s; return never(s); },
+      lrcmux: miss, lrclib: (s) => { sig = s; return never(s); },
     }, 1000);
     expect(sig?.aborted).toBe(true);
   });
   it('returns null result with all attempts when nothing hits', async () => {
-    const out = await runChain(['apple', 'lrclib'], { lyricsplus: miss, apple: async () => 'skipped', lrclib: miss }, 1000);
+    const out = await runChain(['apple', 'lrclib'], { lyricsplus: miss, apple: async () => 'skipped', lrcmux: miss, lrclib: miss }, 1000);
     expect(out.result).toBeNull();
     expect(out.attempts.map((a) => a.status)).toEqual(['skipped', 'miss']);
   });
