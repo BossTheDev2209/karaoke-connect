@@ -1,7 +1,8 @@
 import type { VideoCandidate } from './match.ts';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
-const TIMEOUT_MS = 8000;
+// It answers in half a second, or, once it has had enough of this server, not at all.
+const TIMEOUT_MS = 4000;
 
 // deno-lint-ignore no-explicit-any
 type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -17,7 +18,7 @@ function collect(node: Json, key: string, out: Json[] = []): Json[] {
   return out;
 }
 
-const seconds = (s?: string) => (s && /^\d+(:\d\d)+$/.test(s) ? s.split(':').reduce((a, b) => a * 60 + Number(b), 0) : 0);
+export const seconds = (s?: string) => (s && /^\d+(:\d\d)+$/.test(s) ? s.split(':').reduce((a, b) => a * 60 + Number(b), 0) : 0);
 
 export function parseMusicSongs(json: Json): VideoCandidate[] {
   return collect(json, 'musicResponsiveListItemRenderer')
