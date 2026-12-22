@@ -6,6 +6,7 @@ mod dsp;
 mod gpu;
 mod vocals;
 mod video;
+mod youtube;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -77,7 +78,7 @@ async fn bridge(
     webview: tauri::Webview,
     state: tauri::State<'_, mpv::MpvManager>,
     vocals: tauri::State<'_, vocals::Vocals>,
-    clips: tauri::State<'_, video::Clips>,
+    clips: tauri::State<'_, std::sync::Arc<video::Clips>>,
     path: String,
     body: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
@@ -87,6 +88,9 @@ async fn bridge(
     let body = body.unwrap_or(serde_json::Value::Null);
     if path == "/vocals" {
         return vocals.handle(&body);
+    }
+    if path == "/youtube" {
+        return clips.youtube(&body);
     }
     if path == "/video" {
         return clips.handle(&body).await;
@@ -142,6 +146,12 @@ fn main() {
             std::process::exit(vocals::serve_cli(model, rest.first().map(String::as_str)));
         }
     }
+    // the sign-in browser: a process of its own that never reaches the app below
+    if let [_, flag, mode, profile] = &args[..] {
+        if flag == youtube::WINDOW_FLAG {
+            std::process::exit(youtube::window_main(mode, profile));
+        }
+    }
     let app = tauri::Builder::default()
         // single-instance must be registered first
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -163,17 +173,22 @@ fn main() {
             let ytdlp = find_binary("yt-dlp.exe");
             spawn_ytdlp_self_update(&ytdlp);
             let instrumentals = app.path().app_local_data_dir()?.join("instrumentals");
-            let vocals = vocals::Vocals::new(instrumentals.clone(), find_binary("mpv.exe"), ytdlp.clone());
+            let window = std::sync::Arc::new(youtube::Window { log: vocals::logger(instrumentals.clone()) });
+            let sign_in = youtube::Youtube::new(app.path().app_local_data_dir()?.join("youtube"), Box::new(window));
+            app.manage(sign_in.clone());
+            let clips = std::sync::Arc::new(video::Clips::new(ytdlp.clone(), vocals::logger(instrumentals.clone()), Some(sign_in)));
+            let vocals = vocals::Vocals::new(instrumentals.clone(), find_binary("mpv.exe"), ytdlp.clone(), clips.clone());
             let playable = vocals.playable_fn();
             tauri::async_runtime::block_on(async { vocals.start() }); // loads the model now if vocal removal is on
             app.manage(vocals);
-            app.manage(video::Clips::new(ytdlp.clone()));
             let mut player = mpv::MpvManager::new(
                 find_binary("mpv.exe"),
                 ytdlp,
                 std::env::var("KC_BRIDGE_TEST_AO").ok(),
             );
             player.instrumentals = Some(Box::new(playable));
+            player.clips = Some(clips.clone());
+            app.manage(clips);
             app.manage(player);
             let nav_handle = app.handle().clone();
             let win_handle = nav_handle.clone();
@@ -214,6 +229,9 @@ fn main() {
         if let RunEvent::Exit = event {
             if let Some(m) = handle.try_state::<mpv::MpvManager>() {
                 tauri::async_runtime::block_on(m.shutdown());
+            }
+            if let Some(y) = handle.try_state::<std::sync::Arc<youtube::Youtube>>() {
+                y.close();
             }
             if let Some(v) = handle.try_state::<vocals::Vocals>() {
                 tauri::async_runtime::block_on(v.shutdown());

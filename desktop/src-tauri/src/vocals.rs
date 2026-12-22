@@ -18,7 +18,7 @@
 //!   {"hello":true}                      the model is loaded and has answered a test chunk: the device works
 //!   {"fatal":"..","runtime":bool}       the child cannot start on this device (runtime: nothing could load the runtime); it exits
 //! Closing its stdin makes the child exit, so a crashed app cannot leave it running.
-use crate::{dsp::{self, Quality, Separator}, gpu::{self, Device}, mpv::valid_video_id};
+use crate::{dsp::{self, Quality, Separator}, gpu::{self, Device}, mpv::valid_video_id, video::{Clips, Failure}};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -343,7 +343,11 @@ struct SpawnError { error: String, tried: Vec<Attempt> }
 /// What the worker needs from the outside. Replaced by a fake in tests.
 trait Backend: Send + Sync {
     /// Writes the song as 44.1 kHz float PCM to `pcm`. Must stop its process and return soon after `stop` is notified.
-    fn decode(&self, id: String, pcm: PathBuf, stop: Arc<Notify>) -> Fut<Result<(), String>>;
+    fn decode(&self, id: String, pcm: PathBuf, stop: Arc<Notify>) -> Fut<Result<(), Failure>>;
+    /// The first song now wanted, so its lookup goes before the others.
+    fn wanted(&self, _first: Option<&str>) {}
+    /// Changes when the person signs in to YouTube.
+    fn sign_ins(&self) -> u64 { 0 }
     /// Makes the model available (downloading it the first time).
     fn model(&self) -> Fut<Result<PathBuf, String>>;
     fn gpus(&self) -> Vec<gpu::Gpu>;
@@ -356,12 +360,15 @@ trait Backend: Send + Sync {
     fn log(&self, line: &str);
 }
 
-struct Real { dir: PathBuf, mpv: PathBuf, ytdlp: PathBuf }
+struct Real { dir: PathBuf, mpv: PathBuf, ytdlp: PathBuf, clips: Arc<Clips> }
 
 impl Backend for Real {
-    fn decode(&self, id: String, pcm: PathBuf, stop: Arc<Notify>) -> Fut<Result<(), String>> {
-        Box::pin(decode(self.mpv.clone(), self.ytdlp.clone(), id, pcm, stop))
+    fn decode(&self, id: String, pcm: PathBuf, stop: Arc<Notify>) -> Fut<Result<(), Failure>> {
+        Box::pin(decode(self.mpv.clone(), self.ytdlp.clone(), self.clips.clone(), id, pcm, stop))
     }
+
+    fn wanted(&self, first: Option<&str>) { self.clips.head(first); }
+    fn sign_ins(&self) -> u64 { self.clips.sign_ins() }
 
     fn model(&self) -> Fut<Result<PathBuf, String>> {
         let dir = self.dir.clone();
@@ -395,6 +402,13 @@ fn exe() -> Result<PathBuf, String> {
     #[cfg(test)]
     if let Some(p) = std::env::var_os("KC_VOCALS_EXE") { return Ok(p.into()); }
     std::env::current_exe().map_err(|e| e.to_string())
+}
+
+/// Adds a line, with the time, to `vocals.log` in `dir`; the lookups of video.rs go there too.
+pub fn logger(dir: PathBuf) -> Box<dyn Fn(&str) + Send + Sync> {
+    Box::new(move |line| {
+        if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(dir.join(LOG_FILE)) { let _ = writeln!(f, "{} | {line}", stamp()); }
+    })
 }
 
 /// Keeps the last 200 lines of `vocals.log`.
@@ -511,7 +525,9 @@ struct State {
     list: Vec<String>,
     /// Playhead in seconds, of `list[0]`.
     at: f64,
-    failed: HashMap<String, String>,
+    /// One with a retry time leaves the map then, and the song is pending again.
+    failed: HashMap<String, Failure>,
+    sign_ins: u64,
     progress: HashMap<String, f32>,
     /// Songs that were playable once. Kept while they stay in the list, so a seek cannot flap them back.
     live: HashSet<String>,
@@ -538,11 +554,11 @@ fn settings(dir: &Path) -> (bool, Quality) {
 }
 
 impl Vocals {
-    pub fn new(dir: PathBuf, mpv: PathBuf, ytdlp: PathBuf) -> Self {
+    pub fn new(dir: PathBuf, mpv: PathBuf, ytdlp: PathBuf, clips: Arc<Clips>) -> Self {
         let _ = fs::create_dir_all(&dir);
         cleanup(&dir);
         trim_log(&dir);
-        let backend = Real { dir: dir.clone(), mpv, ytdlp };
+        let backend = Real { dir: dir.clone(), mpv, ytdlp, clips };
         let timing = Timing {
             chunk: Duration::from_secs(90), chunk_cpu: Duration::from_secs(600), idle: Duration::from_secs(60),
             hello: Duration::from_secs(120), hello_cpu: Duration::from_secs(300),
@@ -614,11 +630,17 @@ impl Vocals {
         s.live.retain(|id| ids.contains(id) && wav(&self.dir, id, q).is_file()); // an evicted file is not playable
         s.list = ids.clone();
         s.at = at;
+        self.backend.wanted(ids.first().map(String::as_str));
+        let sign_ins = self.backend.sign_ins();
+        if sign_ins != s.sign_ins { // signed in: what was waiting for a later try goes now
+            s.sign_ins = sign_ins;
+            s.failed.retain(|_, f| f.retry.is_none());
+        }
         self.ensure_worker(&mut s);
         let songs: serde_json::Map<String, Value> = ids.iter().map(|id| {
             let p = s.progress.get(id).copied().unwrap_or(0.0);
             let v = if ready(&self.dir, id, q) { json!({ "state": "ready" }) }
-                else if let Some(e) = s.failed.get(id) { json!({ "state": "failed", "error": e }) }
+                else if let Some(e) = s.failed.get(id) { json!({ "state": "failed", "error": e.text() }) }
                 else if s.live.contains(id) { json!({ "state": "live", "progress": p }) }
                 else if s.working.as_ref() == Some(id) { json!({ "state": "working", "progress": p }) }
                 else { json!({ "state": "queued" }) };
@@ -673,7 +695,7 @@ struct Cur {
     id: String,
     q: Quality,
     pcm: PathBuf,
-    decoding: Option<Fut<Result<(), String>>>,
+    decoding: Option<Fut<Result<(), Failure>>>,
     stop: Arc<Notify>,
     decoded: bool,
     /// 0 until the child has been told to open it.
@@ -686,7 +708,7 @@ struct Cur {
     last: Instant,
 }
 
-enum Out { Wake, Decoded(Result<(), String>), AheadDecoded(Result<(), String>), Spawned(Result<Spawned, SpawnError>), Event(Option<Event>), Timer }
+enum Out { Wake, Decoded(Result<(), Failure>), AheadDecoded(Result<(), Failure>), Spawned(Result<Spawned, SpawnError>), Event(Option<Event>), Timer }
 
 struct Worker {
     sh: Arc<Shared>,
@@ -756,6 +778,8 @@ impl Worker {
     /// Makes the current song the wanted one, and tells the child what it must know.
     async fn reconcile(&mut self) {
         let (q, enabled, release, epoch) = { let s = self.sh.st.lock().unwrap(); (s.quality, s.enabled, s.release, s.epoch) };
+        // a passing failure has had its wait: the song is pending again
+        self.sh.st.lock().unwrap().failed.retain(|_, f| f.retry.map_or(true, |t| t > Instant::now()));
         // finished, but the child's last line has not arrived yet: close the song the normal way
         if self.cur.as_ref().is_some_and(|c| own_ready(&self.dir, &c.id, c.q)) {
             if let Some(c) = self.cur.as_mut() { c.run = 0; }
@@ -806,9 +830,11 @@ impl Worker {
             Some(_) => None,
             None => self.idle_since.zip(idle).map(|(t, d)| t + d),
         };
+        let retry = self.sh.st.lock().unwrap().failed.values().filter_map(|f| f.retry).min();
         let Self { sh, child, spawning, cur, ahead, .. } = self;
         tokio::select! {
             _ = sh.wake.notified() => Out::Wake,
+            _ = async { match retry { Some(t) => tokio::time::sleep_until(t).await, None => std::future::pending().await } } => Out::Wake,
             r = async { match cur.as_mut().and_then(|c| c.decoding.as_mut()) { Some(f) => f.await, None => std::future::pending().await } } => Out::Decoded(r),
             r = async { match ahead.as_mut().and_then(|c| c.decoding.as_mut()) { Some(f) => f.await, None => std::future::pending().await } } => Out::AheadDecoded(r),
             r = async { match spawning.as_mut() { Some(f) => f.await, None => std::future::pending().await } } => Out::Spawned(r),
@@ -817,20 +843,20 @@ impl Worker {
         }
     }
 
-    async fn decoded(&mut self, r: Result<(), String>) {
+    async fn decoded(&mut self, r: Result<(), Failure>) {
         let Some(c) = self.cur.as_mut() else { return };
         c.decoding = None;
         match r { Ok(()) => c.decoded = true, Err(e) => self.fail(e).await }
     }
 
-    async fn ahead_decoded(&mut self, r: Result<(), String>) {
+    async fn ahead_decoded(&mut self, r: Result<(), Failure>) {
         let Some(a) = self.ahead.as_mut() else { return };
         a.decoding = None;
         match r {
             Ok(()) => a.decoded = true,
             Err(e) => { // its turn will not come: say so now
                 let a = self.ahead.take().expect("there");
-                eprintln!("[vocals] {}: {e}", a.id);
+                eprintln!("[vocals] {}: {}", a.id, e.text());
                 self.sh.st.lock().unwrap().failed.insert(a.id, e);
                 remove_file(a.pcm).await;
             }
@@ -851,11 +877,11 @@ impl Worker {
                     let mut s = self.sh.st.lock().unwrap();
                     s.engine = Engine { state: EngineState::Failed, error: Some(e.error.clone()), tried: e.tried, ..Default::default() };
                     // every device failed: the songs cannot wait for a child that will not come
-                    for id in s.list.clone() { s.failed.entry(id).or_insert_with(|| e.error.clone()); }
+                    for id in s.list.clone() { s.failed.entry(id).or_insert_with(|| Failure::fixed(e.error.clone())); }
                     s.epoch
                 };
                 self.warm_failed = Some(epoch);
-                self.fail(e.error).await;
+                self.fail(Failure::fixed(e.error)).await;
                 self.drop_ahead().await;
             }
         }
@@ -865,12 +891,12 @@ impl Worker {
         if let Some(m) = v["fatal"].as_str() { // it exits by itself, and would fail the same way again
             if let Some(l) = self.child.take() { l.kill().await; }
             self.set_engine(|e| e.state = EngineState::Off);
-            return self.fail(m.into()).await;
+            return self.fail(Failure::fixed(m)).await;
         }
         let Some(c) = self.cur.as_mut().filter(|c| v["run"] == c.run) else { return }; // not about this open: stale
         c.last = Instant::now();
         // after either, the child has dropped the song itself
-        if let Some(e) = v["error"].as_str() { c.run = 0; return self.fail(e.into()).await; }
+        if let Some(e) = v["error"].as_str() { c.run = 0; return self.fail(Failure::fixed(e)).await; }
         if v["ready"] == true { c.run = 0; return self.complete().await; }
         let (done, of) = (v["done"].as_f64().unwrap_or(0.0), v["of"].as_f64().unwrap_or(1.0).max(1.0));
         let (end, at) = (v["end"].as_f64().unwrap_or(0.0), c.at);
@@ -895,7 +921,7 @@ impl Worker {
             return;
         };
         c.losses += 1;
-        if c.losses >= 3 { return self.fail(msg).await; }
+        if c.losses >= 3 { return self.fail(Failure::fixed(msg)).await; }
         if c.losses == 2 { if let Some(d) = self.device.take() { self.bad.push(d); } }
         c.run = 0; // the next pass starts a new child and opens the song again
     }
@@ -926,17 +952,17 @@ impl Worker {
         remove_file(a.pcm).await;
     }
 
-    async fn fail(&mut self, msg: String) {
+    async fn fail(&mut self, failure: Failure) {
         let Some(c) = self.abandon().await else { return };
-        eprintln!("[vocals] {}: {msg}", c.id);
+        eprintln!("[vocals] {}: {}", c.id, failure.text());
         let mut s = self.sh.st.lock().unwrap();
         s.live.remove(&c.id);
-        s.failed.insert(c.id, msg);
+        s.failed.insert(c.id, failure);
     }
 
     async fn complete(&mut self) {
         let Some((id, q)) = self.cur.as_ref().map(|c| (c.id.clone(), c.q)) else { return };
-        if !own_ready(&self.dir, &id, q) { return self.fail("the instrumental file is missing".into()).await; }
+        if !own_ready(&self.dir, &id, q) { return self.fail(Failure::fixed("the instrumental file is missing")).await; }
         self.abandon().await;
         let keep = {
             let mut s = self.sh.st.lock().unwrap();
@@ -995,33 +1021,41 @@ fn sha256(p: &Path) -> Result<String, String> {
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// The bundled mpv resolves, decodes and resamples the same stream it would play, so both versions line up.
-async fn decode(mpv: PathBuf, ytdlp: PathBuf, id: String, pcm: PathBuf, stop: Arc<Notify>) -> Result<(), String> {
-    let mut child = Command::new(mpv)
-        .args(["--no-config", "--no-video", "--no-terminal", "--ytdl-format=bestaudio", "--ao=pcm", "--ao-pcm-waveheader=no",
-               "--audio-format=float", "--audio-channels=stereo"])
+/// The bundled mpv decodes and resamples the same stream it would play, so both versions line up.
+pub(crate) async fn decode(mpv: PathBuf, ytdlp: PathBuf, clips: Arc<Clips>, id: String, pcm: PathBuf, stop: Arc<Notify>) -> Result<(), Failure> {
+    // a task of its own: stopping the decode must not throw away a lookup that the player may be waiting for
+    let look = tokio::spawn({ let (clips, id) = (clips.clone(), id.clone()); async move { clips.audio(&id).await } });
+    let address = tokio::select! {
+        r = look => r.map_err(|e| Failure::fixed(e.to_string()))??,
+        _ = stop.notified() => return Err(Failure::fixed("stopped")),
+    };
+    let mut cmd = Command::new(mpv);
+    cmd.args(["--no-config", "--no-video", "--no-terminal", "--ao=pcm", "--ao-pcm-waveheader=no", "--audio-format=float", "--audio-channels=stereo"])
         .arg(format!("--audio-samplerate={}", dsp::SAMPLE_RATE))
         .arg(format!("--length={}", MAX_SECONDS + 1))
-        .arg(format!("--ao-pcm-file={}", pcm.display()))
-        .arg(format!("--script-opts=ytdl_hook-ytdl_path={}", ytdlp.display()))
-        .arg(format!("https://www.youtube.com/watch?v={id}"))
-        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        .arg(format!("--ao-pcm-file={}", pcm.display()));
+    match &address {
+        Some(a) => cmd.arg("--no-ytdl").arg(a),
+        None => cmd.arg("--ytdl-format=bestaudio").arg(format!("--script-opts=ytdl_hook-ytdl_path={}", ytdlp.display()))
+            .arg(format!("https://www.youtube.com/watch?v={id}")),
+    };
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
         .creation_flags(HIDDEN_LOW_PRIORITY).kill_on_drop(true)
-        .spawn().map_err(|e| format!("cannot start mpv: {e}"))?;
+        .spawn().map_err(|e| Failure::fixed(format!("cannot start mpv: {e}")))?;
     let waited = tokio::select! {
         r = timeout(Duration::from_secs(180), child.wait()) => Some(r),
         _ = stop.notified() => None,
     };
     let status = match waited {
-        Some(Ok(r)) => r.map_err(|e| format!("cannot start mpv: {e}"))?,
+        Some(Ok(r)) => r.map_err(|e| Failure::fixed(format!("cannot start mpv: {e}")))?,
         other => { // gone before this returns: the updater and the cache cleanup need the files free
             let _ = child.kill().await;
-            return Err(if other.is_none() { "stopped" } else { "loading the song took too long" }.into());
+            return Err(if other.is_none() { Failure::fixed("stopped") } else { clips.broken(&id, "Loading the song took too long.") });
         }
     };
     let seconds = fs::metadata(&pcm).map_or(0, |m| m.len()) / (dsp::SAMPLE_RATE as u64 * 8);
-    if !status.success() || seconds == 0 { return Err("could not load the song".into()); }
-    if seconds > MAX_SECONDS { return Err("longer than 15 minutes".into()); }
+    if !status.success() || seconds == 0 { return Err(clips.broken(&id, "Could not load the song.")); }
+    if seconds > MAX_SECONDS { return Err(Failure::fixed("longer than 15 minutes")); }
     Ok(())
 }
 
@@ -1294,6 +1328,8 @@ mod tests {
         ends: Mutex<Vec<Ends>>,
         model_error: Mutex<Option<String>>,
         decode_errors: Mutex<HashSet<String>>,
+        /// Songs whose next decode fails for a passing reason.
+        flaky: Mutex<HashSet<String>>,
         gpus: Mutex<Vec<gpu::Gpu>>,
         /// What each new child says first, in order; a missing entry is `Hello`.
         script: Mutex<std::collections::VecDeque<First>>,
@@ -1307,7 +1343,7 @@ mod tests {
         fn new() -> Self {
             Self {
                 decodes: Default::default(), gate: Arc::new(Semaphore::new(0)), ends: Default::default(), model_error: Default::default(),
-                decode_errors: Default::default(), gpus: Mutex::new(vec![gpu::Gpu { index: 0, name: "Test Card".into(), vram: 8 << 30 }]),
+                decode_errors: Default::default(), flaky: Default::default(), gpus: Mutex::new(vec![gpu::Gpu { index: 0, name: "Test Card".into(), vram: 8 << 30 }]),
                 script: Default::default(), launched: Default::default(), remembered: Default::default(), log: Default::default(),
             }
         }
@@ -1317,15 +1353,20 @@ mod tests {
     }
     struct Fake(Arc<FakeInner>);
     impl Backend for Fake {
-        fn decode(&self, id: String, _pcm: PathBuf, stop: Arc<Notify>) -> Fut<Result<(), String>> {
+        fn decode(&self, id: String, _pcm: PathBuf, stop: Arc<Notify>) -> Fut<Result<(), Failure>> {
             let i = self.0.clone();
             i.decodes.lock().unwrap().push(id.clone());
             Box::pin(async move {
                 tokio::select! {
                     p = i.gate.acquire() => { p.unwrap().forget(); }
-                    _ = stop.notified() => return Err("stopped".into()),
+                    _ = stop.notified() => return Err(Failure::fixed("stopped")),
                 }
-                if i.decode_errors.lock().unwrap().contains(&id) { Err("no such video".into()) } else { Ok(()) }
+                if i.flaky.lock().unwrap().remove(&id) {
+                    let mut f = Failure::fixed("No answer.");
+                    f.retry = Some(Instant::now() + Duration::from_millis(150));
+                    return Err(f);
+                }
+                if i.decode_errors.lock().unwrap().contains(&id) { Err(Failure::fixed("no such video")) } else { Ok(()) }
             })
         }
         fn model(&self) -> Fut<Result<PathBuf, String>> {
@@ -1442,6 +1483,23 @@ mod tests {
         h.until(&ids, C, "ready").await;
         assert_eq!(h.decodes(), [A, B, C]);
         assert_eq!(h.children(), 1); // one child for all of them
+        h.v.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_passing_failure_goes_failed_working_live_by_itself() {
+        let h = harness();
+        h.permits(10);
+        h.f.flaky.lock().unwrap().insert(A.into());
+        let r = h.until(&[A], A, "failed").await;
+        assert_eq!(r["songs"][A]["error"], "No answer. Trying again in 1 min.");
+        let o = h.cmd(0).await; // nobody asked again: the worker did
+        assert_eq!(o["open"], A);
+        h.until(&[A], A, "working").await;
+        fs::write(wav(&h.dir, A, Quality::High), b"x").unwrap(); // what the child leaves while it works
+        h.say(0, prog(o["run"].as_u64().unwrap(), A, 2, 10, 100.0, Some((0.0, 60.0))));
+        h.until(&[A], A, "live").await;
+        assert_eq!(h.decodes(), [A, A]);
         h.v.shutdown().await;
     }
 
@@ -2119,7 +2177,7 @@ mod tests {
         let ids = std::env::var("KC_REAL_IDS").unwrap_or("dQw4w9WgXcQ,9bZkp7q19f0".into());
         let ids: Vec<&str> = ids.split(',').collect();
         let quality = std::env::var("KC_REAL_QUALITY").unwrap_or("high".into());
-        let v = Vocals::new(dir.clone(), bin("KC_MPV"), bin("KC_YTDLP"));
+        let v = Vocals::new(dir.clone(), bin("KC_MPV"), bin("KC_YTDLP"), Arc::new(Clips::new(bin("KC_YTDLP"), logger(dir.clone()), None)));
         let t0 = std::time::Instant::now();
         let mut at: HashMap<(String, String), Duration> = HashMap::new();
         let mut engine_ready = None;
@@ -2151,7 +2209,7 @@ mod tests {
         let (out, dir) = (real_out(), tmp());
         let _ = fs::hard_link(out.join("mel_patched.onnx"), dir.join(MODEL_FILE)).or_else(|_| fs::copy(out.join("mel_patched.onnx"), dir.join(MODEL_FILE)).map(|_| ()));
         let bin = |var: &str| PathBuf::from(std::env::var(var).unwrap_or_else(|_| panic!("{var}")));
-        let v = Vocals::new(dir.clone(), bin("KC_MPV"), bin("KC_YTDLP"));
+        let v = Vocals::new(dir.clone(), bin("KC_MPV"), bin("KC_YTDLP"), Arc::new(Clips::new(bin("KC_YTDLP"), logger(dir.clone()), None)));
         let id = "dQw4w9WgXcQ";
         let t0 = std::time::Instant::now();
         let (mut live_at, mut ready_at) = (None, None);

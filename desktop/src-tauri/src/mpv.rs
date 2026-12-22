@@ -1,18 +1,19 @@
 //! mpv control over its JSON IPC (ported from the retired Python bridge).
 //! `handle()` replaces the HTTP routes: same paths, same JSON shapes, `Err(String)` where HTTP errored.
+use crate::video::Clips;
 use serde_json::{json, Value};
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
-use std::sync::Mutex as StdMutex;
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::Mutex;
 use tokio::time::{sleep, timeout};
 
 pub const VERSION: &str = "0.1.0";
-pub const BRIDGE_PATHS: [&str; 10] =
-    ["/health", "/vocals", "/video", "/play", "/pause", "/seek", "/pitch", "/volume", "/stop", "/status"];
+pub const BRIDGE_PATHS: [&str; 11] =
+    ["/health", "/vocals", "/video", "/youtube", "/play", "/pause", "/seek", "/pitch", "/volume", "/stop", "/status"];
 const CMD_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub fn valid_video_id(id: &str) -> bool {
@@ -46,6 +47,8 @@ pub fn mpv_args(mpv: &Path, ytdlp: &Path, pipe: &str, test_ao: Option<&str>) -> 
     a.push(format!("--input-ipc-server={pipe}"));
     a.push(format!("--af={}", pitch_af(1.0)));
     a.push(format!("--script-opts=ytdl_hook-ytdl_path={}", ytdlp.display()));
+    // a stream address we looked up ourselves must never send the hook to look again (a Lua pattern)
+    a.push("--script-opts-append=ytdl_hook-exclude=^[%w.-]*googlevideo%.com/".into());
     a
 }
 
@@ -71,7 +74,17 @@ enum Rt { Timeout(String), Io(String) }
 #[derive(Default)]
 struct Inner { proc: Option<Box<dyn Proc>>, conn: Option<Conn>, next_id: u64 }
 #[derive(Default)]
-struct Meta { current: Option<String>, ended: Option<String> }
+struct Meta {
+    current: Option<String>,
+    ended: Option<String>,
+    /// Counts /play and /stop: a /play still looking for its address gives way to a newer one.
+    wanted: u64,
+    /// That /play: where to start and whether paused, which /seek and /pause may still change.
+    pending: Option<(f64, bool)>,
+    /// mpv plays an address from `clips`, and it would not open.
+    direct: bool,
+    broken: Option<String>,
+}
 
 pub struct MpvManager {
     inner: Mutex<Inner>,
@@ -85,6 +98,10 @@ pub struct MpvManager {
     test_ao: bool,
     /// Asks vocals.rs for the instrumental of a video id; None unless it is live or ready.
     pub instrumentals: Option<Playable>,
+    /// The shared lookup; None leaves finding the sound to mpv's yt-dlp hook.
+    pub clips: Option<Arc<Clips>>,
+    /// Held from deciding that a /play or /stop is still the newest until mpv has its commands.
+    load: Mutex<()>,
 }
 
 impl MpvManager {
@@ -124,7 +141,8 @@ impl MpvManager {
 
     pub fn with_backends(spawn: Spawn, connect: Connect) -> Self {
         Self { inner: Default::default(), meta: Default::default(), spawn, connect, timeout: CMD_TIMEOUT,
-               mpv_found: true, ytdlp_found: true, test_ao: false, instrumentals: None }
+               mpv_found: true, ytdlp_found: true, test_ao: false, instrumentals: None,
+               clips: None, load: Default::default() }
     }
 
     async fn spawn_into(&self, g: &mut Inner) -> Result<(), String> {
@@ -157,6 +175,11 @@ impl MpvManager {
         if ev["event"] == "end-file" && ev["reason"] == "eof" {
             let mut m = self.meta.lock().unwrap();
             m.ended = m.current.clone();
+        }
+        // not "audio output initialization failed": the address is fine then
+        if ev["event"] == "end-file" && ev["file_error"] == "loading failed" {
+            let mut m = self.meta.lock().unwrap();
+            if m.direct { m.broken = m.current.clone(); }
         }
     }
 
@@ -221,6 +244,14 @@ impl MpvManager {
         ended.is_some() && ended == m.current
     }
 
+    /// Drops the address mpv could not open, so the next /play looks it up again.
+    fn forget_broken(&self) {
+        let broken = self.meta.lock().unwrap().broken.take();
+        if let (Some(id), Some(clips)) = (broken, &self.clips) { clips.forget(&id); }
+    }
+
+    fn superseded(&self, wanted: u64) -> bool { self.meta.lock().unwrap().wanted != wanted }
+
     pub async fn shutdown(&self) {
         Self::teardown(&mut *self.inner.lock().await, true).await;
     }
@@ -266,7 +297,7 @@ pub async fn handle(m: &MpvManager, path: &str, body: Value) -> Result<Value, St
     let done = || Ok(json!({ "ok": true }));
     match path {
         "/health" => Ok(json!({ "ok": true, "version": VERSION, "mpv": m.mpv_found, "ytdlp": m.ytdlp_found, "exclusive": true,
-                                 "vocals": m.instrumentals.is_some(), "exclusiveToggle": true, "video": true })),
+                                 "vocals": m.instrumentals.is_some(), "exclusiveToggle": true, "video": true, "youtubeSignIn": true })),
         "/volume" => {
             let (v, mute) = (num(&body, "volume", None, 100.0)?, flag(&body, "muted", None)?);
             set_volume(m, v, mute).await?;
@@ -283,28 +314,75 @@ pub async fn handle(m: &MpvManager, path: &str, body: Value) -> Result<Value, St
             if let Some(f) = &file { // "recently played" for the cache limit
                 let _ = std::fs::File::options().write(true).open(f).and_then(|f| f.set_modified(std::time::SystemTime::now()));
             }
-            let source = file.as_ref().map_or(url, |f| f.display().to_string());
+            let wanted = {
+                let mut meta = m.meta.lock().unwrap();
+                meta.wanted += 1;
+                meta.pending = None;
+                meta.wanted
+            };
+            if let Some(c) = &m.clips { c.playing(Some(id)); }
+            m.forget_broken();
+            let replaced = || Ok(json!({ "ok": true, "instrumental": false }));
+            let mut turn = m.load.lock().await;
+            if m.superseded(wanted) { return replaced(); }
+            let mut opened = file.is_none() && m.clips.is_some();
+            let mut source = match (&file, &m.clips) {
+                (Some(f), _) => Some(f.display().to_string()),
+                (None, Some(c)) => c.cached_audio(id),
+                (None, None) => Some(url.clone()),
+            };
             // every song starts at the original key
             ok(m.command(setp("af", json!(pitch_af(1.0)))).await?)?;
             if !m.test_ao { ok(m.command(setp("audio-exclusive", json!(exclusive))).await?)?; }
+            let (mut start, mut paused, mut waited) = (start, paused, false);
+            if let (None, Some(clips)) = (&source, &m.clips) {
+                // silence, and /status reports this song as loading while its address is looked up
+                set_volume(m, vol, muted).await?;
+                m.command(vec![json!("stop")]).await?;
+                {
+                    let mut meta = m.meta.lock().unwrap();
+                    (meta.current, meta.ended, meta.pending) = (Some(id.to_string()), None, Some((start, paused)));
+                }
+                drop(turn); // /pause, /seek, /stop and a newer /play must not wait for YouTube
+                let found = clips.audio(id).await;
+                turn = m.load.lock().await;
+                if m.superseded(wanted) { return replaced(); }
+                let pending = m.meta.lock().unwrap().pending.take();
+                (start, paused) = pending.unwrap_or((start, paused));
+                waited = true;
+                source = match found {
+                    Ok(address) => {
+                        opened = address.is_some();
+                        Some(address.unwrap_or(url)) // else a sound only mpv's hook can open
+                    }
+                    Err(f) => {
+                        m.meta.lock().unwrap().current = None;
+                        return Err(f.text());
+                    }
+                };
+            }
             // start via the property: loadfile's option arg moved in mpv 0.38
             ok(m.command(setp("start", json!(format!("+{start:?}")))).await?)?;
             // sent every song so a respawned mpv never plays at full volume over the user's setting
-            set_volume(m, vol, muted).await?;
+            if !waited { set_volume(m, vol, muted).await?; }
             ok(m.command(vec![json!("loadfile"), json!(source), json!("replace")]).await?)?;
             {
                 let mut meta = m.meta.lock().unwrap();
-                (meta.current, meta.ended) = (Some(id.to_string()), None);
+                (meta.current, meta.ended, meta.direct) = (Some(id.to_string()), None, opened);
             }
             m.command(setp("pause", json!(paused))).await?;
+            drop(turn);
             Ok(json!({ "ok": true, "instrumental": file.is_some() }))
         }
         "/pause" => {
-            ok(m.command(setp("pause", json!(flag(&body, "paused", None)?))).await?)?;
+            let paused = flag(&body, "paused", None)?;
+            if let Some(p) = m.meta.lock().unwrap().pending.as_mut() { p.1 = paused; }
+            ok(m.command(setp("pause", json!(paused))).await?)?;
             done()
         }
         "/seek" => {
             let t = num(&body, "time", None, f64::MAX)?;
+            if let Some(p) = m.meta.lock().unwrap().pending.as_mut() { p.0 = t; return done(); } // nothing is loaded yet
             let t = match m.get("duration").await?.as_f64() { Some(d) if d != 0.0 => t.min(d), _ => t };
             ok(m.command(vec![json!("seek"), json!(t), json!("absolute+exact")]).await?)?;
             done()
@@ -317,12 +395,24 @@ pub async fn handle(m: &MpvManager, path: &str, body: Value) -> Result<Value, St
             Ok(json!({ "ok": true, "semitones": s }))
         }
         "/stop" => {
+            {
+                let mut meta = m.meta.lock().unwrap();
+                meta.wanted += 1;
+                meta.pending = None;
+            }
+            if let Some(c) = &m.clips { c.playing(None); }
+            let _turn = m.load.lock().await;
             m.command(vec![json!("stop")]).await?;
             m.meta.lock().unwrap().current = None;
             done()
         }
         "/status" => {
             let truthy = |v: &Value| !matches!(v, Value::Null | Value::Bool(false)) && v.as_f64() != Some(0.0);
+            m.forget_broken();
+            let loading = { let meta = m.meta.lock().unwrap(); meta.pending.map(|p| (meta.current.clone(), p.1)) };
+            if let Some((id, paused)) = loading { // not idle: the site gives a loading song longer before it calls it stalled
+                return Ok(json!({ "videoId": id, "timePos": null, "duration": null, "paused": paused, "idle": false, "ended": false }));
+            }
             let (time_pos, duration) = (m.get("time-pos").await?, m.get("duration").await?); // null while idle
             let (paused, idle) = (m.get("pause").await?, m.get("idle-active").await?);
             let ended = m.take_ended();
@@ -444,7 +534,8 @@ mod tests {
         assert!(!a.iter().any(|x| x.starts_with("--audio-exclusive")), "set per song by /play");
         for want in ["--no-video", "--ao=wasapi", "--ytdl-format=bestaudio", "--idle=yes",
                      r"--input-ipc-server=\\.\pipe\kc-mpv-1", "--af=@pitch:rubberband=pitch-scale=1.0",
-                     r"--script-opts=ytdl_hook-ytdl_path=C:\x\yt-dlp.exe"] {
+                     r"--script-opts=ytdl_hook-ytdl_path=C:\x\yt-dlp.exe",
+                     "--script-opts-append=ytdl_hook-exclude=^[%w.-]*googlevideo%.com/"] {
             assert!(a.iter().any(|x| x == want), "{want}");
         }
         let n = mpv_args(Path::new("mpv"), Path::new("y"), "p", Some("null"));
@@ -506,6 +597,88 @@ mod tests {
         assert_eq!(h.post("/status", Value::Null).await.unwrap()["videoId"], VID);
     }
 
+    const OTHER: &str = "bbbbbbbbbbb";
+
+    /// A harness whose lookups go through `Clips` with a fake yt-dlp: one permit lets one lookup answer.
+    fn shared(refused: bool) -> (H, Arc<tokio::sync::Semaphore>) {
+        let mut h = harness(&[]);
+        let (clips, gate) = crate::video::tests::gated(refused);
+        h.m.clips = Some(clips);
+        (h, gate)
+    }
+    fn loads(h: &H) -> Vec<Value> { h.cmds().iter().filter(|c| c[0] == "loadfile").map(|c| c[1].clone()).collect() }
+    async fn settle() { sleep(Duration::from_millis(20)).await; }
+
+    #[tokio::test]
+    async fn play_opens_the_shared_address_and_keeps_pause_and_seek_given_while_it_was_looked_up() {
+        let (h, gate) = shared(false);
+        let play = h.post("/play", json!({ "videoId": VID, "start": 3 }));
+        let during = async {
+            settle().await;
+            let s = h.post("/status", Value::Null).await.unwrap();
+            assert_eq!(s, json!({ "videoId": VID, "timePos": null, "duration": null, "paused": false, "idle": false, "ended": false }));
+            h.post("/pause", json!({ "paused": true })).await.unwrap();
+            h.post("/seek", json!({ "time": 40 })).await.unwrap();
+            assert!(loads(&h).is_empty() && !h.cmds().iter().any(|c| c[0] == "seek"));
+            gate.add_permits(1);
+        };
+        let (r, _) = tokio::join!(play, during);
+        assert_eq!(r.unwrap(), json!({ "ok": true, "instrumental": false }));
+        assert_eq!(loads(&h), [json!(crate::video::tests::SOUND)]);
+        assert!(h.cmds().contains(&json!(["set_property", "start", "+40.0"])));
+        assert_eq!(h.cmds().last().unwrap(), &json!(["set_property", "pause", true]));
+        // the same song again: no lookup, so no permit is needed
+        h.post("/play", json!({ "videoId": VID })).await.unwrap();
+        assert_eq!(loads(&h).len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_newer_play_or_a_stop_wins_over_one_still_looking() {
+        let (h, gate) = shared(false);
+        let old = h.post("/play", json!({ "videoId": VID }));
+        let newer = async { settle().await; h.post("/play", json!({ "videoId": OTHER })).await };
+        let let_go = async { sleep(Duration::from_millis(60)).await; gate.add_permits(2); };
+        let (a, b, _) = tokio::join!(old, newer, let_go);
+        assert!(a.is_ok() && b.is_ok());
+        assert_eq!(loads(&h).len(), 1);
+        assert_eq!(h.post("/status", Value::Null).await.unwrap()["videoId"], OTHER);
+
+        let (h, gate) = shared(false);
+        let play = h.post("/play", json!({ "videoId": VID }));
+        let stop = async { settle().await; h.post("/stop", Value::Null).await.unwrap(); gate.add_permits(1); };
+        let (r, _) = tokio::join!(play, stop);
+        assert!(r.is_ok() && loads(&h).is_empty());
+        assert!(h.post("/status", Value::Null).await.unwrap()["videoId"].is_null());
+    }
+
+    #[tokio::test]
+    async fn a_refused_lookup_is_the_play_error_and_mpv_is_not_given_the_page() {
+        let (h, gate) = shared(true);
+        gate.add_permits(1);
+        let e = h.post("/play", json!({ "videoId": VID })).await.unwrap_err();
+        assert!(e.starts_with("YouTube is limiting requests from this PC."), "{e}");
+        // the site's retry in shared mode gets the same answer without a second lookup
+        assert_eq!(h.post("/play", json!({ "videoId": VID, "exclusive": false })).await.unwrap_err(), e);
+        assert!(loads(&h).is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_address_mpv_cannot_open_is_forgotten() {
+        let (h, gate) = shared(false);
+        gate.add_permits(1);
+        h.post("/play", json!({ "videoId": VID })).await.unwrap();
+        let clips = h.m.clips.clone().unwrap();
+        let fail = |why: &str| h.events.lock().unwrap().push(json!({ "event": "end-file", "reason": "error", "file_error": why }));
+        fail("audio output initialization failed");
+        h.post("/status", Value::Null).await.unwrap();
+        h.post("/status", Value::Null).await.unwrap();
+        assert!(clips.cached_audio(VID).is_some());
+        fail("loading failed");
+        h.post("/status", Value::Null).await.unwrap(); // reads the event
+        h.post("/status", Value::Null).await.unwrap();
+        assert!(clips.cached_audio(VID).is_none());
+    }
+
     #[tokio::test]
     async fn invalid_bodies_are_rejected_without_commands() {
         let h = harness(&[]);
@@ -553,7 +726,7 @@ mod tests {
         h.prop("pause", json!(true));
         let s = h.post("/status", Value::Null).await.unwrap();
         assert!(s["idle"] == true && s["paused"] == true && s["timePos"].is_null());
-        assert_eq!(h.post("/health", Value::Null).await.unwrap(), json!({ "ok": true, "version": VERSION, "mpv": true, "ytdlp": true, "exclusive": true, "vocals": false, "exclusiveToggle": true, "video": true }));
+        assert_eq!(h.post("/health", Value::Null).await.unwrap(), json!({ "ok": true, "version": VERSION, "mpv": true, "ytdlp": true, "exclusive": true, "vocals": false, "exclusiveToggle": true, "video": true, "youtubeSignIn": true }));
     }
 
     #[tokio::test]
@@ -635,9 +808,24 @@ mod tests {
     #[ignore]
     async fn real_mpv_end_to_end() {
         let bin = |var: &str, name: &str| std::env::var(var).map(Into::into).unwrap_or_else(|_| std::path::PathBuf::from(name));
-        let m = MpvManager::new(bin("KC_MPV", "mpv.exe"), bin("KC_YTDLP", "yt-dlp.exe"), Some("null".into()));
+        let mut m = MpvManager::new(bin("KC_MPV", "mpv.exe"), bin("KC_YTDLP", "yt-dlp.exe"), Some("null".into()));
+        // one lookup for the picture, the vocal decode and the sound
+        let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = asked.clone();
+        let clips = Arc::new(Clips::new(bin("KC_YTDLP", "yt-dlp.exe"), Box::new(move |line| { println!("{line}"); count.fetch_add(1, SeqCst); }), None));
+        m.clips = Some(clips.clone());
+        let t = std::time::Instant::now();
+        clips.handle(&json!({ "videoId": VID })).await.unwrap();
+        println!("lookup {:.1}s", t.elapsed().as_secs_f32());
+        let pcm = std::env::temp_dir().join(format!("kc-real-{}.pcm", std::process::id()));
+        let t = std::time::Instant::now();
+        crate::vocals::decode(bin("KC_MPV", "mpv.exe"), bin("KC_YTDLP", "yt-dlp.exe"), clips.clone(), VID.into(), pcm.clone(), Default::default()).await.unwrap();
+        println!("decode {:.1}s, {} s of sound", t.elapsed().as_secs_f32(), std::fs::metadata(&pcm).unwrap().len() / 352_800);
+        std::fs::remove_file(pcm).unwrap();
+        let t = std::time::Instant::now();
         handle(&m, "/play", json!({ "videoId": VID, "start": 30, "volume": 40 })).await.unwrap();
         let s = wait_for(&m, |s| s["timePos"].as_f64().is_some(), 45).await;
+        println!("play to position {:.2}s", t.elapsed().as_secs_f32());
         assert_eq!(s["videoId"], VID);
         assert!(s["timePos"].as_f64().unwrap() >= 29.0, "start ignored: {s}");
         assert!(s["duration"].as_f64().unwrap() > 200.0);
@@ -647,6 +835,14 @@ mod tests {
         handle(&m, "/seek", json!({ "time": 100 })).await.unwrap();
         let s = handle(&m, "/status", Value::Null).await.unwrap();
         assert!((s["timePos"].as_f64().unwrap() - 100.0).abs() < 3.0, "seek: {s}");
+        sleep(Duration::from_secs(3)).await;
+        let s = handle(&m, "/status", Value::Null).await.unwrap();
+        assert!(s["timePos"].as_f64().unwrap() > 101.0, "not playing after the seek: {s}");
+        // the end of the track is reported once
+        handle(&m, "/seek", json!({ "time": s["duration"].as_f64().unwrap() - 2.0 })).await.unwrap();
+        let s = wait_for(&m, |s| s["ended"] == true, 20).await;
+        assert_eq!(s["videoId"], VID);
+        assert_eq!(asked.load(SeqCst), 0, "a lookup failed");
 
         handle(&m, "/pause", json!({ "paused": true })).await.unwrap();
         assert_eq!(handle(&m, "/status", Value::Null).await.unwrap()["paused"], true);
