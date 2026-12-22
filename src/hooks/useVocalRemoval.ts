@@ -2,11 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Song } from '@/types/karaoke';
 import type { UseAudioBridge } from '@/hooks/useAudioBridge';
 import { bridge } from '@/lib/audioBridge';
-import { isVocalsPending, isVocalsReady, replyFor, VOCALS_HOLD_MS, VOCALS_POLL_MS, vocalsLabel, vocalsNotice, wantedVideoIds, type VocalQuality, type VocalsEngine, type VocalsReply, type VocalsSong } from '@/lib/vocals';
+import { isVocalsPending, isVocalsReady, replyFor, VOCALS_HOLD_MS, vocalsLabel, vocalsNotice, vocalsPollDelay, wantedVideoIds, type VocalQuality, type VocalsEngine, type VocalsReply, type VocalsSong } from '@/lib/vocals';
 
 const QUALITY_KEY = 'kc:vocals:quality';
-/** Polls this slowly once nothing is busy, so the engine state in the panel stays current. */
-const IDLE_POLL_MS = 5000;
 
 export interface UseVocalRemoval {
   /** The desktop app is connected and new enough to remove vocals. */
@@ -54,7 +52,7 @@ export function useVocalRemoval(bridgeState: UseAudioBridge, queue: Song[], inde
 
   const wanted = enabled ? wantedVideoIds(queue, index, features.vocalsMax).join(',') : '';
 
-  // Asking is also the status poll: fast while a song is busy, slow otherwise. Quality changes ask again at once.
+  // Asking is also the status poll: fastest while the song on stage waits, slow when nothing is busy. Quality changes ask again at once.
   // The last reply is kept when the queue moves on: it already says whether the next song is ready.
   // Old apps get no options: their body stays exactly as it was.
   useEffect(() => {
@@ -64,14 +62,14 @@ export function useVocalRemoval(bridgeState: UseAudioBridge, queue: Song[], inde
     let cancelled = false;
     let timer: number | undefined;
     const tick = async () => {
-      let busy = true; // a failed ask is retried at the fast rate
+      let answer: VocalsReply | null = null;
       try {
         const r = await bridge.vocals(ids, getPlayheadRef.current(), opts);
         if (cancelled) return;
         setReply(r);
-        busy = Object.values(r.songs).some((s) => s.state !== 'ready' && s.state !== 'failed');
+        answer = r;
       } catch { /* the bridge poll reports a lost app */ }
-      if (!cancelled) timer = window.setTimeout(tick, busy ? VOCALS_POLL_MS : IDLE_POLL_MS);
+      if (!cancelled) timer = window.setTimeout(tick, vocalsPollDelay(ids[0], answer));
     };
     void tick();
     return () => {

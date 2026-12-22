@@ -4,3 +4,10 @@ Model:   https://huggingface.co/aaatmy/roformer-instrumental-ft (mel_roformer_in
 Base:    https://huggingface.co/KimberleyJSN/melbandroformer (MIT, Kimberley Jensen)
 Code:    https://github.com/lucidrains/BS-RoFormer (MIT)
 Change:  desktop/scripts/patch-vocal-model.py
+
+Fast vocal model (Kim_Vocal_2, by Kimberley Jensen; downloaded unchanged on first use from UVR's public release, not
+redistributed by this app)
+
+Model:      https://github.com/TRvlvr/model_repo/releases/tag/all_public_uvr_models (Kim_Vocal_2.onnx)
+Permission: the author, "in any way you like, including for commercial use":
+            https://github.com/KimberleyJensen/kmdx-net_music-source-separation/issues/3
