@@ -12,8 +12,8 @@ use tokio::sync::Mutex;
 use tokio::time::{sleep, timeout};
 
 pub const VERSION: &str = "0.1.0";
-pub const BRIDGE_PATHS: [&str; 11] =
-    ["/health", "/vocals", "/video", "/youtube", "/play", "/pause", "/seek", "/pitch", "/volume", "/stop", "/status"];
+pub const BRIDGE_PATHS: [&str; 12] =
+    ["/health", "/vocals", "/video", "/youtube", "/play", "/pause", "/seek", "/pitch", "/volume", "/stop", "/status", "/log"];
 const CMD_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub fn valid_video_id(id: &str) -> bool {
@@ -297,7 +297,7 @@ pub async fn handle(m: &MpvManager, path: &str, body: Value) -> Result<Value, St
     let done = || Ok(json!({ "ok": true }));
     match path {
         "/health" => Ok(json!({ "ok": true, "version": VERSION, "mpv": m.mpv_found, "ytdlp": m.ytdlp_found, "exclusive": true,
-                                 "vocals": m.instrumentals.is_some(), "exclusiveToggle": true, "video": true, "youtubeSignIn": true })),
+                                 "vocals": m.instrumentals.is_some(), "exclusiveToggle": true, "video": true, "youtubeSignIn": true, "log": true })),
         "/volume" => {
             let (v, mute) = (num(&body, "volume", None, 100.0)?, flag(&body, "muted", None)?);
             set_volume(m, v, mute).await?;
@@ -726,7 +726,7 @@ mod tests {
         h.prop("pause", json!(true));
         let s = h.post("/status", Value::Null).await.unwrap();
         assert!(s["idle"] == true && s["paused"] == true && s["timePos"].is_null());
-        assert_eq!(h.post("/health", Value::Null).await.unwrap(), json!({ "ok": true, "version": VERSION, "mpv": true, "ytdlp": true, "exclusive": true, "vocals": false, "exclusiveToggle": true, "video": true, "youtubeSignIn": true }));
+        assert_eq!(h.post("/health", Value::Null).await.unwrap(), json!({ "ok": true, "version": VERSION, "mpv": true, "ytdlp": true, "exclusive": true, "vocals": false, "exclusiveToggle": true, "video": true, "youtubeSignIn": true, "log": true }));
     }
 
     #[tokio::test]

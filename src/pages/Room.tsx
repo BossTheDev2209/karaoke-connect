@@ -884,6 +884,12 @@ const Room = () => {
     </div>
   );
 
+  const logSource = {
+    role, audioBridge, vocalRemoval, pitch,
+    videoId: currentSong?.videoId ?? null,
+    songOnBrowserAudio: !!currentSong && currentSong.id === failedSongId,
+  };
+
   if (role === 'remote') {
     const noStage = isConnected && users.length > 0 && !stage;
     const stageVolume = volumeDraft ?? (stage?.state?.muted ? 0 : stage?.state?.volume);
@@ -1093,7 +1099,7 @@ const Room = () => {
           </SheetContent>
         </Sheet>
 
-        <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} pitch={pitch} onPitchChange={handlePitch} originals={searchOriginals} />
+        <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} pitch={pitch} onPitchChange={handlePitch} originals={searchOriginals} log={logSource} />
       </div>
     );
   }
@@ -1349,7 +1355,7 @@ const Room = () => {
         {t.room.addSong}
       </Button>
 
-      <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} youtube={youtube} focusYouTube={focusYouTube} pitch={pitch} onPitchChange={handlePitch} originals={searchOriginals} />
+      <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} youtube={youtube} focusYouTube={focusYouTube} pitch={pitch} onPitchChange={handlePitch} originals={searchOriginals} log={logSource} />
     </div>
   );
 };

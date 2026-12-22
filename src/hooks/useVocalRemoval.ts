@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Song } from '@/types/karaoke';
 import type { UseAudioBridge } from '@/hooks/useAudioBridge';
 import { bridge } from '@/lib/audioBridge';
-import { isVocalsPending, isVocalsReady, replyFor, VOCALS_HOLD_MS, VOCALS_POLL_MS, vocalsLabel, vocalsNotice, wantedVideoIds, type VocalQuality, type VocalsEngine, type VocalsReply } from '@/lib/vocals';
+import { isVocalsPending, isVocalsReady, replyFor, VOCALS_HOLD_MS, VOCALS_POLL_MS, vocalsLabel, vocalsNotice, wantedVideoIds, type VocalQuality, type VocalsEngine, type VocalsReply, type VocalsSong } from '@/lib/vocals';
 
 const QUALITY_KEY = 'kc:vocals:quality';
 /** Polls this slowly once nothing is busy, so the engine state in the panel stays current. */
@@ -19,6 +19,8 @@ export interface UseVocalRemoval {
   setQuality: (q: VocalQuality) => void;
   /** The separation engine as the app last reported it. */
   engine: VocalsEngine | null;
+  /** The current song as the app last reported it. */
+  songState: VocalsSong | null;
   /** The current song has an instrumental to play. */
   ready: boolean;
   /** The instrumental is about to be playable, so the song should wait for it. */
@@ -101,6 +103,7 @@ export function useVocalRemoval(bridgeState: UseAudioBridge, queue: Song[], inde
     quality,
     setQuality,
     engine: reply?.engine ?? null,
+    songState: (song && reply?.songs[song.videoId]) ?? null,
     ready: enabled && isVocalsReady(song, replyFor(quality, reply)),
     hold: pending && gaveUpOn !== song?.id,
     label: enabled ? vocalsLabel(song, reply) : null,

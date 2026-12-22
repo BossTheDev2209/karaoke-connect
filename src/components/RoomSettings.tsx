@@ -22,6 +22,7 @@ import { useLyricPrefs } from '@/hooks/useLyricPrefs';
 import { LYRIC_VIEWS, type LyricView } from '@/lib/lyricViews';
 import { useT } from '@/lib/i18n';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
+import { CopyLog, type LogSource } from '@/components/CopyLog';
 
 const QUALITIES: VocalQuality[] = ['fast', 'high', 'best'];
 
@@ -39,9 +40,11 @@ interface RoomSettingsProps {
   onPitchChange?: (n: number) => void;
   /** The room's player removes vocals, so searches look for originals unless told otherwise. */
   originals?: boolean;
+  /** Feeds "Copy log"; given on every device. */
+  log: LogSource;
 }
 
-export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, showTrigger = true, audioBridge, vocalRemoval, youtube, focusYouTube = false, pitch = 0, onPitchChange, originals = false }) => {
+export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, showTrigger = true, audioBridge, vocalRemoval, youtube, focusYouTube = false, pitch = 0, onPitchChange, originals = false, log }) => {
   const t = useT();
   const { karaokeFilter, setKaraokeFilter } = useTheme();
   const filterMode = originals ? 'vocalsRemoved' : 'normal';
@@ -275,6 +278,8 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
               </div>
             </div>
           )}
+
+          <CopyLog source={log} />
         </div>
       </SheetContent>
     </Sheet>

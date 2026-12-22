@@ -48,7 +48,7 @@ const HIDDEN_LOW_PRIORITY: u32 = 0x0800_0000 | 0x0000_4000; // CREATE_NO_WINDOW 
 const WAV_HEADER: u64 = 44;
 const SETTINGS_FILE: &str = "settings.json";
 const ENGINE_FILE: &str = "engine.json";
-const LOG_FILE: &str = "vocals.log";
+pub const LOG_FILE: &str = "vocals.log";
 const LOG_LINES: usize = 200;
 
 type Fut<T> = Pin<Box<dyn Future<Output = T> + Send>>;

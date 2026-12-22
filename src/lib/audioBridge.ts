@@ -1,5 +1,6 @@
 import type { VocalQuality, VocalsReply } from '@/lib/vocals';
 import type { YouTubeAction } from '@/lib/youtubeAccount';
+import { noteBridgeError } from '@/lib/debugLog';
 
 export const BRIDGE_POLL_MS = 500;
 export const BRIDGE_DRIFT_SEC = 0.15;
@@ -8,7 +9,7 @@ export const BRIDGE_LOAD_STALL_MS = 20000;
 
 export interface BridgeStatus { videoId: string | null; timePos: number | null; duration: number | null; paused: boolean; idle: boolean; ended: boolean }
 /** Reply of `/health`. Every field after `ok` is missing on an older app. */
-export interface BridgeHealth { ok: boolean; vocals?: boolean; exclusiveToggle?: true; video?: true; vocalsMax?: number; vocalQualities?: VocalQuality[]; youtubeSignIn?: boolean }
+export interface BridgeHealth { ok: boolean; vocals?: boolean; exclusiveToggle?: true; video?: true; vocalsMax?: number; vocalQualities?: VocalQuality[]; youtubeSignIn?: boolean; log?: boolean }
 /** Direct stream address for the stage's `<video>`; yt-dlp resolved it. */
 export interface ClipAddress { url: string; width: number; height: number }
 
@@ -22,7 +23,12 @@ export function desktopApp(): TauriGlobal | undefined {
 export async function bridgeFetch<T>(path: string, body?: unknown): Promise<T> {
   const tauri = desktopApp();
   if (!tauri) throw new Error('audio bridge needs the desktop app');
-  return tauri.core.invoke('bridge', { path, body: body ?? null }) as Promise<T>;
+  try {
+    return await (tauri.core.invoke('bridge', { path, body: body ?? null }) as Promise<T>);
+  } catch (e) {
+    noteBridgeError(path, e); // for "Copy log"
+    throw e;
+  }
 }
 
 /**
@@ -40,6 +46,8 @@ function definedOnly<T extends object>(o: T): Partial<T> {
 
 export const bridge = {
   health: () => bridgeFetch<BridgeHealth>('/health'),
+  /** Versions and the end of vocals.log; only for apps whose `/health` offers it. */
+  log: () => bridgeFetch<unknown>('/log'),
   /** `exclusive` = bit-perfect (WASAPI exclusive); omitted means true, as before. */
   play: (videoId: string, start = 0, paused = false, volume = 100, muted = false, instrumental = false, exclusive?: boolean) =>
     bridgeFetch('/play', { videoId, start, paused, volume, muted, instrumental, ...definedOnly({ exclusive }) }),

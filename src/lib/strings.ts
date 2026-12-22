@@ -341,6 +341,9 @@ export const en = {
     using: (device: string) => `Using ${device}`,
     copied: 'Copied',
     copyDetails: 'Copy details',
+    copyLog: 'Copy log',
+    logHint: 'Something not working? Copy the log and paste it to whoever is helping you.',
+    logBlocked: 'Copying was blocked. Select all of this text and copy it.',
     quality: 'Quality',
     qualities: {
       fast: { name: 'Fast', hint: 'For slower graphics cards' },
@@ -711,6 +714,9 @@ export const th: Dict = {
     using: (device) => `ใช้ ${device}`,
     copied: 'คัดลอกแล้ว',
     copyDetails: 'คัดลอกรายละเอียด',
+    copyLog: 'คัดลอกบันทึก',
+    logHint: 'มีอะไรใช้ไม่ได้? คัดลอกบันทึกแล้ววางส่งให้คนที่ช่วยคุณ',
+    logBlocked: 'คัดลอกอัตโนมัติไม่ได้ เลือกข้อความนี้ทั้งหมดแล้วคัดลอกเอง',
     quality: 'คุณภาพ',
     qualities: {
       fast: { name: 'เร็ว', hint: 'สำหรับการ์ดจอที่ไม่แรง' },

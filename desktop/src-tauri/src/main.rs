@@ -7,6 +7,7 @@ mod gpu;
 mod vocals;
 mod video;
 mod youtube;
+mod report;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
@@ -75,7 +76,9 @@ fn authorize(page: &Url, origin: &str, path: &str) -> Result<(), String> {
 
 #[tauri::command]
 async fn bridge(
+    app: tauri::AppHandle,
     webview: tauri::Webview,
+    report: tauri::State<'_, report::Report>,
     state: tauri::State<'_, mpv::MpvManager>,
     vocals: tauri::State<'_, vocals::Vocals>,
     clips: tauri::State<'_, std::sync::Arc<video::Clips>>,
@@ -94,6 +97,9 @@ async fn bridge(
     }
     if path == "/video" {
         return clips.handle(&body).await;
+    }
+    if path == "/log" {
+        return Ok(report.read(app.package_info().version.to_string()).await);
     }
     let mut reply = mpv::handle(&state, &path, body).await?;
     if let (true, Some(o), serde_json::Value::Object(f)) = (path == "/health", reply.as_object_mut(), vocals::Vocals::features()) {
@@ -181,6 +187,7 @@ fn main() {
             let playable = vocals.playable_fn();
             tauri::async_runtime::block_on(async { vocals.start() }); // loads the model now if vocal removal is on
             app.manage(vocals);
+            app.manage(report::Report { mpv: find_binary("mpv.exe"), ytdlp: ytdlp.clone(), log: instrumentals.join(vocals::LOG_FILE) });
             let mut player = mpv::MpvManager::new(
                 find_binary("mpv.exe"),
                 ytdlp,

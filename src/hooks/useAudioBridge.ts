@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RoomRole } from '@/types/karaoke';
 import { bridge, bridgeActive, BRIDGE_POLL_MS, desktopApp, type BridgeStatus } from '@/lib/audioBridge';
 import type { VocalQuality } from '@/lib/vocals';
+import { noteBridgeLost } from '@/lib/debugLog';
 
 const ENABLED_KEY = 'kc:bridge:enabled';
 const VOCALS_KEY = 'kc:vocals:enabled';
@@ -104,6 +105,7 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
         if (cancelled) return;
         if (++failures >= MAX_FAILURES) {
           cancelled = true;
+          noteBridgeLost(e);
           setConnected(false);
           setFeatures(NO_FEATURES);
           setStatus(null);
