@@ -26,14 +26,14 @@ export const StageLyrics = ({ lyrics, currentLineIndex, time, playing }: StageLy
   const next = lyrics[currentLineIndex + 1];
   const nextText = next ? lineViews(next, undefined, romanized[next.text], view)[0] : null;
   return (
-    <div className="karaoke-fullscreen-lyrics pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center px-4 pb-5 pt-6">
+    <div className="karaoke-fullscreen-lyrics pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center bg-gradient-to-t from-black/85 via-black/55 via-60% to-transparent px-4 pb-5 pt-[min(4rem,8vh)]">
       <div className="w-full max-w-5xl text-center text-[clamp(1.15rem,3.6vw,3rem)] font-bold leading-[1.5]">
         {phase.kind === 'break' ? (
           <BreakDots progress={phase.progress} className="py-3 text-white [filter:drop-shadow(0_0_3px_black)_drop-shadow(0_0_1px_black)]" />
         ) : (
           <LyricPair lines={lineViews(line, next?.time, romanized[line.text], view)} time={time} playing={playing} />
         )}
-        <p className={`kl-next mt-[0.35em] text-[0.46em] font-semibold opacity-90 ${nextText?.roman ? 'uppercase' : ''}`}>{nextText?.text ?? ' '}</p>
+        <p className={`kl-next mt-[0.35em] text-[0.46em] font-semibold opacity-55 ${nextText?.roman ? 'uppercase' : ''}`}>{nextText?.text ?? ' '}</p>
       </div>
     </div>
   );

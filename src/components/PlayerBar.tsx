@@ -64,7 +64,7 @@ export const PlayerBar = (props: PlayerBarProps) => {
   return (
     <footer
       aria-label={t.player.label}
-      className="relative z-40 grid h-16 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-t border-white/10 bg-[hsl(var(--surface))] px-3 pb-[env(safe-area-inset-bottom)] box-content md:h-[5.5rem] md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_auto] md:gap-6 md:px-5"
+      className="relative z-40 grid h-16 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-t border-white/10 bg-[hsl(var(--surface))] px-3 pb-[env(safe-area-inset-bottom)] box-content md:h-[5.5rem] md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-[minmax(15rem,1fr)_minmax(0,1.6fr)_minmax(15rem,1fr)] md:gap-6 md:px-5"
     >
       <div className="absolute inset-x-0 -top-2 md:hidden">{seekSlider('cursor-pointer')}</div>
 
@@ -103,7 +103,7 @@ export const PlayerBar = (props: PlayerBarProps) => {
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className={cn(iconButton, 'lg:hidden')} aria-label={t.player.more}>
+              <Button variant="ghost" size="icon" className={cn(iconButton, 'md:hidden')} aria-label={t.player.more}>
                 <Ellipsis className="h-5 w-5" />
               </Button>
             </DropdownMenuTrigger>
@@ -124,10 +124,10 @@ export const PlayerBar = (props: PlayerBarProps) => {
 
       {/* Between md and lg the slider does not fit beside the title, so volume opens in a popover. */}
       <div className="hidden items-center justify-end md:flex">
-        <Button variant="ghost" size="icon" onClick={props.onBigLyricsToggle} className={cn(toggle(bigLyrics), 'hidden lg:inline-flex')} aria-pressed={bigLyrics} aria-label={t.player.bigLyrics} title={t.player.bigLyrics}>
+        <Button variant="ghost" size="icon" onClick={props.onBigLyricsToggle} className={toggle(bigLyrics)} aria-pressed={bigLyrics} aria-label={t.player.bigLyrics} title={t.player.bigLyrics}>
           <Mic2 className="h-5 w-5" />
         </Button>
-        <Button variant="ghost" size="icon" onClick={props.onSubtitlesToggle} className={cn(toggle(subtitles), 'hidden lg:inline-flex')} aria-pressed={subtitles} aria-label={t.player.lyricsOnVideo} title={t.player.lyricsOnVideo}>
+        <Button variant="ghost" size="icon" onClick={props.onSubtitlesToggle} className={toggle(subtitles)} aria-pressed={subtitles} aria-label={t.player.lyricsOnVideo} title={t.player.lyricsOnVideo}>
           <Subtitles className="h-5 w-5" />
         </Button>
         <Button variant="ghost" size="icon" onClick={props.onOpenPanel} className={cn(iconButton, 'lg:hidden')} aria-label={t.player.openPanel} title={t.player.queue}>
