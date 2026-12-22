@@ -1,7 +1,7 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { LyricLine } from '@/types/karaoke';
 import { cn } from '@/lib/utils';
-import { Languages, List, Music, Subtitles } from 'lucide-react';
+import { ChevronDown, Languages, List, Music, Subtitles, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { KaraokeLine } from '@/components/KaraokeLine';
 import { BreakDots } from '@/components/BreakDots';
@@ -16,12 +16,16 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import {
-  romanizeLines,
-  containsCJK,
-  detectSongLanguage,
-  getRomanizationStatus,
-  getRomanizationError,
-} from '@/lib/romanization';
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { useLyricPrefs } from '@/hooks/useLyricPrefs';
+import { useRomanized } from '@/hooks/useRomanized';
+import { LYRIC_VIEWS, lineViews, resolveView, type LyricView } from '@/lib/lyricViews';
+import { canRomanize, isThaiSong } from '@/lib/romanChunks';
 
 interface LyricsDisplayProps extends Partial<LyricsSearchProps> {
   lyrics: LyricLine[];
@@ -80,24 +84,6 @@ const useLoadingProgress = (isLoading: boolean) => {
 };
 
 
-// Check if lyrics contain CJK characters
-const hasCJKLyrics = (lyrics: LyricLine[]): boolean => {
-  return lyrics.some(line => containsCJK(line.text));
-};
-
-
-
-
-// Get language label
-const getLanguageLabel = (lyrics: LyricLine[]): string | null => {
-  switch (detectSongLanguage(lyrics.map((l) => l.text))) {
-    case 'japanese': return 'Romaji';
-    case 'korean': return 'Romanization';
-    case 'chinese': return 'Pinyin';
-    default: return null;
-  }
-};
-
 export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   lyrics,
   currentLineIndex,
@@ -123,54 +109,30 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   const loadingProgress = useLoadingProgress(isLoading);
   const hasPlainLyrics = !isSynced;
   const providerLabel = source ? (PROVIDER_LABELS[source] ?? source) : null;
-  const [showRomanization, setShowRomanization] = useState(true);
-  const [selectedLineIndex, setSelectedLineIndex] = useState<number | null>(null);
-  const [seekOnClick, setSeekOnClick] = useState(false);
-  const [calculatedRomanizations, setCalculatedRomanizations] = useState<Record<string, string>>({});
-  const [romajiError, setRomajiError] = useState<string | null>(null);
+  const [timingOpen, setTimingOpen] = useState(false);
+  const [focusIndex, setFocusIndex] = useState<number | null>(null);
+  // Where playback was before the last jump, so an accidental one can be taken back.
+  const [jump, setJump] = useState<{ from: number; at: number } | null>(null);
 
-  const hasCJK = hasCJKLyrics(lyrics);
-  const languageLabel = getLanguageLabel(lyrics);
+  const romanizable = canRomanize(lyrics);
+  const prefs = useLyricPrefs();
+  const view = resolveView(prefs.view, isThaiSong(lyrics));
+  const { romanized, error: romajiError } = useRomanized(lyrics, romanizable && view !== 'original');
   const nextLine = lyrics[currentLineIndex + 1];
   const nextLineStartsInSec = nextLine ? nextLine.time - currentTime : null;
   const phase = isSynced ? lyricPhase(lyrics, currentLineIndex, currentTime) : null;
 
-  // Reset selected line when the lyrics list changes (e.g. song change)
   useEffect(() => {
-    setSelectedLineIndex(null);
+    setFocusIndex(null);
+    setJump(null);
+    setTimingOpen(false);
   }, [lyrics]);
 
-  // Batch-romanize all lines in one call when lyrics change or romanization is enabled
   useEffect(() => {
-    if (!hasCJK || !showRomanization || lyrics.length === 0) return;
-
-    let alive = true;
-    setRomajiError(null);
-    romanizeLines(lyrics.map((l) => l.text))
-      .then((map) => {
-        if (!alive) return;
-        setCalculatedRomanizations((prev) => ({ ...prev, ...map }));
-        // Kanji fell back to Wanakana: tell the user
-        if (
-          getRomanizationStatus() === 'failed' &&
-          detectSongLanguage(lyrics.map((l) => l.text)) === 'japanese'
-        ) {
-          setRomajiError(getRomanizationError()?.message ?? 'Romaji engine failed');
-        }
-      })
-      .catch((e) => {
-        if (alive) setRomajiError(e instanceof Error ? e.message : String(e));
-      });
-
-    return () => {
-      alive = false;
-    };
-  }, [lyrics, hasCJK, showRomanization]);
-
-  // Sync getRomanization helper
-  const getRomanizedText = (text: string): string | null => {
-    return calculatedRomanizations[text] || null;
-  };
+    if (!jump) return;
+    const id = window.setTimeout(() => setJump(null), 8000);
+    return () => window.clearTimeout(id);
+  }, [jump]);
 
   useEffect(() => {
     if (activeLineRef.current && containerRef.current) {
@@ -190,6 +152,50 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
     if (currentLineIndex < 0) containerRef.current?.scrollTo({ top: 0 });
   }, [currentLineIndex]);
 
+
+  const tabStop = focusIndex ?? Math.max(0, currentLineIndex);
+  const jumpTo = (index: number) => {
+    const line = lyrics[index];
+    setFocusIndex(index);
+    if (!onSeek || !Number.isFinite(line.time)) return;
+    // `currentTime` is lyric time; the player's position includes the offset.
+    setJump({ from: currentTime + offset, at: Date.now() });
+    onSeek(Math.max(0, line.time + offset));
+  };
+  const undoJump = () => {
+    if (!jump) return;
+    onSeek?.(Math.max(0, jump.from + (playing ? (Date.now() - jump.at) / 1000 : 0)));
+    setJump(null);
+  };
+  const onLineKey = (e: React.KeyboardEvent<HTMLDivElement>, index: number) => {
+    const to = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: lyrics.length - 1 }[e.key];
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      jumpTo(index);
+    } else if (to !== undefined && to >= 0 && to < lyrics.length) {
+      e.preventDefault();
+      setFocusIndex(to);
+      (e.currentTarget.parentElement?.children[to] as HTMLElement | undefined)?.focus();
+    }
+  };
+  const viewMenu = romanizable && (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="sm" className="rounded-full bg-background/30 px-2.5 text-xs" aria-label="Lyric display">
+          <Languages className="mr-1 h-3.5 w-3.5" />
+          {view === 'original' ? 'Original' : view === 'both' ? 'Both' : 'Romanized'}
+          <ChevronDown className="ml-1 h-3 w-3" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="z-[70]">
+        <DropdownMenuRadioGroup value={view} onValueChange={(v) => prefs.setView(v as LyricView)}>
+          {LYRIC_VIEWS.map((o) => (
+            <DropdownMenuRadioItem key={o.value} value={o.value} className="min-h-11 text-sm">{o.label}</DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
   if (isLoading) {
     return (
@@ -228,7 +234,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
             onClick={areCaptionsEnabled ? onDisableCaptions : onEnableCaptions}
             className={cn(
               "flex items-center gap-1.5 text-xs",
-              areCaptionsEnabled && "bg-primary text-primary-foreground"
+              areCaptionsEnabled && "bg-[hsl(var(--primary-action))] text-white hover:bg-[hsl(var(--primary-action-hover))] hover:text-white"
             )}
           >
             <Subtitles className="w-3.5 h-3.5" />
@@ -255,7 +261,20 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
           );
         })()}
 
-        {onOffsetChange && (
+        {onOffsetChange && isSynced && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="rounded-full px-2.5 text-xs text-muted-foreground"
+            aria-expanded={timingOpen}
+            onClick={() => setTimingOpen((open) => !open)}
+          >
+            Lyrics off? Adjust
+            {offset !== 0 && <span className="ml-1 tabular-nums text-foreground">{offset > 0 ? '+' : ''}{offset.toFixed(1)}s</span>}
+            <ChevronDown className={cn('ml-1 h-3 w-3 transition-transform', timingOpen && 'rotate-180')} />
+          </Button>
+        )}
+        {onOffsetChange && isSynced && timingOpen && (
           <div className="order-last w-full pt-3">
             <div className="mb-1.5 flex items-center justify-between">
               <span className="text-xs font-medium text-foreground">Lyric timing</span>
@@ -283,6 +302,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
               step={0.1}
               onValueChange={([value]) => onOffsetChange(value)}
               aria-label="Lyric timing: drag left for earlier, right for later"
+              getValueText={(value) => (value === 0 ? 'On time' : `${Math.abs(value).toFixed(1)} s ${value < 0 ? 'earlier' : 'later'}`)}
             />
             <div className="mt-1.5 flex justify-between text-xs uppercase tracking-wide text-muted-foreground">
               <span>Earlier</span>
@@ -307,23 +327,8 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
           </Button>
         )}
 
-        {/* Romanization toggle for CJK lyrics */}
-        {hasCJK && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setShowRomanization(!showRomanization)}
-            className={cn(
-              'rounded-full px-2.5 text-xs',
-              showRomanization ? 'bg-primary/10 text-primary' : 'bg-background/30'
-            )}
-            title={`Show ${languageLabel || 'Romanization'}`}
-          >
-            <Languages className="w-3 h-3 mr-1" />
-            {languageLabel || 'ABC'}
-          </Button>
-        )}
-        {hasCJK && romajiError && (
+        {viewMenu}
+        {romajiError && view !== 'original' && (
           <span className="text-xs text-muted-foreground" title={romajiError}>
             Romaji engine unavailable (kana only)
           </span>
@@ -345,33 +350,18 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
             </DialogTrigger>
             <DialogContent className="max-w-lg max-h-[80vh] overflow-hidden flex flex-col">
               <DialogHeader>
-                <DialogTitle className="flex items-center justify-between">
+                <DialogTitle className="flex items-center justify-between pr-8">
                   <span>Full Lyrics</span>
-                  {hasCJK && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setShowRomanization(!showRomanization)}
-                      className={cn(
-                        "text-xs",
-                        showRomanization && "bg-primary/20"
-                      )}
-                    >
-                      <Languages className="w-3.5 h-3.5 mr-1" />
-                      {showRomanization ? 'Hide' : 'Show'} {languageLabel}
-                    </Button>
-                  )}
+                  {viewMenu}
                 </DialogTitle>
               </DialogHeader>
               <div className="flex-1 overflow-y-auto overflow-x-hidden pr-2 space-y-3 scrollbar-karaoke">
                 {lyrics.map((line, index) => {
-                  const romanization = showRomanization ? getRomanizedText(line.text) : null;
+                  const [main, sub] = lineViews(line, undefined, romanized[line.text], view);
                   return (
                     <div key={index} className="leading-relaxed">
-                      <p className="text-sm">{line.text}</p>
-                      {romanization && (
-                        <p className="text-xs text-muted-foreground">{romanization}</p>
-                      )}
+                      <p className="text-sm">{main.text}</p>
+                      {sub && <p className="text-xs text-muted-foreground">{sub.text}</p>}
                     </div>
                   );
                 })}
@@ -380,25 +370,6 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
           </Dialog>
         )}
 
-        {/* Click-to-seek toggle - only show for synced lyrics */}
-        {!hasPlainLyrics && lyrics.length > 1 && onSeek && (
-          <label
-            className="group flex h-11 cursor-pointer select-none items-center gap-2 rounded-full border border-border/60 bg-background/30 px-1.5 pr-2 text-xs text-foreground/85 transition-colors hover:bg-background/50"
-            title="When on, clicking a lyric line seeks the video to that time"
-          >
-            <input
-              type="checkbox"
-              checked={seekOnClick}
-              onChange={(e) => setSeekOnClick(e.target.checked)}
-              className="peer sr-only"
-            />
-            <span
-              aria-hidden="true"
-              className="relative h-5 w-9 rounded-full bg-input transition-colors duration-200 after:absolute after:left-0.5 after:top-1/2 after:h-4 after:w-4 after:-translate-y-1/2 after:rounded-full after:bg-foreground after:transition-transform after:duration-200 peer-checked:bg-primary peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background"
-            />
-            <span>Seek</span>
-          </label>
-        )}
       </div>
 
 
@@ -413,37 +384,34 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
           ref={containerRef}
           className="scrollbar-hide flex-1 overflow-y-auto px-2 py-4"
         >
-          <div className="space-y-1 text-center">
+          <div className="space-y-1 text-center" role="listbox" aria-label="Lyric lines. Choosing one jumps there.">
             {lyrics.map((line, index) => {
-              const romanization = showRomanization ? getRomanizedText(line.text) : null;
               const isActive = index === currentLineIndex && phase?.kind !== 'break' && phase?.kind !== 'over';
               const isPast = index <= currentLineIndex && !isActive;
               const dots = phase?.kind === 'break' && <BreakDots progress={phase.progress} className="py-2 text-2xl" />;
-              const isSelected = index === selectedLineIndex;
+              const [main, sub] = lineViews(line, lyrics[index + 1]?.time, romanized[line.text], view);
 
               return (
                 <div
                   key={index}
                   ref={index === currentLineIndex ? activeLineRef : null}
-                  onClick={() => {
-                    setSelectedLineIndex(isSelected ? null : index);
-                    if (seekOnClick && onSeek && Number.isFinite(line.time)) {
-                      onSeek(Math.max(0, line.time + offset));
-                    }
-                  }}
+                  role="option"
+                  aria-selected={index === currentLineIndex}
+                  tabIndex={index === tabStop ? 0 : -1}
+                  onClick={() => jumpTo(index)}
+                  onKeyDown={(e) => onLineKey(e, index)}
                   className={cn(
-                    'lyric-line cursor-pointer rounded-lg px-2 py-0.5',
+                    'lyric-line cursor-pointer rounded-lg px-2 py-0.5 hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                     isActive && 'active',
-                    isPast && 'past',
-                    isSelected && 'ring-2 ring-primary bg-primary/10'
+                    isPast && 'past'
                   )}
                 >
                   {currentLineIndex < 0 && index === 0 && dots}
                   <div>
                     {isActive ? (
-                      <KaraokeLine line={line} nextLineTime={nextLine?.time} time={currentTime} playing={playing} />
+                      <KaraokeLine text={main.text} words={main.words} time={currentTime} playing={playing} />
                     ) : (
-                      <span>{line.text}</span>
+                      <span>{main.text}</span>
                     )}
                   </div>
                   {isActive && isSynced && nextLineStartsInSec !== null && nextLineStartsInSec <= 3 && nextLineStartsInSec > 0 && (
@@ -453,14 +421,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                       ))}
                     </div>
                   )}
-                  {romanization && (
-                    <div className={cn(
-                      'text-xs mt-0.5 transition-colors duration-300',
-                      isActive ? 'text-primary/80' : 'text-muted-foreground/60'
-                    )}>
-                      {romanization}
-                    </div>
-                  )}
+                  {sub && <div className={cn('mt-0.5 text-xs font-medium', isActive && 'text-primary-hover')}>{sub.text}</div>}
                   {index === currentLineIndex && dots}
                 </div>
               );
@@ -469,6 +430,15 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
         </div>
       )}
 
+      {jump && (
+        <div role="status" className="flex items-center justify-center gap-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">
+          Jumped to another line
+          <Button variant="outline" size="sm" className="rounded-full text-xs" onClick={undoJump}>
+            <Undo2 className="mr-1 h-3.5 w-3.5" />
+            Undo
+          </Button>
+        </div>
+      )}
     </div>
   );
 };

@@ -18,6 +18,9 @@
     --primary: 347 92% 60%;
     --primary-foreground: 0 0% 100%;
     --primary-hover: 347 96% 67%;
+    /* Fill behind white text (4.5:1 and up). --primary stays bright for accents. */
+    --primary-action: 347 78% 48%;
+    --primary-action-hover: 347 80% 42%;
 
     --secondary: 345 7% 16%;
     --secondary-foreground: 345 8% 96%;
@@ -183,12 +186,12 @@
 @layer components {
   .btn-neon {
     @apply relative overflow-hidden px-6 py-3 rounded-xl font-semibold text-primary-foreground tracking-wide;
-    background: hsl(var(--primary));
+    background: hsl(var(--primary-action));
     transition: background-color 150ms ease-out, transform 150ms ease-out;
   }
 
   .btn-neon:hover {
-    background: hsl(var(--primary-hover));
+    background: hsl(var(--primary-action-hover));
   }
 
   .btn-neon:focus-visible {
@@ -206,12 +209,12 @@
   /* Same size and weight in every state, so the list never jumps when the line changes. */
   .lyric-line {
     @apply py-2 text-lg font-semibold transition-colors duration-200 ease-out;
-    color: hsl(var(--foreground) / 0.55);
+    color: hsl(var(--foreground) / 0.72);
     line-height: 1.7;
   }
 
   .lyric-line.active { color: hsl(var(--foreground)); }
-  .lyric-line.past { color: hsl(var(--foreground) / 0.4); }
+  .lyric-line.past { color: hsl(var(--foreground) / 0.55); }
 
   /* One word filling from left to right. The vertical padding keeps Thai tone marks inside the painted area. */
   .karaoke-word {
@@ -225,6 +228,27 @@
 
   @media (forced-colors: active) {
     .karaoke-word { color: CanvasText; background: none; }
+  }
+
+  /* Karaoke-video lyrics. Stacked copies of one line: the outlined unsung one, then the sung one, clipped by
+     the sweep. paint-order puts each stroke behind all fills of its row, so it cuts no letter or tone mark. */
+  .kl { display: grid; font-weight: 700; }
+  .kl > *, .kl-sung > * { grid-area: 1 / 1; }
+  .kl-sung { display: grid; }
+  .kl-base, .kl-ring, .kl-fill, .kl-next {
+    paint-order: stroke fill;
+    stroke-linejoin: round;
+  }
+  .kl-base { color: var(--kl-unsung, #fff); -webkit-text-stroke: 0.24em #000; }
+  .kl-ring { color: #000; -webkit-text-stroke: 0.36em #000; }
+  .kl-fill { color: #1627d9; -webkit-text-stroke: 0.17em #fff; }
+  .kl-sub { --kl-unsung: #ff9a1f; }
+  .kl-next { color: #fff; -webkit-text-stroke: 0.2em #000; }
+
+  @media (forced-colors: active) {
+    .kl-base, .kl-next { color: CanvasText; -webkit-text-stroke: 0; }
+    .kl-fill { color: Highlight; -webkit-text-stroke: 0; }
+    .kl-ring { display: none; }
   }
 
   .avatar-speaking {
@@ -444,6 +468,22 @@
   }
 }
 
+/* Landing page stage scene: its lyric sizes follow the picture. */
+.landing-stage { container-type: inline-size; }
+
+/* Open search results own the room panel: the tabs and list under the search box step aside. */
+:has(> [data-search-open]) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  border-bottom-width: 0;
+}
+
+:has(> [data-search-open]) ~ * {
+  display: none !important;
+}
+
 #youtube-player-wrapper {
   position: absolute;
   overflow: hidden;
@@ -498,39 +538,15 @@
   border-radius: 0 !important;
 }
 
-.karaoke-fullscreen-stage:fullscreen .karaoke-fullscreen-lyrics {
-  padding-bottom: clamp(2rem, 7vh, 5rem);
-  background: linear-gradient(
-    to top,
-    hsl(0 0% 0% / 0.82),
-    hsl(0 0% 0% / 0.42),
-    transparent
-  );
-}
-
+.karaoke-fullscreen-stage:fullscreen .karaoke-fullscreen-lyrics,
 .cinema-stage .karaoke-fullscreen-lyrics {
   padding-bottom: clamp(2rem, 7vh, 5rem);
-  background: linear-gradient(
-    to top,
-    hsl(0 0% 0% / 0.82),
-    hsl(0 0% 0% / 0.42),
-    transparent
-  );
 }
 
-.karaoke-fullscreen-stage:fullscreen .karaoke-fullscreen-lyrics > div {
-  max-width: min(92vw, 72rem);
-  font-size: clamp(2rem, 5vw, 4.75rem);
-  line-height: 1.45;
-  /* text-shadow would paint under the transparent sweep text, so the shadow goes on the element as a filter. */
-  filter: drop-shadow(0 2px 8px hsl(0 0% 0% / 0.9));
-}
-
+.karaoke-fullscreen-stage:fullscreen .karaoke-fullscreen-lyrics > div,
 .cinema-stage .karaoke-fullscreen-lyrics > div {
-  max-width: min(92vw, 72rem);
-  font-size: clamp(2rem, 5vw, 4.75rem);
-  line-height: 1.45;
-  filter: drop-shadow(0 2px 8px hsl(0 0% 0% / 0.9));
+  max-width: min(94vw, 90rem);
+  font-size: clamp(2rem, 5.2vw, 5.5rem);
 }
 
 @media (prefers-reduced-motion: reduce) {

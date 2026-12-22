@@ -1,6 +1,10 @@
 import type { LyricLine } from '@/types/karaoke';
 import { cn } from '@/lib/utils';
-import { KaraokeLine } from '@/components/KaraokeLine';
+import { LyricPair } from '@/components/LyricPair';
+import { useLyricPrefs } from '@/hooks/useLyricPrefs';
+import { useRomanized } from '@/hooks/useRomanized';
+import { lineViews, resolveView } from '@/lib/lyricViews';
+import { isThaiSong } from '@/lib/romanChunks';
 import { BreakDots } from '@/components/BreakDots';
 import { lyricPhase } from '@/lib/lyricBreak';
 
@@ -11,12 +15,15 @@ interface SingLyricsProps {
   playing: boolean;
 }
 
-export const SingLyrics = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyricsProps) => {
+const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyricsProps) => {
   const activeLine = lyrics[currentLineIndex];
   const previousLine = lyrics[currentLineIndex - 1];
   const nextLine = lyrics[currentLineIndex + 1];
   const nextLineStartsIn = nextLine ? nextLine.time - currentTime : null;
   const phase = lyricPhase(lyrics, currentLineIndex, currentTime);
+  const view = resolveView(useLyricPrefs().view, isThaiSong(lyrics));
+  const { romanized } = useRomanized(lyrics, view !== 'original');
+  const show = (line: LyricLine | undefined) => (line ? lineViews(line, undefined, romanized[line.text], view)[0].text : undefined);
 
   // Pre-roll: lyrics are loaded but playback hasn't reached the first timed
   // line yet (currentLineIndex === -1). Show the opening line as "coming up"
@@ -25,13 +32,13 @@ export const SingLyrics = ({ lyrics, currentLineIndex, currentTime, playing }: S
     const firstLine = lyrics[0];
     const startsIn = firstLine.time - currentTime;
     return (
-      <div className="mx-auto flex max-w-5xl flex-col items-center gap-5 px-6 text-center">
-        <p className="text-[clamp(1.25rem,2.2vw,2rem)] font-medium leading-relaxed text-white/45">
+      <div className="mx-auto flex max-w-[min(94cqw,90rem)] flex-col items-center gap-[min(1.25rem,2.5cqh)] px-6 text-center">
+        <p className="text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-white/45">
           Get ready…
         </p>
-        {phase.kind === 'break' && <BreakDots progress={phase.progress} className="text-[clamp(2.2rem,5vw,5rem)] text-white" />}
-        <p className="text-[clamp(2.2rem,5vw,5rem)] font-semibold leading-[1.45] text-white/70 [text-wrap:balance]">
-          {firstLine.text}
+        {phase.kind === 'break' && <BreakDots progress={phase.progress} className="text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] text-white" />}
+        <p className="text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] font-semibold leading-[1.45] text-white/70 [text-wrap:balance]">
+          {show(firstLine)}
         </p>
         <div className="min-h-14">
           {phase.kind === 'line' && startsIn > 0 && startsIn <= 3 && (
@@ -54,26 +61,25 @@ export const SingLyrics = ({ lyrics, currentLineIndex, currentTime, playing }: S
 
   if (phase.kind === 'break') {
     return (
-      <div className="mx-auto flex max-w-5xl flex-col items-center gap-5 px-6 text-center">
-        <p className="text-[clamp(1.25rem,2.2vw,2rem)] font-medium leading-relaxed text-white/40">{activeLine.text}</p>
-        <BreakDots progress={phase.progress} className="py-4 text-[clamp(2.2rem,5vw,5rem)] text-white" />
-        <p className="min-h-14 text-[clamp(1.25rem,2.2vw,2rem)] font-medium leading-relaxed text-white/60">{nextLine?.text}</p>
+      <div className="mx-auto flex max-w-[min(94cqw,90rem)] flex-col items-center gap-[min(1.25rem,2.5cqh)] px-6 text-center">
+        <p className="text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-white/40">{show(activeLine)}</p>
+        <BreakDots progress={phase.progress} className="py-4 text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] text-white" />
+        <p className="min-h-14 text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-white/60">{show(nextLine)}</p>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col items-center gap-5 px-6 text-center">
-      <p className="text-[clamp(1.25rem,2.2vw,2rem)] font-medium leading-relaxed text-white/40">
-        {previousLine?.text ?? ' '}
+    <div className="mx-auto flex max-w-[min(94cqw,90rem)] flex-col items-center gap-[min(1.25rem,2.5cqh)] px-6 text-center">
+      <p className="text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-white/40">
+        {show(previousLine) ?? ' '}
       </p>
-      {/* The base colour is set here, not on the token, because the unswept part must read on black. */}
-      <p className="text-[clamp(2.2rem,5vw,5rem)] font-semibold leading-[1.45] text-white [--word-base:white] [text-wrap:balance]">
-        <KaraokeLine line={activeLine} nextLineTime={nextLine?.time} time={currentTime} playing={playing} />
-      </p>
+      <div className="w-full text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] font-bold leading-[1.5]">
+        <LyricPair lines={lineViews(activeLine, nextLine?.time, romanized[activeLine.text], view)} time={currentTime} playing={playing} />
+      </div>
       <div className="min-h-14">
-        <p className="text-[clamp(1.25rem,2.2vw,2rem)] font-medium leading-relaxed text-white/60">
-          {nextLine?.text ?? ' '}
+        <p className="text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-white/60">
+          {show(nextLine) ?? ' '}
         </p>
         {nextLineStartsIn !== null && nextLineStartsIn > 0 && nextLineStartsIn <= 3 && (
           <div className="mt-4 flex justify-center gap-2" aria-label="Next lyric line starting soon">
@@ -86,3 +92,10 @@ export const SingLyrics = ({ lyrics, currentLineIndex, currentTime, playing }: S
     </div>
   );
 };
+
+/** Big lyrics, sized to the stage they are on rather than to the window. */
+export const SingLyrics = (props: SingLyricsProps) => (
+  <div className="flex h-full w-full flex-col items-center justify-center overflow-hidden pt-10 [container-type:size]">
+    <SingLines {...props} />
+  </div>
+);

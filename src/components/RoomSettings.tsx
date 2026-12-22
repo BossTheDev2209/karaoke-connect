@@ -17,6 +17,8 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { useTheme } from '@/contexts/ThemeContext';
 import { desktopApp } from '@/lib/audioBridge';
+import { useLyricPrefs } from '@/hooks/useLyricPrefs';
+import { LYRIC_VIEWS, type LyricView } from '@/lib/lyricViews';
 
 const QUALITIES: { value: VocalQuality; name: string; hint: string }[] = [
   { value: 'fast', name: 'Fast', hint: 'For slower graphics cards' },
@@ -43,6 +45,7 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
   const [copied, setCopied] = useState(false);
   const engine = vocalRemoval?.engine;
   const qualities = audioBridge?.features.vocalQualities ?? [];
+  const lyricPrefs = useLyricPrefs();
 
   // The engine's own reason and the per-device list, as plain text for a bug report.
   const copyDetails = async () => {
@@ -65,7 +68,7 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
           </Button>
         </SheetTrigger>
       )}
-      <SheetContent className="w-[340px] border-white/10 bg-[hsl(var(--surface))] shadow-2xl sm:w-[400px]">
+      <SheetContent className="w-[340px] overflow-y-auto border-white/10 bg-[hsl(var(--surface))] shadow-2xl sm:w-[400px]">
         <SheetHeader>
           <SheetTitle className="flex items-center gap-2">
             <Settings className="w-5 h-5 text-primary" />
@@ -94,6 +97,32 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
               onCheckedChange={(on) => setKaraokeFilter(filterMode, on)}
               aria-label="Karaoke versions first"
             />
+          </div>
+
+          <div className="space-y-2 border-t border-white/10 py-4">
+            <div id="lyric-view-label" className="text-sm font-medium">Lyrics on this device</div>
+            <RadioGroupPrimitive.Root
+              aria-labelledby="lyric-view-label"
+              value={lyricPrefs.view ?? ''}
+              onValueChange={(v) => lyricPrefs.setView(v as LyricView)}
+            >
+              {LYRIC_VIEWS.map((o) => (
+                <label key={o.value} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+                  <RadioGroupPrimitive.Item
+                    value={o.value}
+                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-white/30 data-[state=checked]:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                  >
+                    <RadioGroupPrimitive.Indicator className="block h-2 w-2 rounded-full bg-primary" />
+                  </RadioGroupPrimitive.Item>
+                  {o.label}
+                </label>
+              ))}
+            </RadioGroupPrimitive.Root>
+            {!lyricPrefs.view && (
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Until you choose, Japanese, Korean and Chinese songs also show romanized lines. Thai songs do not.
+              </p>
+            )}
           </div>
 
           {audioBridge && (
