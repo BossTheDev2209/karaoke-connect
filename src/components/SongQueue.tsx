@@ -1,178 +1,317 @@
-import React from 'react';
-import { Song } from '@/types/karaoke';
-import { Music, Trash2, Loader2, Check, AlertCircle, FileText, Clock } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
-import { LyricStatus } from '@/hooks/useLyricsPreload';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AlertCircle, Check, ChevronRight, Clock, FileText, GripVertical, Loader2, Music } from 'lucide-react';
+import type { Song, User } from '@/types/karaoke';
+import type { LyricStatus } from '@/hooks/useLyricsPreload';
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { singerName, upcomingCount } from '@/lib/queuePlayback';
+import { cn } from '@/lib/utils';
+
+export interface QueueActions {
+  playNow: (songId: string) => void;
+  playNext: (songId: string) => void;
+  /** `position` counts from 0 among the songs still to come. */
+  move: (songId: string, position: number) => void;
+  queueAgain: (songId: string) => void;
+  remove: (songId: string) => void;
+}
 
 interface SongQueueProps {
   queue: Song[];
   currentIndex: number;
-  onRemove: (songId: string) => void;
-  onSelect: (index: number) => void;
+  users: User[];
+  userId: string;
+  actions: QueueActions;
   getLyricStatus?: (songId: string) => LyricStatus;
 }
 
-const LyricStatusIcon: React.FC<{ status: LyricStatus }> = ({ status }) => {
-  switch (status) {
-    case 'loading':
-      return (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <div className="flex items-center">
-              <Loader2 className="w-3.5 h-3.5 text-primary animate-spin" />
-            </div>
-          </TooltipTrigger>
-          <TooltipContent side="left" className="text-xs">
-            Loading lyrics...
-          </TooltipContent>
-        </Tooltip>
-      );
-    case 'loaded':
-      return (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <div className="flex items-center">
-              <Check className="w-3.5 h-3.5 text-[hsl(var(--success))]" />
-            </div>
-          </TooltipTrigger>
-          <TooltipContent side="left" className="text-xs">
-            Lyrics ready
-          </TooltipContent>
-        </Tooltip>
-      );
-    case 'not_found':
-      return (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <div className="flex items-center">
-              <FileText className="w-3.5 h-3.5 text-muted-foreground" />
-            </div>
-          </TooltipTrigger>
-          <TooltipContent side="left" className="text-xs">
-            No lyrics found
-          </TooltipContent>
-        </Tooltip>
-      );
-    case 'error':
-      return (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <div className="flex items-center">
-              <AlertCircle className="w-3.5 h-3.5 text-destructive" />
-            </div>
-          </TooltipTrigger>
-          <TooltipContent side="left" className="text-xs">
-            Failed to load lyrics
-          </TooltipContent>
-        </Tooltip>
-      );
-    case 'pending':
-    default:
-      return (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <div className="flex items-center">
-              <Clock className="w-3.5 h-3.5 text-muted-foreground/50" />
-            </div>
-          </TooltipTrigger>
-          <TooltipContent side="left" className="text-xs">
-            Waiting to load
-          </TooltipContent>
-        </Tooltip>
-      );
-  }
+const LYRIC_STATUS: Record<LyricStatus, { label: string; icon: typeof Check; className: string }> = {
+  loading: { label: 'Loading lyrics', icon: Loader2, className: 'animate-spin text-primary motion-reduce:animate-none' },
+  loaded: { label: 'Lyrics ready', icon: Check, className: 'text-[hsl(var(--success))]' },
+  not_found: { label: 'No lyrics found', icon: FileText, className: 'text-muted-foreground' },
+  error: { label: 'Lyrics failed to load', icon: AlertCircle, className: 'text-destructive' },
+  pending: { label: 'Lyrics waiting', icon: Clock, className: 'text-muted-foreground/60' },
 };
 
-export const SongQueue: React.FC<SongQueueProps> = ({
+const Singer = ({ song, users, userId }: { song: Song; users: User[]; userId: string }) => {
+  const name = singerName(song, users, userId);
+  if (!name) return null;
+  const user = users.find((u) => u.id === song.addedBy);
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      {user ? (
+        <img
+          src={user.customAvatarNormal || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(user.avatarId || user.id)}`}
+          alt=""
+          className="h-4 w-4 shrink-0 rounded-full bg-muted object-cover"
+        />
+      ) : (
+        // the singer has left: only the name stayed with the song
+        <span aria-hidden="true" className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold uppercase">
+          {Array.from(song.addedByName ?? name)[0]}
+        </span>
+      )}
+      <span className="truncate">{name}</span>
+    </span>
+  );
+};
+
+interface Drag {
+  id: string;
+  from: number;
+  to: number;
+  dy: number;
+  startY: number;
+  height: number;
+  mids: number[];
+}
+
+const scrollParent = (element: HTMLElement | null): HTMLElement | null => {
+  for (let el = element?.parentElement; el; el = el.parentElement) {
+    if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
+  }
+  return null;
+};
+
+export const SongQueue = React.memo(function SongQueue({
   queue,
   currentIndex,
-  onRemove,
-  onSelect,
+  users,
+  userId,
+  actions,
   getLyricStatus,
-}) => {
+}: SongQueueProps) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [showSung, setShowSung] = useState(false);
+  const [drag, setDragState] = useState<Drag | null>(null);
+  // Also in a ref: the pointer can be released before the last move has rendered.
+  const dragRef = useRef<Drag | null>(null);
+  const setDrag = useCallback((next: Drag | null) => {
+    dragRef.current = next;
+    setDragState(next);
+  }, []);
+  const [announced, setAnnounced] = useState('');
+  const listRef = useRef<HTMLOListElement>(null);
+  const handles = useRef(new Map<string, HTMLButtonElement>());
+  const refocusRef = useRef<string | null>(null);
+
+  const sung = queue.slice(0, Math.max(0, currentIndex));
+  const current = queue[currentIndex];
+  const next = queue.slice(currentIndex + 1);
+
+  // Moving a focused row in the DOM drops the focus.
+  useLayoutEffect(() => {
+    if (!refocusRef.current) return;
+    handles.current.get(refocusRef.current)?.focus();
+    refocusRef.current = null;
+  }, [queue]);
+
+  useEffect(() => {
+    if (!drag) return;
+    const cancel = (event: KeyboardEvent) => { if (event.key === 'Escape') setDrag(null); };
+    window.addEventListener('keydown', cancel);
+    return () => window.removeEventListener('keydown', cancel);
+  }, [drag, setDrag]);
+
+  const moveTo = (song: Song, position: number) => {
+    if (position < 0 || position >= next.length) return;
+    refocusRef.current = song.id;
+    setAnnounced(`${song.title} moved to position ${position + 1} of ${next.length}`);
+    actions.move(song.id, position);
+  };
+
+  const pointerY = (clientY: number) => clientY - (listRef.current?.getBoundingClientRect().top ?? 0);
+
+  const startDrag = (event: React.PointerEvent<HTMLButtonElement>, song: Song, from: number) => {
+    if (event.button !== 0 || !listRef.current) return;
+    event.preventDefault();
+    event.currentTarget.focus();
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* synthetic pointer */ }
+    const rows = Array.from(listRef.current.children) as HTMLElement[];
+    setDrag({
+      id: song.id,
+      from,
+      to: from,
+      dy: 0,
+      startY: pointerY(event.clientY),
+      height: rows[from].offsetHeight,
+      mids: rows.map((row) => row.offsetTop + row.offsetHeight / 2),
+    });
+  };
+
+  const moveDrag = (event: React.PointerEvent) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    // shortcut: scrolls only while the pointer moves near an edge; add a timer if long lists feel slow to cross.
+    const scroller = scrollParent(listRef.current);
+    const box = scroller?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+    const step = event.clientY < box.top + 56 ? -14 : event.clientY > box.bottom - 56 ? 14 : 0;
+    if (step) (scroller ?? window).scrollBy(0, step);
+    const dy = pointerY(event.clientY) - drag.startY;
+    const mid = drag.mids[drag.from] + dy;
+    const to = drag.mids.filter((other, index) => index !== drag.from && other < mid).length;
+    setDrag({ ...drag, dy, to });
+  };
+
+  const endDrag = () => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const song = next.find((item) => item.id === drag.id);
+    if (song && drag.to !== drag.from) moveTo(song, drag.to);
+    setDrag(null);
+  };
+
+  const rowShift = (index: number) => {
+    if (!drag) return undefined;
+    if (index === drag.from) return { transform: `translateY(${drag.dy}px)` };
+    if (index > drag.from && index <= drag.to) return { transform: `translateY(${-drag.height}px)` };
+    if (index < drag.from && index >= drag.to) return { transform: `translateY(${drag.height}px)` };
+    return undefined;
+  };
+
+  const row = (song: Song, section: 'now' | 'next' | 'sung', position = 0) => {
+    const status = LYRIC_STATUS[getLyricStatus?.(song.id) ?? 'pending'];
+    const StatusIcon = status.icon;
+    return (
+      <DropdownMenu open={openId === song.id} onOpenChange={(open) => setOpenId(open ? song.id : null)}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            // Radix opens on pointer down, which would fire when a finger only starts to scroll.
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => setOpenId(song.id)}
+            className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-lg px-1 py-2 text-left hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <img src={song.thumbnail} alt="" loading="lazy" decoding="async" className="h-10 w-14 shrink-0 rounded-md object-cover" />
+            <span className="min-w-0 flex-1">
+              <span className={cn('line-clamp-2 break-words text-sm font-medium leading-normal', section === 'now' && 'text-primary')}>
+                {song.title}
+              </span>
+              <span className="mt-0.5 flex min-w-0 items-center gap-2 text-xs leading-normal text-muted-foreground">
+                <Singer song={song} users={users} userId={userId} />
+                <span className="ml-auto shrink-0 font-mono">{song.duration}</span>
+                <span className="flex shrink-0" title={status.label}>
+                  <StatusIcon aria-hidden="true" className={cn('h-3.5 w-3.5', status.className)} />
+                  <span className="sr-only">{status.label}</span>
+                </span>
+              </span>
+            </span>
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-48 rounded-xl border-white/10 bg-[hsl(var(--surface))] [&>[role=menuitem]]:min-h-11 [&>[role=menuitem]]:rounded-lg">
+          {section !== 'now' && (
+            <>
+              <DropdownMenuItem onSelect={() => actions.playNow(song.id)}>Play now</DropdownMenuItem>
+              <DropdownMenuItem disabled={section === 'next' && position === 0} onSelect={() => actions.playNext(song.id)}>
+                Play next
+              </DropdownMenuItem>
+            </>
+          )}
+          {section === 'next' && (
+            <>
+              <DropdownMenuItem disabled={position === 0} onSelect={() => moveTo(song, position - 1)}>Move up</DropdownMenuItem>
+              <DropdownMenuItem disabled={position === next.length - 1} onSelect={() => moveTo(song, position + 1)}>Move down</DropdownMenuItem>
+            </>
+          )}
+          {section === 'sung' && <DropdownMenuItem onSelect={() => actions.queueAgain(song.id)}>Queue again</DropdownMenuItem>}
+          {section !== 'now' && <DropdownMenuSeparator />}
+          <DropdownMenuItem onSelect={() => actions.remove(song.id)} className="text-destructive focus:text-destructive">
+            Remove
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  };
+
   if (queue.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center h-full text-muted-foreground py-8">
-        <Music className="w-12 h-12 mb-4 opacity-50" />
+      <div className="flex h-full flex-col items-center justify-center py-8 text-muted-foreground">
+        <Music className="mb-4 h-12 w-12 opacity-50" />
         <p className="text-sm">Queue is empty</p>
-        <p className="text-xs mt-1">Search and add songs to get started!</p>
+        <p className="mt-1 text-xs">Search and add songs to get started!</p>
       </div>
     );
   }
 
   return (
-    <TooltipProvider delayDuration={200}>
-      <div className="divide-y divide-white/10">
-        {queue.map((song, index) => {
-          const lyricStatus = getLyricStatus?.(song.id) || 'pending';
-          
-          return (
-            <div
+    <div>
+      {current && (
+        // stays in view while a long queue scrolls under it
+        <section className="sticky top-0 z-10 border-b border-white/10 bg-[hsl(var(--surface))] pb-1">
+          <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Now</h2>
+          <div className="flex">{row(current, 'now')}</div>
+        </section>
+      )}
+
+      <section className="pt-3">
+        <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          Next <span className="font-mono">{upcomingCount(queue, currentIndex)}</span>
+        </h2>
+        {next.length === 0 && <p className="px-1 py-3 text-sm text-muted-foreground">No song waiting. Add one.</p>}
+        <ol ref={listRef} className="relative">
+          {next.map((song, position) => (
+            <li
               key={song.id}
+              style={rowShift(position)}
               className={cn(
-                'group flex cursor-pointer items-center gap-3 px-1 py-3 transition-colors',
-                index === currentIndex
-                  ? 'text-foreground'
-                  : 'hover:bg-white/[0.04]'
+                'flex items-center border-b border-white/10',
+                drag?.id === song.id
+                  ? 'relative z-20 rounded-lg bg-[hsl(var(--surface))] shadow-lg'
+                  : drag && 'transition-transform duration-150 motion-reduce:transition-none',
               )}
-              onClick={() => onSelect(index)}
             >
-              <span className={cn(
-                'flex h-6 w-6 shrink-0 items-center justify-center font-mono text-xs',
-                index === currentIndex
-                  ? 'text-primary'
-                  : 'text-muted-foreground'
-              )}>
-                {index + 1}
-              </span>
-              
-              <img
-                src={song.thumbnail}
-                alt={song.title}
-                className="h-10 w-14 shrink-0 rounded-md object-cover"
-              />
-              
-              <div className="flex-1 min-w-0">
-                <p className={cn(
-                  'text-sm font-medium truncate',
-                  index === currentIndex && 'text-primary'
-                )}>
-                  {song.title}
-                </p>
-                <p className="text-xs text-muted-foreground truncate">
-                  {song.artist}
-                </p>
-              </div>
-              
-              <div className="flex items-center gap-2 shrink-0">
-                <LyricStatusIcon status={lyricStatus} />
-                <span className="text-xs text-muted-foreground font-mono">
-                  {song.duration}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-11 w-11 text-destructive/70 transition-opacity hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
-                  aria-label={`Remove ${song.title}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onRemove(song.id);
-                  }}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </TooltipProvider>
+              <button
+                type="button"
+                ref={(element) => { if (element) handles.current.set(song.id, element); else handles.current.delete(song.id); }}
+                aria-label={`Reorder ${song.title}. Use the up and down arrow keys.`}
+                className="flex h-11 w-9 shrink-0 cursor-grab touch-none items-center justify-center rounded-lg text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing"
+                onPointerDown={(event) => startDrag(event, song, position)}
+                onPointerMove={moveDrag}
+                onPointerUp={endDrag}
+                onPointerCancel={() => setDrag(null)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  moveTo(song, position + (event.key === 'ArrowUp' ? -1 : 1));
+                }}
+              >
+                <GripVertical className="h-4 w-4" />
+              </button>
+              {row(song, 'next', position)}
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {sung.length > 0 && (
+        <section className="pt-3">
+          <h2>
+            <button
+              type="button"
+              aria-expanded={showSung}
+              onClick={() => setShowSung((open) => !open)}
+              className="flex min-h-11 w-full items-center gap-1 rounded-lg px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ChevronRight className={cn('h-4 w-4 transition-transform motion-reduce:transition-none', showSung && 'rotate-90')} />
+              Sung <span className="font-mono">{sung.length}</span>
+            </button>
+          </h2>
+          {showSung && (
+            <ol>
+              {sung.map((song) => (
+                <li key={song.id} className="flex border-b border-white/10">{row(song, 'sung')}</li>
+              ))}
+            </ol>
+          )}
+        </section>
+      )}
+      <p role="status" className="sr-only">{announced}</p>
+    </div>
   );
-};
+});

@@ -16,11 +16,10 @@ import { usePlaylistImport } from '@/hooks/usePlaylistImport';
 import { useTheme } from '@/contexts/ThemeContext';
 import { LyricsDisplay } from '@/components/LyricsDisplay';
 import { SingLyrics } from '@/components/SingLyrics';
-import { KaraokeLine } from '@/components/KaraokeLine';
-import { BreakDots } from '@/components/BreakDots';
-import { lyricPhase } from '@/lib/lyricBreak';
+import { StageLyrics } from '@/components/StageLyrics';
 import { PlayerControls } from '@/components/PlayerControls';
-import { SongQueue } from '@/components/SongQueue';
+import { SongQueue, type QueueActions } from '@/components/SongQueue';
+import { NextSinger, StageAnnouncement } from '@/components/StageSingers';
 import { SongSearch } from '@/components/SongSearch';
 import { PlayerBar } from '@/components/PlayerBar';
 import { Playlists } from '@/components/Playlists';
@@ -30,10 +29,22 @@ import { RoomCodeDisplay } from '@/components/RoomCodeDisplay';
 import { RoomSettings } from '@/components/RoomSettings';
 import { StageCover } from '@/components/StageCover';
 import { toast } from '@/hooks/use-toast';
-import { Captions, Ellipsis, Library, ListMusic, Loader2, LogOut, Maximize2, Minimize2, Monitor, Plus, QrCode, RefreshCw, Settings, Smartphone, Subtitles } from 'lucide-react';
+import { Captions, Ellipsis, Library, ListMusic, Loader2, LogOut, Maximize2, Minimize2, Monitor, Plus, QrCode, RefreshCw, Settings, Smartphone, Subtitles, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Slider } from '@/components/ui/slider';
 import { expectedPosition, shouldCorrect } from '@/lib/playbackClock';
-import { removeSongFromQueue, removeSongsFromQueue } from '@/lib/queuePlayback';
+import {
+  moveUpcoming,
+  playNextInQueue,
+  playNowInQueue,
+  removeSongFromQueue,
+  removeSongsFromQueue,
+  restoreSong,
+  singerName,
+  stageAnnouncement,
+  undoPlayNow,
+  upcomingCount,
+} from '@/lib/queuePlayback';
 import { hasOnScreenLyrics } from '@/lib/karaokeVideo';
 import { parseDurationSec } from '../../supabase/functions/fetch-lyrics/lyricMatch';
 import { StageBackground } from '@/components/StageBackground';
@@ -109,34 +120,40 @@ const Room = () => {
     setVocalRemoval,
     isClock,
     sendPlayerCommand,
+    setStageState,
+    stage,
   } = useRoom(code || '', user, getClockPlayback, initialRole, handlePlayerCommand);
 
   const currentSong = queue[playbackState.currentSongIndex];
   const status = connectionStatus(isConnected);
+  // Undo and queue menus run later, so they read the room as it is then.
+  const latestQueueRef = useRef({ queue, playbackState, time: 0 });
+
   const removeSong = useCallback((songId: string) => {
-    const next = removeSongFromQueue(queue, playbackState.currentSongIndex, songId);
+    const { queue: q, playbackState: p, time } = latestQueueRef.current;
+    const at = q.findIndex((song) => song.id === songId);
+    const next = removeSongFromQueue(q, p.currentSongIndex, songId);
     if (!next) return;
-    const removed = queue.find((song) => song.id === songId);
-    const prevQueue = queue;
-    const prevPlayback = playbackState;
-    updateQueue(next.queue);
-    updatePlayback(next.playback);
+    const removed = q[at];
+    const resume = at === p.currentSongIndex ? { time, wasPlaying: p.isPlaying } : undefined;
+    updateQueue(next.queue, next.playback);
     toast({
       title: 'Removed from queue',
-      description: removed?.title ?? 'Song removed',
+      description: removed.title,
       action: (
         <ToastAction
           altText="Undo remove"
           onClick={() => {
-            updateQueue(prevQueue);
-            updatePlayback(prevPlayback);
+            const now = latestQueueRef.current;
+            const back = restoreSong(now.queue, now.playbackState.currentSongIndex, removed, at, resume);
+            if (back) updateQueue(back.queue, back.playback);
           }}
         >
           Undo
         </ToastAction>
       ),
     });
-  }, [queue, playbackState, updatePlayback, updateQueue]);
+  }, [updateQueue]);
 
   useEffect(() => {
     setVideoId(currentSong?.videoId || null);
@@ -366,7 +383,7 @@ const Room = () => {
   const currentTimeRef = useRef(currentTime);
   livePlaybackRef.current = () => ({
     ...playbackState,
-    currentTime: currentTimeRef.current,
+    currentTime: resumeRef.current ?? currentTimeRef.current,
     lastUpdate: Date.now(),
   });
 
@@ -386,6 +403,27 @@ const Room = () => {
     ? expectedPosition(playbackState, Date.now())
     : audioTime;
   const effectiveIsPlaying = role === 'remote' ? playbackState.isPlaying : isPlaying;
+  latestQueueRef.current = { queue, playbackState, time: effectiveTime };
+
+  // A song can become current part-way through (Undo, a reload): the player starts it at
+  // zero, so seek once it is running. mpv is given the position when it starts.
+  const resumeRef = useRef<number | null>(null);
+  useEffect(() => {
+    const at = expectedPosition(playbackState, Date.now());
+    resumeRef.current = role !== 'remote' && at > 3 ? at : null;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSong?.id, role]);
+  useEffect(() => {
+    if (!isReady) return;
+    const id = window.setInterval(() => {
+      const at = resumeRef.current;
+      const state = player?.getPlayerState?.();
+      if (at === null || (state !== CLIP_STATE.PLAYING && state !== CLIP_STATE.PAUSED)) return;
+      resumeRef.current = null;
+      if (!bridgeActiveRef.current) audioSeek(at);
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [isReady, player, audioSeek]);
 
   // Players follow shared play/pause, including clock commands sent by remotes.
   useEffect(() => {
@@ -408,8 +446,7 @@ const Room = () => {
     return () => clearInterval(id);
   }, [isClock, role, isReady, playbackState, player, audioSeek]);
 
-  const remainingSeconds = duration > 0 ? Math.ceil(duration - currentTime) : null;
-  const showCountdown = isPlaying && remainingSeconds !== null && remainingSeconds > 0 && remainingSeconds <= 5;
+  const announcement = stageAnnouncement(queue, playbackState.currentSongIndex, audioTime, songDuration, isPlaying);
 
   const { getStatusForSong, getLyricsForSong, refetch: refetchLyrics, applyLyrics } = useLyricsPreload(queue, playbackState.currentSongIndex);
   const preloadedLyrics = currentSong ? getLyricsForSong(currentSong.id) : undefined;
@@ -430,7 +467,6 @@ const Room = () => {
     if (currentSong) applyLyrics(currentSong, { ...track, source: 'lrclib' });
   };
   const stageLine = lyricsSynced && currentLineIndex >= 0 ? lyrics[currentLineIndex] : null;
-  const stagePhase = lyricsSynced && lyrics.length ? lyricPhase(lyrics, currentLineIndex, lyricTime) : null;
 
   // Start the ~5 s Kuromoji dictionary load before the user toggles Romaji
   useEffect(() => {
@@ -451,8 +487,14 @@ const Room = () => {
   const [sidebarTab, setSidebarTab] = useState<'queue' | 'lyrics' | 'playlists'>('queue');
   const [showStageLyrics, setShowStageLyrics] = useState(true);
   const [cinema, setCinema] = useState(false);
+  // What a remote shows for a player too old to report its screen.
   const [remoteCinema, setRemoteCinema] = useState(false);
   const [remoteStageLyrics, setRemoteStageLyrics] = useState(true);
+  const stageCinema = stage?.state?.cinema ?? remoteCinema;
+  const stageLyricsOn = stage?.state?.lyrics ?? remoteStageLyrics;
+  // The volume slider holds its value until the stage reports one.
+  const [volumeDraft, setVolumeDraft] = useState<number | null>(null);
+  useEffect(() => setVolumeDraft(null), [stage?.state?.volume, stage?.state?.muted]);
 
   // Karaoke and lyric videos already show the words; a second lyric line on top fights them.
   // Every client derives the same default per song, so stage and remote toggles stay in step.
@@ -464,6 +506,23 @@ const Room = () => {
   const [remoteSearchOpen, setRemoteSearchOpen] = useState(false);
   const [remoteLyricsOpen, setRemoteLyricsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [isUpright, setIsUpright] = useState(() => window.matchMedia('(max-width: 1023px) and (orientation: portrait)').matches);
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(max-width: 1023px) and (orientation: portrait)');
+    const update = () => setIsUpright(mediaQuery.matches);
+    mediaQuery.addEventListener('change', update);
+    update();
+    return () => mediaQuery.removeEventListener('change', update);
+  }, []);
+  useEffect(() => {
+    if (!code) return;
+    const previous = document.title;
+    document.title = `Room ${code} | KodHard`;
+    return () => { document.title = previous; };
+  }, [code]);
+  useEffect(() => {
+    if (role !== 'remote') setStageState({ cinema, lyrics: showStageLyrics, volume, muted: userMuted });
+  }, [role, cinema, showStageLyrics, volume, userMuted, setStageState]);
   const [isWideDesktop, setIsWideDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   useEffect(() => {
     const mediaQuery = window.matchMedia('(min-width: 1024px)');
@@ -473,7 +532,7 @@ const Room = () => {
     return () => mediaQuery.removeEventListener('change', updateLayout);
   }, []);
 
-  const applyPlayerCommand = useCallback((cmd: PlayerCommand) => {
+  const applyPlayerCommand = (cmd: PlayerCommand) => {
     if (cmd.action === 'seek_to' && typeof cmd.value === 'number') {
       audioSeek(cmd.value);
       if (isClock) updatePlayback({ currentTime: cmd.value });
@@ -481,8 +540,11 @@ const Room = () => {
       setCinema(!!cmd.value);
     } else if (cmd.action === 'lyrics') {
       setShowStageLyrics(!!cmd.value);
+    } else if (cmd.action === 'volume' && typeof cmd.value === 'number' && Number.isFinite(cmd.value)) {
+      handleVolumeChange(Math.min(100, Math.max(0, cmd.value)));
+      setUserMuted(false);
     }
-  }, [isClock, audioSeek, updatePlayback]);
+  };
   playerCommandHandlerRef.current = applyPlayerCommand;
 
   const handlePlayPause = useCallback(() => {
@@ -508,16 +570,14 @@ const Room = () => {
   }, [currentSong, isClock, role, audioSeek, sendPlayerCommand, updatePlayback]);
 
   const handleRemoteCinemaToggle = useCallback(() => {
-    const next = !remoteCinema;
-    setRemoteCinema(next);
-    sendPlayerCommand({ action: 'cinema', value: next });
-  }, [remoteCinema, sendPlayerCommand]);
+    setRemoteCinema(!stageCinema);
+    sendPlayerCommand({ action: 'cinema', value: !stageCinema });
+  }, [stageCinema, sendPlayerCommand]);
 
   const handleRemoteStageLyricsToggle = useCallback(() => {
-    const next = !remoteStageLyrics;
-    setRemoteStageLyrics(next);
-    sendPlayerCommand({ action: 'lyrics', value: next });
-  }, [remoteStageLyrics, sendPlayerCommand]);
+    setRemoteStageLyrics(!stageLyricsOn);
+    sendPlayerCommand({ action: 'lyrics', value: !stageLyricsOn });
+  }, [stageLyricsOn, sendPlayerCommand]);
 
   const handleNext = useCallback(() => {
     if (playbackState.currentSongIndex < queue.length - 1) {
@@ -533,23 +593,20 @@ const Room = () => {
     }
   }, [playbackState.currentSongIndex, updatePlayback]);
 
-  // Undo runs later, so it reads the latest queue, not the one captured when the song was added.
-  const latestQueueRef = useRef({ queue, playbackState });
-  latestQueueRef.current = { queue, playbackState };
+  // Who sings is stamped as a song enters the queue: the user id is gone once they leave.
+  const mine = (song: Song): Song => ({ ...song, addedBy: user?.id ?? song.addedBy, addedByName: user?.nickname });
 
   // Imports finish later and in parts, so they always extend the queue as it is now.
   const appendSongs = (songs: Song[]) => {
     if (!songs.length) return;
-    const next = [...latestQueueRef.current.queue, ...songs];
+    const next = [...latestQueueRef.current.queue, ...songs.map(mine)];
     latestQueueRef.current.queue = next; // the next part can arrive before React renders this one
     updateQueue(next);
   };
   const undoImport = (songs: Song[]) => {
     const { queue: q, playbackState: p } = latestQueueRef.current;
     const next = removeSongsFromQueue(q, p.currentSongIndex, songs.map((song) => song.id));
-    updateQueue(next.queue);
-    // A new playback state is stamped with the time now, so it needs the position now too.
-    if (Object.keys(next.playback).length) updatePlayback({ currentTime: effectiveTime, ...next.playback });
+    updateQueue(next.queue, next.playback);
   };
   const playlistImport = usePlaylistImport({
     karaoke: karaokeFilter[searchOriginals ? 'vocalsRemoved' : 'normal'],
@@ -568,19 +625,19 @@ const Room = () => {
 
   const handleAddSong = (song: Song) => {
     const startsNow = queue.length <= playbackState.currentSongIndex;
-    updateQueue([...queue, song]);
+    updateQueue([...queue, mine(song)]);
     toast({
       title: startsNow ? 'Playing now' : queue.length === playbackState.currentSongIndex + 1 ? 'Up next' : 'Added to queue',
       description: song.title,
+      // On a phone the toast sits over the search box, and the row already says it was added.
+      duration: role === 'remote' || window.innerWidth < 640 ? 2500 : undefined,
       action: (
         <ToastAction
           altText="Undo add"
           onClick={() => {
             const { queue: q, playbackState: p } = latestQueueRef.current;
             const next = removeSongFromQueue(q, p.currentSongIndex, song.id);
-            if (!next) return;
-            updateQueue(next.queue);
-            updatePlayback(next.playback);
+            if (next) updateQueue(next.queue, next.playback);
           }}
         >
           Undo
@@ -589,9 +646,58 @@ const Room = () => {
     });
   };
 
-  const handleSelectSong = (index: number) => {
-    updatePlayback({ currentSongIndex: index, currentTime: 0, isPlaying: true });
+  // One stable object, so the queue does not redraw on every tick of the song.
+  const queueActionsRef = useRef<QueueActions>(null);
+  queueActionsRef.current = {
+    playNow: (songId) => {
+      const { queue: q, playbackState: p, time } = latestQueueRef.current;
+      const index = p.currentSongIndex;
+      const from = q.findIndex((song) => song.id === songId);
+      const interrupted = q[index] && { songId: q[index].id, time, wasPlaying: p.isPlaying };
+      const next = playNowInQueue(q, index, songId);
+      if (!next) return;
+      updateQueue(next.queue, next.playback);
+      toast({
+        title: 'Playing now',
+        description: q[from].title,
+        action: interrupted && (
+          <ToastAction
+            altText="Undo and resume the interrupted song"
+            onClick={() => {
+              const back = undoPlayNow(latestQueueRef.current.queue, songId, from, interrupted);
+              if (back) updateQueue(back.queue, back.playback);
+            }}
+          >
+            Undo
+          </ToastAction>
+        ),
+      });
+    },
+    playNext: (songId) => {
+      const { queue: q, playbackState: p } = latestQueueRef.current;
+      const next = playNextInQueue(q, p.currentSongIndex, songId);
+      if (next) updateQueue(next.queue, next.playback);
+    },
+    move: (songId, position) => {
+      const { queue: q, playbackState: p } = latestQueueRef.current;
+      const next = moveUpcoming(q, p.currentSongIndex, songId, position);
+      if (next) updateQueue(next.queue);
+    },
+    queueAgain: (songId) => {
+      const song = latestQueueRef.current.queue.find((item) => item.id === songId);
+      if (!song) return;
+      appendSongs([{ ...song, id: crypto.randomUUID() }]);
+      toast({ title: 'Added to queue', description: song.title });
+    },
+    remove: removeSong,
   };
+  const queueActions = useMemo<QueueActions>(() => ({
+    playNow: (id) => queueActionsRef.current.playNow(id),
+    playNext: (id) => queueActionsRef.current.playNext(id),
+    move: (id, position) => queueActionsRef.current.move(id, position),
+    queueAgain: (id) => queueActionsRef.current.queueAgain(id),
+    remove: (id) => queueActionsRef.current.remove(id),
+  }), []);
 
   const handleVolumeChange = (v: number) => {
     setVolume(v);
@@ -645,6 +751,8 @@ const Room = () => {
 
   if (!user || !code) return null;
 
+  const aroundVideo = isUpright && !cinema && !isVideoFullscreen && stageMode === 'video' && !!currentSong;
+
   const renderUtilityContent = () => (
     <div className="flex h-full flex-col bg-[hsl(var(--surface))]">
       {/* Search is always pinned to the top of the panel */}
@@ -663,7 +771,7 @@ const Room = () => {
         >
           <ListMusic className="h-3.5 w-3.5" />
           Up Next
-          <span className="ml-1 font-mono text-xs opacity-70">{queue.length}</span>
+          <span className="ml-1 font-mono text-xs opacity-70">{upcomingCount(queue, playbackState.currentSongIndex)}</span>
         </Button>
         <Button
           variant="ghost"
@@ -718,12 +826,14 @@ const Room = () => {
           />
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 scrollbar-karaoke">
+        // no top padding: the sticky Now row would let songs show above it
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 scrollbar-karaoke">
           <SongQueue
             queue={queue}
             currentIndex={playbackState.currentSongIndex}
-            onRemove={removeSong}
-            onSelect={handleSelectSong}
+            users={users}
+            userId={user.id}
+            actions={queueActions}
             getLyricStatus={getStatusForSong}
           />
         </div>
@@ -732,8 +842,11 @@ const Room = () => {
   );
 
   if (role === 'remote') {
+    const noStage = isConnected && users.length > 0 && !stage;
+    const stageVolume = volumeDraft ?? (stage?.state?.muted ? 0 : stage?.state?.volume);
     return (
-      <div className="relative isolate min-h-dvh overflow-y-auto bg-background">
+      // no overflow here: it would stop the Add song bar sticking to the screen
+      <div className="relative isolate min-h-dvh bg-background">
         <StageBackground />
         {!isConnected && (
           <div
@@ -744,8 +857,9 @@ const Room = () => {
             Reconnecting to the room…
           </div>
         )}
-        <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-4 py-4">
+        <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-4 pt-4">
           <header className="flex items-center justify-between border-b border-white/10 pb-3">
+            <h1 className="sr-only">Karaoke room {code}, remote</h1>
             <RoomCodeDisplay code={code} />
             <div className="flex items-center gap-2">
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -777,27 +891,38 @@ const Room = () => {
             </div>
           </header>
 
-          <section className="flex items-center gap-3 border-b border-white/10 py-4">
+          <main className="flex flex-1 flex-col">
+          <section className="border-b border-white/10 py-4" aria-label="On the stage">
+            {noStage && (
+              <div role="status" className="mb-3 rounded-xl border border-white/15 bg-white/5 p-3">
+                <p className="flex items-center gap-2 text-sm font-semibold"><Monitor className="h-4 w-4" />No stage connected</p>
+                <p className="mt-1 text-xs leading-normal text-muted-foreground">
+                  Open room {code} on the screen with the speakers, or choose “Play audio here” in the menu.
+                </p>
+              </div>
+            )}
             {currentSong ? (
-              <>
+              <div className="flex items-center gap-3">
                 <img src={currentSong.thumbnail} alt="" className="h-14 w-20 rounded-md object-cover" />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-foreground">{currentSong.title}</p>
-                  <p className="truncate text-xs text-muted-foreground">{currentSong.artist}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {effectiveIsPlaying ? 'Playing on the stage screen' : 'Paused on the stage screen'}
-                  </p>
+                  <h2 className="line-clamp-2 break-words text-sm font-medium leading-normal text-foreground">{currentSong.title}</h2>
+                  <p className="truncate text-xs leading-normal text-muted-foreground">{currentSong.artist}</p>
+                  {stage && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {effectiveIsPlaying ? 'Playing on the stage screen' : 'Paused on the stage screen'}
+                    </p>
+                  )}
                 </div>
-              </>
+              </div>
             ) : (
               <div className="py-2">
-                <p className="text-sm font-medium text-foreground">Queue waiting.</p>
+                <h2 className="text-sm font-medium text-foreground">Queue waiting.</h2>
                 <p className="mt-1 text-xs text-muted-foreground">Add first song below.</p>
               </div>
             )}
           </section>
 
-          <section className="border-b border-white/10 py-4">
+          <section className="border-b border-white/10 py-4" aria-label="Playback">
             <PlayerControls
               isPlaying={effectiveIsPlaying}
               isMuted={userMuted}
@@ -814,29 +939,45 @@ const Room = () => {
               onMuteToggle={toggleMute}
               onSync={handleResync}
               showVolume={false}
-              disabled={!currentSong}
+              disabled={!currentSong || noStage}
+              quietPlay
             />
+            {stageVolume !== undefined && (
+              <div className="mt-2 flex items-center gap-3">
+                {stageVolume === 0 ? <VolumeX className="h-4 w-4 shrink-0 text-muted-foreground" /> : <Volume2 className="h-4 w-4 shrink-0 text-muted-foreground" />}
+                <Slider
+                  value={[stageVolume]}
+                  max={100}
+                  step={1}
+                  seek
+                  className="h-11 cursor-pointer"
+                  aria-label="Stage volume"
+                  getValueText={(v) => `${v}%`}
+                  onValueChange={([value]) => setVolumeDraft(value)}
+                  onValueCommit={([value]) => sendPlayerCommand({ action: 'volume', value })}
+                />
+                <span className="w-8 shrink-0 text-right font-mono text-xs text-muted-foreground">{stageVolume}</span>
+              </div>
+            )}
           </section>
 
-          <section className="flex flex-wrap items-center gap-2 border-b border-white/10 py-3">
-            <Button variant="outline" className="h-11 min-w-[9rem] flex-1 rounded-full" onClick={() => setRemoteSearchOpen(true)}>
-              <Plus className="h-4 w-4" />
-              Add Song
-            </Button>
+          <section className="flex flex-wrap items-center gap-2 border-b border-white/10 py-3" aria-label="Stage screen">
             <Button
               variant="ghost"
-              className={cn('h-11 min-w-[8rem] flex-1 rounded-full', remoteCinema ? 'bg-white/10 text-foreground' : 'text-muted-foreground')}
+              className={cn('h-11 min-w-[8rem] flex-1 rounded-full', stageCinema && !noStage ? 'bg-white/10 text-foreground' : 'text-muted-foreground')}
               onClick={handleRemoteCinemaToggle}
-              aria-pressed={remoteCinema}
+              disabled={noStage}
+              aria-pressed={stageCinema}
             >
-              {remoteCinema ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              {stageCinema ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
               Cinema
             </Button>
             <Button
               variant="ghost"
-              className={cn('h-11 min-w-[8rem] flex-1 rounded-full', remoteStageLyrics ? 'bg-white/10 text-foreground' : 'text-muted-foreground')}
+              className={cn('h-11 min-w-[8rem] flex-1 rounded-full', stageLyricsOn && !noStage ? 'bg-white/10 text-foreground' : 'text-muted-foreground')}
               onClick={handleRemoteStageLyricsToggle}
-              aria-pressed={remoteStageLyrics}
+              disabled={noStage}
+              aria-pressed={stageLyricsOn}
             >
               <Subtitles className="h-4 w-4" />
               Lyrics on screen
@@ -847,19 +988,25 @@ const Room = () => {
             </Button>
           </section>
 
-          <section className="min-h-0 flex-1 py-4">
-            <div className="mb-2 flex items-center justify-between px-1">
-              <p className="text-sm font-semibold">Up Next</p>
-              <span className="font-mono text-xs text-muted-foreground">{queue.length}</span>
-            </div>
+          <section className="flex-1 py-4" aria-label="Queue">
             <SongQueue
               queue={queue}
               currentIndex={playbackState.currentSongIndex}
-              onRemove={removeSong}
-              onSelect={handleSelectSong}
+              users={users}
+              userId={user.id}
+              actions={queueActions}
               getLyricStatus={getStatusForSong}
             />
           </section>
+
+          {/* the main action, where a thumb rests */}
+          <div className="sticky bottom-0 z-20 -mx-4 border-t border-white/10 bg-background/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+            <Button className="h-14 w-full rounded-full text-base" onClick={() => setRemoteSearchOpen(true)}>
+              <Plus className="h-5 w-5" />
+              Add song
+            </Button>
+          </div>
+          </main>
         </div>
 
         <Sheet open={remoteSearchOpen} onOpenChange={setRemoteSearchOpen}>
@@ -872,7 +1019,7 @@ const Room = () => {
               <SheetDescription>Search and add to the shared queue.</SheetDescription>
             </SheetHeader>
             <div className="flex min-h-0 flex-1 flex-col px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
-              <SongSearch originals={searchOriginals} onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" fill voiceSearch queueFeedback onPlaylistLink={playlistImport.start} />
+              <SongSearch originals={searchOriginals} onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" fill voiceSearch onPlaylistLink={playlistImport.start} />
               {importStatus}
             </div>
           </SheetContent>
@@ -925,6 +1072,7 @@ const Room = () => {
         style={{ display: cinema ? 'none' : undefined }}
       >
         <div className="flex items-center gap-1.5">
+          <h1 className="sr-only">Karaoke room {code}</h1>
           <RoomCodeDisplay code={code} />
           <Popover>
             <PopoverTrigger asChild>
@@ -985,12 +1133,16 @@ const Room = () => {
       <div className="flex min-h-0 flex-1">
         <main className={cn(
           'flex min-w-0 flex-1 items-center justify-center',
+          aroundVideo && 'flex-col gap-3 md:!pt-20 lg:!pt-6',
           cinema ? 'p-0' : 'p-3 sm:p-6'
         )}>
+          <h2 className="sr-only">Stage</h2>
           <div
             ref={videoStageRef}
             className={cn(
               'karaoke-fullscreen-stage relative aspect-video w-full max-w-[min(100%,calc((100dvh-12.5rem)*16/9))] overflow-hidden rounded-lg bg-black',
+              // on an upright phone the words are under the video instead of on it
+              aroundVideo && 'shrink-0 [&_.karaoke-fullscreen-lyrics]:hidden',
               cinema && 'cinema-stage'
             )}
           >
@@ -1013,18 +1165,7 @@ const Room = () => {
                 </div>
               </div>
             )}
-            {showCountdown && (
-              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
-                <div className="rounded-2xl bg-black/70 px-6 py-4">
-                  <div
-                    key={remainingSeconds}
-                    className="animate-in zoom-in-50 fade-in text-center text-6xl font-semibold tabular-nums text-primary duration-300 ease-out motion-reduce:animate-none"
-                  >
-                    {remainingSeconds}
-                  </div>
-                </div>
-              </div>
-            )}
+            {!aroundVideo && <StageAnnouncement announcement={announcement} users={users} userId={user.id} />}
 
             {stageMode === 'video' && showStageLyrics && currentSong && lyricsLoading && !stageLine && (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center bg-black/50 px-4 pb-6 pt-5">
@@ -1032,17 +1173,8 @@ const Room = () => {
               </div>
             )}
 
-            {stageMode === 'video' && showStageLyrics && currentSong && (stagePhase?.kind === 'break' || (stageLine && stagePhase?.kind === 'line')) && (
-              <div className="karaoke-fullscreen-lyrics pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center bg-gradient-to-t from-black/90 via-black/60 to-transparent px-4 pb-6 pt-12">
-                <div className="max-w-5xl text-center text-[clamp(1.5rem,3.2vw,2.75rem)] font-semibold leading-[1.45] text-white [--word-base:white] [text-wrap:balance]">
-                  {stagePhase.kind === 'break' ? (
-                    <BreakDots progress={stagePhase.progress} className="py-3" />
-                  ) : (
-                    <KaraokeLine line={stageLine} nextLineTime={lyrics[currentLineIndex + 1]?.time} time={lyricTime} playing={effectiveIsPlaying} />
-                  )}
-                  <p className="mt-1 text-[0.55em] font-medium leading-[1.5] text-white/65">{lyrics[currentLineIndex + 1]?.text ?? ' '}</p>
-                </div>
-              </div>
+            {stageMode === 'video' && showStageLyrics && currentSong && lyricsSynced && (
+              <StageLyrics lyrics={lyrics} currentLineIndex={currentLineIndex} time={lyricTime} playing={effectiveIsPlaying} />
             )}
 
             {stageMode === 'sing' && currentSong && (
@@ -1088,6 +1220,26 @@ const Room = () => {
               </div>
             )}
           </div>
+          {aroundVideo && (
+            <>
+              <div className="relative min-h-0 w-full flex-1 overflow-hidden rounded-lg bg-black/60">
+                <p className="truncate px-3 pt-2 text-center text-sm leading-normal text-muted-foreground">
+                  {singerName(currentSong, users, user.id) ? `Now singing: ${singerName(currentSong, users, user.id)}` : 'Now singing'}
+                </p>
+                {showStageLyrics && lyricsSynced && lyrics.length ? (
+                  <StageLyrics lyrics={lyrics} currentLineIndex={currentLineIndex} time={lyricTime} playing={effectiveIsPlaying} />
+                ) : (
+                  <div className="flex flex-col items-center px-4 pt-4 text-center">
+                    <p className="line-clamp-2 break-words text-lg font-semibold leading-normal">{currentSong.title}</p>
+                    <p className="mt-1 text-sm leading-normal text-muted-foreground">
+                      {lyricsLoading ? 'Finding lyrics…' : showStageLyrics ? 'No timed lyrics for this song' : 'Lyrics are off'}
+                    </p>
+                  </div>
+                )}
+              </div>
+              <NextSinger song={queue[playbackState.currentSongIndex + 1]} users={users} userId={user.id} />
+            </>
+          )}
         </main>
 
         <aside className="hidden h-full w-96 shrink-0 border-l border-white/10 lg:block" style={{ display: cinema ? 'none' : undefined }}>

@@ -1,11 +1,12 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import { User, Song, PlaybackState, PlayerCommand, RealtimePayload, RoomRole } from '@/types/karaoke';
+import { User, Song, PlaybackState, PlayerCommand, RealtimePayload, RoomRole, StageState } from '@/types/karaoke';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { detectDefaultRole, readDeviceEnv } from '@/lib/deviceRole';
 import { canBroadcastClockState, electClock } from '@/lib/playbackClock';
 import { fromSnapshotRow } from '@/lib/roomSnapshot';
-import { dedupePresence } from '@/lib/presence';
+import { dedupePresence, noteRefs, pickStage, withoutDeparted } from '@/lib/presence';
+import { anchorPlayback, nextPlayback, resolvePlayback } from '@/lib/queuePlayback';
 import type { Json } from '@/integrations/supabase/types';
 
 interface UseRoomReturn {
@@ -16,7 +17,12 @@ interface UseRoomReturn {
   isConnected: boolean;
   channel: RealtimeChannel | null;
   updatePlayback: (state: Partial<PlaybackState>) => void;
-  updateQueue: (queue: Song[]) => void;
+  /** Pass the playback change that belongs to this queue, so both reach the room together. */
+  updateQueue: (queue: Song[], playback?: Partial<PlaybackState>) => void;
+  /** This player's screen, for the remotes. */
+  setStageState: (stage: StageState) => void;
+  /** The screen that plays, or null when none is in the room. */
+  stage: { state?: StageState } | null;
   sendPlayerCommand: (cmd: PlayerCommand) => void;
   requestSync: () => void;
   role: RoomRole;
@@ -43,7 +49,22 @@ export const useRoom = (
 ): UseRoomReturn => {
   const [users, setUsers] = useState<User[]>([]);
   const [queue, setQueue] = useState<Song[]>([]);
-  const [playbackState, setPlaybackState] = useState<PlaybackState>(DEFAULT_PLAYBACK);
+  const [playback, setPlayback] = useState<PlaybackState>(DEFAULT_PLAYBACK);
+  const playbackState = useMemo(() => resolvePlayback(queue, playback), [queue, playback]);
+  // Read and written at once, so two changes in one event build on each other.
+  const queueRef = useRef(queue);
+  const playbackRef = useRef(playback);
+  const applyPlayback = useCallback((next: PlaybackState) => {
+    playbackRef.current = next;
+    setPlayback(next);
+  }, []);
+  // The current song is noted against the old queue before a new one replaces it.
+  const applyQueue = useCallback((next: Song[]) => {
+    const previous = queueRef.current;
+    applyPlayback(anchorPlayback(previous, resolvePlayback(previous, playbackRef.current)));
+    queueRef.current = next;
+    setQueue(next);
+  }, [applyPlayback]);
   const [isConnected, setIsConnected] = useState(false);
   const channelRef = useRef<RealtimeChannel | null>(null);
   const [role, setRoleState] = useState<RoomRole>(() => initialRole ?? detectDefaultRole(readDeviceEnv()));
@@ -51,6 +72,8 @@ export const useRoom = (
   const isClockRef = useRef(false);
   const hasAuthoritativeStateRef = useRef(false);
   const vocalRemovalRef = useRef(false);
+  const stageRef = useRef<StageState | undefined>(undefined);
+  const stageTimerRef = useRef<number | null>(null);
   const clockIdRef = useRef<string | null>(null);
   const usersRef = useRef(users);
   const getClockPlaybackRef = useRef(getClockPlayback);
@@ -72,18 +95,23 @@ export const useRoom = (
     usersRef.current = users;
   }, [users]);
 
+  // Every presence update goes through here, so no field is lost by one of them.
+  const trackPresence = useCallback(async () => {
+    if (!channelRef.current || !user) return;
+    await channelRef.current.track({
+      ...user,
+      role: roleRef.current,
+      hasAuthoritativeState: hasAuthoritativeStateRef.current,
+      vocalRemoval: vocalRemovalRef.current,
+      stage: stageRef.current,
+    });
+  }, [user]);
+
   const markAuthoritativeState = useCallback(() => {
     if (hasAuthoritativeStateRef.current) return;
     hasAuthoritativeStateRef.current = true;
-    if (channelRef.current && user) {
-      void channelRef.current.track({
-        ...user,
-        role: roleRef.current,
-        hasAuthoritativeState: true,
-        vocalRemoval: vocalRemovalRef.current,
-      });
-    }
-  }, [user]);
+    void trackPresence();
+  }, [trackPresence]);
 
   useEffect(() => {
     if (!roomCode || !user) return;
@@ -95,24 +123,31 @@ export const useRoom = (
     const channel = supabase.channel(`room:${roomCode}`, {
       config: {
         presence: { key: user.id },
-        broadcast: { self: true },
+        // No echo: every change is applied here first, and an echo of an older one arriving
+        // after a newer one would set the room switching between two songs.
+        broadcast: { self: false },
       },
     });
 
+    const presenceRefs = new Map<string, Set<string>>();
+
     channel
+      .on('presence', { event: 'join' }, ({ key, newPresences }) => noteRefs(presenceRefs, key, newPresences, true))
+      .on('presence', { event: 'leave' }, ({ key, leftPresences }) => noteRefs(presenceRefs, key, leftPresences, false))
       .on('presence', { event: 'sync' }, () => {
         const state = channel.presenceState<User>();
-        setUsers(dedupePresence(state as Record<string, User[]>));
+        setUsers(dedupePresence(withoutDeparted(state as Record<string, User[]>, presenceRefs)));
       })
       .on('broadcast', { event: 'room_event' }, ({ payload }) => {
         const data = payload as RealtimePayload;
         switch (data.type) {
           case 'playback_update':
             if (data.senderId !== user.id) markAuthoritativeState();
-            setPlaybackState(data.payload as PlaybackState);
+            applyPlayback(data.payload as PlaybackState);
             break;
           case 'queue_update':
-            setQueue(data.payload as Song[]);
+            applyQueue(data.payload as Song[]);
+            if (data.playback) applyPlayback(data.playback);
             break;
           case 'player_command':
             if (data.senderId !== user.id && roleRef.current !== 'remote') {
@@ -146,12 +181,7 @@ export const useRoom = (
       })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
-          await channel.track({
-            ...user,
-            role: roleRef.current,
-            hasAuthoritativeState: hasAuthoritativeStateRef.current,
-            vocalRemoval: vocalRemovalRef.current,
-          });
+          await trackPresence();
           setIsConnected(true);
           const { data } = await supabase
             .from('room_state')
@@ -160,8 +190,8 @@ export const useRoom = (
             .maybeSingle();
           const snap = fromSnapshotRow(data);
           if (snap) {
-            setQueue(snap.queue);
-            setPlaybackState(snap.playback);
+            applyQueue(snap.queue);
+            applyPlayback(snap.playback);
           }
           channel.send({
             type: 'broadcast',
@@ -177,27 +207,41 @@ export const useRoom = (
       channel.unsubscribe();
       channelRef.current = null;
     };
-  }, [markAuthoritativeState, roomCode, user]);
+  }, [applyPlayback, applyQueue, markAuthoritativeState, roomCode, trackPresence, user]);
 
-  const updatePlayback = useCallback((state: Partial<PlaybackState>) => {
+  const sendPlayback = useCallback((next: PlaybackState) => {
+    channelRef.current?.send({
+      type: 'broadcast',
+      event: 'room_event',
+      payload: { type: 'playback_update', payload: next, senderId: user?.id },
+    });
+  }, [user]);
+
+  const updatePlayback = useCallback((patch: Partial<PlaybackState>) => {
     markAuthoritativeState();
-    const newState = { ...playbackState, ...state, lastUpdate: Date.now() };
-    setPlaybackState(newState);
-    channelRef.current?.send({
-      type: 'broadcast',
-      event: 'room_event',
-      payload: { type: 'playback_update', payload: newState, senderId: user?.id },
-    });
-  }, [markAuthoritativeState, playbackState, user]);
+    const current = queueRef.current;
+    const previous = anchorPlayback(current, resolvePlayback(current, playbackRef.current));
+    const next = nextPlayback(current, previous, patch, Date.now());
+    applyPlayback(next);
+    sendPlayback(next);
+  }, [applyPlayback, markAuthoritativeState, sendPlayback]);
 
-  const updateQueue = useCallback((newQueue: Song[]) => {
-    setQueue(newQueue);
+  const updateQueue = useCallback((newQueue: Song[], patch?: Partial<PlaybackState>) => {
+    applyQueue(newQueue);
+    let next: PlaybackState | undefined;
+    if (patch && Object.keys(patch).length) {
+      markAuthoritativeState();
+      next = nextPlayback(newQueue, playbackRef.current, patch, Date.now());
+      applyPlayback(next);
+    }
     channelRef.current?.send({
       type: 'broadcast',
       event: 'room_event',
-      payload: { type: 'queue_update', payload: newQueue },
+      payload: { type: 'queue_update', payload: newQueue, playback: next },
     });
-  }, []);
+    // Older clients read the playback only from its own event.
+    if (next) sendPlayback(next);
+  }, [applyPlayback, applyQueue, markAuthoritativeState, sendPlayback]);
 
   const sendPlayerCommand = useCallback((cmd: PlayerCommand) => {
     channelRef.current?.send({
@@ -217,28 +261,22 @@ export const useRoom = (
 
   const setRole = useCallback((next: RoomRole) => {
     setRoleState(next);
-    if (channelRef.current && user) {
-      channelRef.current.track({
-        ...user,
-        role: next,
-        hasAuthoritativeState: hasAuthoritativeStateRef.current,
-        vocalRemoval: vocalRemovalRef.current,
-      });
-    }
-  }, [user]);
+    roleRef.current = next;
+    void trackPresence();
+  }, [trackPresence]);
 
   const setVocalRemoval = useCallback((on: boolean) => {
     if (vocalRemovalRef.current === on) return;
     vocalRemovalRef.current = on;
-    if (channelRef.current && user) {
-      void channelRef.current.track({
-        ...user,
-        role: roleRef.current,
-        hasAuthoritativeState: hasAuthoritativeStateRef.current,
-        vocalRemoval: on,
-      });
-    }
-  }, [user]);
+    void trackPresence();
+  }, [trackPresence]);
+
+  // Waits for a pause, so dragging a slider is one presence update and not one per tick.
+  const setStageState = useCallback((stage: StageState) => {
+    stageRef.current = stage;
+    if (stageTimerRef.current !== null) window.clearTimeout(stageTimerRef.current);
+    stageTimerRef.current = window.setTimeout(() => void trackPresence(), 300);
+  }, [trackPresence]);
 
   const electedClockId = electClock(users, clockIdRef.current);
   const isElectedClock = !!user && electedClockId === user.id;
@@ -246,6 +284,7 @@ export const useRoom = (
     isClock: isElectedClock,
     hasAuthoritativeState: hasAuthoritativeStateRef.current,
   });
+  const stage = useMemo(() => pickStage(users, electedClockId), [users, electedClockId]);
   useEffect(() => {
     clockIdRef.current = electedClockId;
   }, [electedClockId]);
@@ -323,6 +362,8 @@ export const useRoom = (
     role,
     setRole,
     setVocalRemoval,
+    setStageState,
+    stage,
     isClock,
   };
 };

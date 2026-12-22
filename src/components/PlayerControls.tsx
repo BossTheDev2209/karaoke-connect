@@ -31,6 +31,8 @@ interface PlayerControlsProps {
   showVolume?: boolean;
   /** No song to control (empty queue): dim + disable transport, freeze the scrubber. */
   disabled?: boolean;
+  /** The remote: adding songs is its main action, so play stays low-key. */
+  quietPlay?: boolean;
 }
 
 export const PlayerControls: React.FC<PlayerControlsProps> = ({
@@ -51,6 +53,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   className,
   showVolume = true,
   disabled = false,
+  quietPlay = false,
 }) => {
   const [syncSpinning, setSyncSpinning] = useState(false);
   const syncTimerRef = useRef<number | null>(null);
@@ -93,6 +96,8 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
           disabled={disabled}
           seek
           className="cursor-pointer"
+          aria-label="Song position"
+          getValueText={(v) => `${formatTime(v)} of ${formatTime(duration)}`}
         />
         <div className="flex justify-between font-mono text-xs text-muted-foreground">
           <span>{formatTime(shownTime)}</span>
@@ -129,10 +134,12 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
           </Button>
 
           <Button
+            variant={quietPlay ? 'outline' : 'default'}
             onClick={onPlayPause}
             disabled={disabled}
             className={cn(
-              'flex items-center justify-center rounded-full p-0 shadow-lg shadow-primary/30 transition-transform duration-150 ease-out hover:scale-105 active:scale-90 motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100',
+              !quietPlay && 'shadow-lg shadow-primary/30',
+              'flex items-center justify-center rounded-full p-0 transition-transform duration-150 ease-out hover:scale-105 active:scale-90 motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100',
               'h-14 w-14',
             )}
             aria-label={isPlaying ? 'Pause' : 'Play'}
@@ -183,6 +190,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
                 seek
                 className="w-20"
                 aria-label="Volume"
+                getValueText={(v) => `${v}%`}
               />
             </div>
           )}

@@ -15,6 +15,7 @@ export interface User {
   hasAuthoritativeState?: boolean;
   /** This player removes vocals itself, so searches in the room should return originals. */
   vocalRemoval?: boolean;
+  stage?: StageState;
   team?: 'left' | 'right';
   score?: number;
   discordId?: string;
@@ -38,6 +39,8 @@ export interface Song {
   thumbnail: string;
   duration: string;
   addedBy: string;
+  /** Stamped when the song enters the queue: the user id does not survive the singer leaving. */
+  addedByName?: string;
 }
 
 export interface LyricWord {
@@ -61,10 +64,20 @@ export interface PlaybackState {
   currentTime: number;
   currentSongIndex: number;
   lastUpdate: number;
+  /** Which song `currentSongIndex` meant when it was sent, so a reorder cannot change the song. */
+  songAt?: { id: string; index: number };
+}
+
+/** What the screen that plays is really showing, shared through presence for the remotes. */
+export interface StageState {
+  cinema: boolean;
+  lyrics: boolean;
+  volume: number;
+  muted: boolean;
 }
 
 export interface PlayerCommand {
-  action: 'seek_to' | 'cinema' | 'lyrics';
+  action: 'seek_to' | 'cinema' | 'lyrics' | 'volume';
   value?: number | boolean;
 }
 
@@ -124,4 +137,6 @@ export type RealtimePayload = {
     | 'player_command';
   payload: unknown;
   senderId?: string;
+  /** On `queue_update`: the playback that goes with this queue, so both apply at once. */
+  playback?: PlaybackState;
 };
