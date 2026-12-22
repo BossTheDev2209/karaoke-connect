@@ -130,7 +130,7 @@ export const PlayerBar = (props: PlayerBarProps) => {
         <Button variant="ghost" size="icon" onClick={props.onOpenPanel} className={cn(iconButton, 'lg:hidden')} aria-label="Open search, queue and lyrics" title="Queue">
           <ListMusic className="h-5 w-5" />
         </Button>
-        <Button variant="ghost" size="icon" onClick={props.onMuteToggle} className={cn(iconButton, 'hidden md:inline-flex')} aria-label={muted ? 'Unmute' : 'Mute'}>
+        <Button variant="ghost" size="icon" onClick={props.onMuteToggle} className={cn(iconButton, 'hidden lg:inline-flex')} aria-label={muted ? 'Unmute' : 'Mute'}>
           {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
         </Button>
         <Popover>
@@ -139,7 +139,10 @@ export const PlayerBar = (props: PlayerBarProps) => {
               {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
             </Button>
           </PopoverTrigger>
-          <PopoverContent side="top" className="w-56 rounded-xl border-white/10 bg-[hsl(var(--surface))] p-4">
+          <PopoverContent side="top" className="flex w-60 items-center gap-2 rounded-xl border-white/10 bg-[hsl(var(--surface))] p-2 pr-4">
+            <Button variant="ghost" size="icon" onClick={props.onMuteToggle} className={iconButton} aria-label={muted ? 'Unmute' : 'Mute'}>
+              {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+            </Button>
             <Slider value={[muted ? 0 : volume]} max={100} step={1} onValueChange={([v]) => props.onVolumeChange(v)} seek aria-label="Volume" />
           </PopoverContent>
         </Popover>
