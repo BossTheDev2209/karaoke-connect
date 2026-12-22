@@ -278,15 +278,37 @@ export const SongSearch: React.FC<SongSearchProps> = ({
     };
   }, []);
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Closing from a button removes it, so focus goes to the search field; not on touch, where that opens the keyboard.
+  const backFromResults = () => {
+    handleClose();
+    if (!window.matchMedia('(pointer: coarse)').matches) inputRef.current?.focus();
+  };
+
+  // Escape closes the results before the sheet around them. A window capture listener runs before
+  // the sheet's own (on the document), which a React handler cannot.
+  useEffect(() => {
+    if (!showResults) return;
+    const onEscape = (e: KeyboardEvent) => {
+      const root = rootRef.current;
+      const target = e.target as Element;
+      if (e.key !== 'Escape' || !root) return;
+      if (!root.contains(target) && !target.closest?.('[role="dialog"]')?.contains(root)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      handleClose();
+      inputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onEscape, true);
+    return () => window.removeEventListener('keydown', onEscape, true);
+  }, [showResults]);
+
   return (
     <div
+      ref={rootRef}
       className={cn('relative', (fill || ownsPanel) && 'flex min-h-0 flex-1 flex-col')}
       data-search-open={ownsPanel ? '' : undefined}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape' || !showResults) return;
-        handleClose();
-        inputRef.current?.focus();
-      }}
+      data-results-open={showResults ? '' : undefined}
     >
       <div className={cn(fill && 'sticky top-0 z-10 shrink-0 bg-[hsl(var(--surface))] pb-2')}>
         <div className="flex gap-2">
@@ -386,7 +408,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
                 {t.songSearch.backToArtists}
               </Button>
             ) : ownsPanel ? (
-              <Button variant="ghost" size="sm" onClick={handleClose}>
+              <Button variant="ghost" size="sm" onClick={backFromResults}>
                 <ArrowLeft className="w-4 h-4" />
                 {t.songSearch.backToQueue}
               </Button>
@@ -400,7 +422,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
                 {activeTab === 'songs' ? t.songs(results.length) : t.artists(channels.length)}
               </span>
             ) : (
-              <Button variant="ghost" size="icon" onClick={handleClose} aria-label={t.songSearch.closeResults}>
+              <Button variant="ghost" size="icon" onClick={backFromResults} aria-label={t.songSearch.closeResults}>
                 <X className="w-4 h-4" />
               </Button>
             )}

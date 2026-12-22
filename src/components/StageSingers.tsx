@@ -11,13 +11,14 @@ export const StageAnnouncement = ({ announcement, users }: Props & { announcemen
   const t = useT();
   const name = announcement ? singerName(announcement.song, users) : undefined;
   return (
-    <div role="status" className="pointer-events-none absolute left-2 top-2 z-30 max-w-[60%] sm:left-4 sm:top-4">
+    // as wide as the stage, so the card's text can follow its size (read from a sofa in fullscreen)
+    <div role="status" className="pointer-events-none absolute inset-x-0 top-0 z-30 p-2 [container-type:inline-size] sm:p-4">
       {announcement && (
-        <div className="rounded-xl bg-black/75 px-3 py-1.5 text-white animate-in fade-in motion-reduce:animate-none sm:px-4 sm:py-2">
-          <p className="truncate text-sm font-semibold leading-normal sm:text-lg">
+        <div className="w-fit max-w-[60%] rounded-xl bg-black/75 px-[clamp(0.75rem,1.4cqw,2rem)] py-[clamp(0.375rem,0.7cqw,1rem)] text-white animate-in fade-in motion-reduce:animate-none">
+          <p className="truncate text-[clamp(0.875rem,2.4cqw,3.5rem)] font-semibold leading-normal">
             {announcement.kind === 'next' ? t.stage.nextUp(name) : t.stage.nowSinging(name)}
           </p>
-          <p className="truncate text-xs leading-normal text-white/75 sm:text-sm">{announcement.song.title}</p>
+          <p className="truncate text-[clamp(0.75rem,1.5cqw,2.25rem)] leading-normal text-white/75">{announcement.song.title}</p>
         </div>
       )}
     </div>

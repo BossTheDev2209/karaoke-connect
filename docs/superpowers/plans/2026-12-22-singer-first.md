@@ -2,6 +2,15 @@
 
 Goal: the room answers "who sings next?", nobody can stop a singer by accident, and lyrics on the big screen look like Thai karaoke. Three leaders work in one checkout (`feat/room-ux`) at the same time, then one leader translates the interface.
 
+## Status: all four tracks done 2026-12-22, not pushed or deployed
+
+Checked together with one stage and two remotes, and with real YouTube, search and lyrics providers. Not checked: the desktop app, real phones and touch, screen readers, older clients in the same room, a real playlist import (needs `playlist-import` deployed).
+
+Known and left alone:
+- While the stage's video buffers, the room is told it is paused (`handleStateChange` in `Room.tsx`). Older than this work.
+- Thai readings come from `thai-rtgs`: 72 of 74 held-out words right, whole songs not measured.
+- YouTube's end-screen cards can show under the lyrics in a song's last seconds.
+
 ## Contracts between tracks
 
 - `Song.addedByName?: string` (track Q). Q stamps `addedBy` and `addedByName` from the local user in `Room.tsx` whenever songs enter the queue (search, import, saved playlist). Nobody else sets it.

@@ -54,19 +54,69 @@ interface SheetContentProps
 
 const CloseLabel = () => <span className="sr-only">{useT().close}</span>;
 
+// Sheets here are opened by state, often from a menu that is gone when they close, so Radix has no
+// trigger to return to. Remember the last control used outside menus and dialogs instead.
+let lastOutside: HTMLElement | null = null;
+if (typeof document !== "undefined") {
+  const note = (e: Event) => {
+    const el = (e.target as Element).closest<HTMLElement>("button,a[href],input,[tabindex]");
+    if (el && !el.closest('[role="menu"],[role="dialog"]')) lastOutside = el;
+  };
+  // pointerdown too: a menu trigger opened by mouse is never focused
+  document.addEventListener("focusin", note, true);
+  document.addEventListener("pointerdown", note, true);
+}
+
 const SheetContent = React.forwardRef<React.ElementRef<typeof SheetPrimitive.Content>, SheetContentProps>(
-  ({ side = "right", className, children, ...props }, ref) => (
+  ({ side = "right", className, children, ...props }, ref) => {
+    const opener = React.useRef<HTMLElement | null>(null);
+    const contentRef = React.useRef<HTMLDivElement | null>(null);
+    const closeRef = React.useRef<HTMLButtonElement>(null);
+    // A toast is a newer layer than the sheet, so Radix would give it the Escape meant for the sheet.
+    // Open search results take it first (SongSearch).
+    React.useEffect(() => {
+      const onEscape = (e: KeyboardEvent) => {
+        const content = contentRef.current;
+        if (e.key !== "Escape" || !content?.contains(e.target as Node)) return;
+        if (content.querySelector("[data-results-open]")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        closeRef.current?.click();
+      };
+      window.addEventListener("keydown", onEscape, true);
+      return () => window.removeEventListener("keydown", onEscape, true);
+    }, []);
+    return (
     <SheetPortal>
       <SheetOverlay />
-      <SheetPrimitive.Content ref={ref} className={cn(sheetVariants({ side }), className)} {...props}>
+      <SheetPrimitive.Content
+        ref={(el) => {
+          contentRef.current = el;
+          if (typeof ref === "function") ref(el);
+          else if (ref) ref.current = el;
+        }}
+        className={cn(sheetVariants({ side }), className)}
+        {...props}
+        onOpenAutoFocus={(e) => {
+          opener.current = lastOutside;
+          props.onOpenAutoFocus?.(e);
+        }}
+        onCloseAutoFocus={(e) => {
+          props.onCloseAutoFocus?.(e);
+          if (e.defaultPrevented || !opener.current?.isConnected) return;
+          e.preventDefault();
+          opener.current.focus();
+        }}
+      >
         {children}
-        <SheetPrimitive.Close className="absolute right-0.5 top-0.5 flex h-11 w-11 items-center justify-center rounded-md opacity-70 ring-offset-background transition-opacity data-[state=open]:bg-secondary hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none">
+        <SheetPrimitive.Close ref={closeRef} className="absolute right-0.5 top-0.5 flex h-11 w-11 items-center justify-center rounded-md opacity-70 ring-offset-background transition-opacity data-[state=open]:bg-secondary hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none">
           <X className="h-4 w-4" />
           <CloseLabel />
         </SheetPrimitive.Close>
       </SheetPrimitive.Content>
     </SheetPortal>
-  ),
+    );
+  },
 );
 SheetContent.displayName = SheetPrimitive.Content.displayName;
 
