@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
   msToLrcTag,
   lyricsPlusToLrc,
+  lookupEitherOrder,
   paxsenixToLrc,
   lrcmuxToLrc,
   scoreLrclib,
@@ -218,6 +219,49 @@ describe('runChain', () => {
     const out = await runChain(['apple', 'lrclib'], { lyricsplus: miss, apple: async () => 'skipped', lrcmux: miss, lrclib: miss }, 1000);
     expect(out.result).toBeNull();
     expect(out.attempts.map((a) => a.status)).toEqual(['skipped', 'miss']);
+  });
+});
+
+describe('lookupEitherOrder', () => {
+  // The upload is "Song - Artist" from an unrelated channel, so the first order is reversed.
+  const guesses = parseArtistTitle('Shape of You - Ed Sheeran', '7clouds');
+  const orders = [{ title: 'Ed Sheeran', artist: 'Shape of You' }, { title: 'Shape of You', artist: 'Ed Sheeran' }];
+  const reply = (text: string, title?: string, artist?: string) =>
+    ({ type: 'Line', metadata: { title, artist }, lyrics: [{ time: 1000, text }] });
+  const cover = reply('cover', 'Shape of You (Ed Sheeran x  Cover Version)', 'Jason Gordon');
+  const real = reply('real', 'Shape of You', 'Ed Sheeran');
+  const run = async (replies: (ReturnType<typeof reply> | null | Error | 'hang')[], budgetMs = 5000) => {
+    let calls = 0;
+    const found = await lookupEitherOrder(orders, async () => {
+      const r = replies[calls++];
+      if (r instanceof Error) throw r;
+      return r === 'hang' ? new Promise<null>(() => {}) : r;
+    }, guesses, new AbortController().signal, budgetMs);
+    return { text: found?.synced.replace(/^\[.*?\]/, '') ?? null, calls };
+  };
+
+  it('takes a matching first reply with one request', async () => {
+    expect(await run([real])).toEqual({ text: 'real', calls: 1 });
+  });
+  it('takes a first reply without names', async () => {
+    expect(await run([reply('bare')])).toEqual({ text: 'bare', calls: 1 });
+  });
+  it('replaces a cover with the verified swapped reply', async () => {
+    expect(await run([cover, real])).toEqual({ text: 'real', calls: 2 });
+  });
+  it('keeps the first reply when the swap finds nothing or another wrong song', async () => {
+    expect(await run([cover, null])).toEqual({ text: 'cover', calls: 2 });
+    expect(await run([cover, cover])).toEqual({ text: 'cover', calls: 2 });
+  });
+  it('keeps the first reply when the swapped request fails or hangs', async () => {
+    expect(await run([cover, new Error('HTTP 500')])).toEqual({ text: 'cover', calls: 2 });
+    expect(await run([cover, 'hang'], 520)).toEqual({ text: 'cover', calls: 2 });
+  });
+  it('rejects a wrong song found only by the swapped order', async () => {
+    expect(await run([null, cover])).toEqual({ text: null, calls: 2 });
+  });
+  it('still throws when there is nothing to fall back on', async () => {
+    await expect(run([new Error('HTTP 500')])).rejects.toThrow('HTTP 500');
   });
 });
 

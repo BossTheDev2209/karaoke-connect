@@ -1,6 +1,8 @@
 // Pure provider helpers for fetch-lyrics. No Deno globals so Vitest can import it.
 // Shapes were probed on 2026-11-28, see docs/benchmarks/lyrics-probe/README.md.
 
+import { pickBest, type Query } from './lyricMatch.ts';
+
 export type ProviderId = 'lyricsplus' | 'apple' | 'lrcmux' | 'lrclib';
 
 // Truncates (not rounds) to centiseconds so a line never shows before it is sung.
@@ -29,6 +31,39 @@ export function lyricsPlusToLrc(r: LyricsPlusResponse | null | undefined): strin
       return `${msToLrcTag(l.time)}${l.syllabus.map((w) => `${msToLrcTag(w.time, '<>')}${w.text}`).join('')}${end}`;
     });
   return lines.length ? lines.join('\n') : null;
+}
+
+// Asks in each order. A first reply naming another song is only a fallback: the names may just be
+// romanized, so it still wins unless a later order returns a reply that names the right one.
+export async function lookupEitherOrder<M extends Query>(
+  orders: M[],
+  lookup: (order: M, signal: AbortSignal) => Promise<LyricsPlusResponse | null>,
+  guesses: Query[],
+  signal: AbortSignal,
+  budgetMs: number,
+): Promise<{ synced: string; asked: M } | null> {
+  const t0 = Date.now();
+  let kept: { synced: string; asked: M } | null = null;
+  for (const [i, m] of orders.entries()) {
+    let r: LyricsPlusResponse | null;
+    try {
+      // With a fallback in hand, give up before the provider's own timeout would throw it away.
+      r = kept
+        ? await withTimeout((s) => lookup(m, s), budgetMs - (Date.now() - t0) - 500, signal)
+        : await lookup(m, signal);
+    } catch (e) {
+      if (kept) return kept;
+      throw e;
+    }
+    const synced = lyricsPlusToLrc(r);
+    if (!synced) continue;
+    const { title, artist } = r?.metadata ?? {};
+    const named = !title || !artist ||
+      !!pickBest([{ trackName: title, artistName: artist, syncedLyrics: synced }], [...guesses, { title: m.title, artist: m.artist }]);
+    if (named) return { synced, asked: m };
+    if (i === 0) kept = { synced, asked: m };
+  }
+  return kept;
 }
 
 interface PaxPart { text?: string; part?: boolean }
