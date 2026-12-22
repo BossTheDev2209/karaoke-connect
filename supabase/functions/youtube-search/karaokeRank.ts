@@ -35,8 +35,9 @@ export const KARAOKE_PROVIDERS = [
   'karaoke',
 ];
 
+// \b never matches next to Thai letters, so the Thai word sits outside it.
 const TITLE_HINT =
-  /\b(karaoke|instrumental|backing track|sing along|off vocal|minus one|cover version|คาราโอเกะ)\b/i;
+  /\b(?:karaoke|instrumental|backing track|sing along|off vocal|minus one|cover version)\b|คาราโอเกะ/i;
 
 export function karaokeScore(item: RankItem): number {
   let s = 0;
