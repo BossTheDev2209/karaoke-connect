@@ -132,11 +132,12 @@ async function youtubePlaylist(id: string): Promise<Response> {
 
 async function matchTracks(tracks: ImportTrack[], karaoke: boolean): Promise<Response> {
   // YouTube's web search stops answering a server that asks a lot, for minutes or longer.
-  const official = tracks.length <= MAX_OFFICIAL;
+  // One budget for both passes below; a song it does not reach is reported as unanswered.
+  let official = tracks.length <= MAX_OFFICIAL ? MAX_OFFICIAL : 0;
   const originals = async (t: ImportTrack) => {
     const query = `${t.title} ${t.artist}`;
     return rankSongs(t, await searchSongs(query).catch(async (err) => {
-      if (!official) throw err;
+      if (official-- <= 0) throw err;
       // Upload titles carry the artist and "Official Video"; the ranking expects the bare names YouTube Music gives.
       return (await officialSearch(query)).map((v) => {
         const meta = sanitizeYouTubeMeta(v.title, v.channelTitle);
@@ -147,7 +148,7 @@ async function matchTracks(tracks: ImportTrack[], karaoke: boolean): Promise<Res
   const karaokes = async (t: ImportTrack) => {
     const query = `${t.title} ${t.artist} karaoke`;
     return rankKaraoke(t, await searchVideos(query).catch((err) => {
-      if (!official) throw err;
+      if (official-- <= 0) throw err;
       return officialSearch(query);
     }));
   };
