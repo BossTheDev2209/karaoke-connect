@@ -19,7 +19,7 @@ import { SingLyrics } from '@/components/SingLyrics';
 import { StageLyrics } from '@/components/StageLyrics';
 import { PlayerControls } from '@/components/PlayerControls';
 import { SongQueue, type QueueActions } from '@/components/SongQueue';
-import { NextSinger, StageAnnouncement } from '@/components/StageSingers';
+import { NextSinger, StageAnnouncement, UpNextList } from '@/components/StageSingers';
 import { SongSearch } from '@/components/SongSearch';
 import { PlayerBar } from '@/components/PlayerBar';
 import { Playlists } from '@/components/Playlists';
@@ -46,6 +46,7 @@ import {
   upcomingCount,
 } from '@/lib/queuePlayback';
 import { hasOnScreenLyrics } from '@/lib/karaokeVideo';
+import { lyricPhase } from '@/lib/lyricBreak';
 import { parseDurationSec } from '../../supabase/functions/fetch-lyrics/lyricMatch';
 import { StageBackground } from '@/components/StageBackground';
 import { connectionStatus } from '@/lib/connectionStatus';
@@ -487,13 +488,16 @@ const Room = () => {
   const [stageMode, setStageMode] = useState<StageMode>('video');
   const [utilitySheetOpen, setUtilitySheetOpen] = useState(false);
   const [sidebarTab, setSidebarTab] = useState<'queue' | 'lyrics' | 'playlists'>('queue');
-  const [showStageLyrics, setShowStageLyrics] = useState(true);
+  // This person's own on/off for the current song; without one the video decides.
+  const [lyricsChoice, setLyricsChoice] = useState<boolean | null>(null);
   const [cinema, setCinema] = useState(false);
-  // What a remote shows for a player too old to report its screen.
-  const [remoteCinema, setRemoteCinema] = useState(false);
-  const [remoteStageLyrics, setRemoteStageLyrics] = useState(true);
-  const stageCinema = stage?.state?.cinema ?? remoteCinema;
-  const stageLyricsOn = stage?.state?.lyrics ?? remoteStageLyrics;
+  // A remote shows its own tap until the stage reports a change (that takes seconds);
+  // a player too old to report its screen never does.
+  const [cinemaDraft, setCinemaDraft] = useState<boolean | null>(null);
+  const [stageLyricsDraft, setStageLyricsDraft] = useState<boolean | null>(null);
+  useEffect(() => setCinemaDraft(null), [stage?.state?.cinema]);
+  useEffect(() => setStageLyricsDraft(null), [stage?.state?.lyrics]);
+  const stageCinema = cinemaDraft ?? stage?.state?.cinema ?? false;
   // The volume slider holds its value until the stage reports one.
   const [volumeDraft, setVolumeDraft] = useState<number | null>(null);
   useEffect(() => setVolumeDraft(null), [stage?.state?.volume, stage?.state?.muted]);
@@ -502,9 +506,10 @@ const Room = () => {
   // Every client derives the same default per song, so stage and remote toggles stay in step.
   const stageLyricsDefault = !hasOnScreenLyrics(currentSong);
   useEffect(() => {
-    setShowStageLyrics(stageLyricsDefault);
-    setRemoteStageLyrics(stageLyricsDefault);
+    setLyricsChoice(null);
+    setStageLyricsDraft(null);
   }, [currentSong?.id, stageLyricsDefault]);
+  const stageLyricsOn = stageLyricsDraft ?? stage?.state?.lyrics ?? stageLyricsDefault;
   const [remoteSearchOpen, setRemoteSearchOpen] = useState(false);
   const [remoteLyricsOpen, setRemoteLyricsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -516,6 +521,9 @@ const Room = () => {
     update();
     return () => mediaQuery.removeEventListener('change', update);
   }, []);
+  const aroundVideo = isUpright && !cinema && !isVideoFullscreen && stageMode === 'video' && !!currentSong;
+  // Under the video nothing covers the video's own words, so timed lyrics are wanted there.
+  const showStageLyrics = lyricsChoice ?? (aroundVideo || stageLyricsDefault);
   useEffect(() => {
     if (!code) return;
     document.title = t.room.title(code);
@@ -540,7 +548,7 @@ const Room = () => {
     } else if (cmd.action === 'cinema') {
       setCinema(!!cmd.value);
     } else if (cmd.action === 'lyrics') {
-      setShowStageLyrics(!!cmd.value);
+      setLyricsChoice(!!cmd.value);
     } else if (cmd.action === 'volume' && typeof cmd.value === 'number' && Number.isFinite(cmd.value)) {
       handleVolumeChange(Math.min(100, Math.max(0, cmd.value)));
       setUserMuted(false);
@@ -571,12 +579,12 @@ const Room = () => {
   }, [currentSong, isClock, role, audioSeek, sendPlayerCommand, updatePlayback]);
 
   const handleRemoteCinemaToggle = useCallback(() => {
-    setRemoteCinema(!stageCinema);
+    setCinemaDraft(!stageCinema);
     sendPlayerCommand({ action: 'cinema', value: !stageCinema });
   }, [stageCinema, sendPlayerCommand]);
 
   const handleRemoteStageLyricsToggle = useCallback(() => {
-    setRemoteStageLyrics(!stageLyricsOn);
+    setStageLyricsDraft(!stageLyricsOn);
     sendPlayerCommand({ action: 'lyrics', value: !stageLyricsOn });
   }, [stageLyricsOn, sendPlayerCommand]);
 
@@ -752,7 +760,9 @@ const Room = () => {
 
   if (!user || !code) return null;
 
-  const aroundVideo = isUpright && !cinema && !isVideoFullscreen && stageMode === 'video' && !!currentSong;
+  const belowLyrics = aroundVideo && showStageLyrics && lyricsSynced && lyrics.length > 0
+    && lyricPhase(lyrics, currentLineIndex, lyricTime).kind !== 'over';
+  const upNext = queue.slice(playbackState.currentSongIndex + 1, playbackState.currentSongIndex + 4);
 
   const renderUtilityContent = () => (
     <div className="flex h-full flex-col bg-[hsl(var(--surface))]">
@@ -833,7 +843,8 @@ const Room = () => {
             queue={queue}
             currentIndex={playbackState.currentSongIndex}
             users={users}
-            userId={user.id}
+            // the stage screen is read by the whole room, so no "You" there
+            userId=""
             actions={queueActions}
             getLyricStatus={getStatusForSong}
           />
@@ -1168,7 +1179,7 @@ const Room = () => {
             )}
             {!aroundVideo && <StageAnnouncement announcement={announcement} users={users} />}
 
-            {stageMode === 'video' && showStageLyrics && currentSong && lyricsLoading && !stageLine && (
+            {stageMode === 'video' && !aroundVideo && showStageLyrics && currentSong && lyricsLoading && !stageLine && (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center bg-black/50 px-4 pb-6 pt-5">
                 <span className="text-sm text-white/70">{t.room.findingLyrics}</span>
               </div>
@@ -1223,22 +1234,25 @@ const Room = () => {
           </div>
           {aroundVideo && (
             <>
-              <div className="relative min-h-0 w-full flex-1 overflow-hidden rounded-lg bg-black/60">
-                <p className="truncate px-3 pt-2 text-center text-sm leading-normal text-muted-foreground">
+              <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-lg bg-black/60">
+                <p className="shrink-0 truncate px-3 pt-2 text-center text-sm leading-normal text-muted-foreground">
                   {t.stage.nowSinging(singerName(currentSong, users))}
                 </p>
-                {showStageLyrics && lyricsSynced && lyrics.length ? (
-                  <StageLyrics lyrics={lyrics} currentLineIndex={currentLineIndex} time={lyricTime} playing={effectiveIsPlaying} />
+                {belowLyrics ? (
+                  <div className="min-h-0 flex-1">
+                    <SingLyrics lyrics={lyrics} currentLineIndex={currentLineIndex} currentTime={lyricTime} playing={effectiveIsPlaying} />
+                  </div>
                 ) : (
-                  <div className="flex flex-col items-center px-4 pt-4 text-center">
+                  <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-center">
                     <p className="line-clamp-2 break-words text-lg font-semibold leading-normal">{currentSong.title}</p>
                     <p className="mt-1 text-sm leading-normal text-muted-foreground">
-                      {lyricsLoading ? t.room.findingLyrics : showStageLyrics ? t.room.noTimedLyrics : t.room.lyricsOff}
+                      {lyricsLoading ? t.room.findingLyrics : !showStageLyrics ? t.room.lyricsOff : lyricsSynced ? null : t.room.noTimedLyrics}
                     </p>
+                    <UpNextList songs={upNext} users={users} />
                   </div>
                 )}
               </div>
-              <NextSinger song={queue[playbackState.currentSongIndex + 1]} users={users} />
+              {(belowLyrics || !upNext.length) && <NextSinger song={upNext[0]} users={users} />}
             </>
           )}
         </main>
@@ -1268,7 +1282,7 @@ const Room = () => {
           onVolumeChange={handleVolumeChange}
           onMuteToggle={toggleMute}
           onBigLyricsToggle={() => setStageMode(stageMode === 'video' ? 'sing' : 'video')}
-          onSubtitlesToggle={() => setShowStageLyrics((v) => !v)}
+          onSubtitlesToggle={() => setLyricsChoice(!showStageLyrics)}
           onFullscreenToggle={handleVideoFullscreen}
           onOpenPanel={() => setUtilitySheetOpen(true)}
         />

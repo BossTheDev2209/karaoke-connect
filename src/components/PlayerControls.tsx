@@ -114,7 +114,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
             variant="ghost"
             size="icon"
             onClick={handleSyncClick}
-            className="h-9 w-9 rounded-full text-muted-foreground hover:text-foreground"
+            className="h-11 w-11 rounded-full text-muted-foreground hover:text-foreground"
             title={t.room.sync}
             aria-label={t.room.sync}
           >

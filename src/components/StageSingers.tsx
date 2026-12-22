@@ -24,6 +24,25 @@ export const StageAnnouncement = ({ announcement, users }: Props & { announcemen
   );
 };
 
+/** Fills the space under the video when there are no lyrics to put there. */
+export const UpNextList = ({ songs, users }: Props & { songs: Song[] }) => {
+  const t = useT();
+  if (!songs.length) return null;
+  return (
+    <section className="mx-auto mt-4 w-full max-w-md text-left" aria-label={t.queue.next}>
+      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t.queue.next}</h3>
+      <ol>
+        {songs.map((song) => (
+          <li key={song.id} className="border-b border-white/10 py-2">
+            <p className="truncate text-sm font-semibold leading-normal">{singerName(song, users)}</p>
+            <p className="truncate text-sm leading-normal text-muted-foreground">{song.title}</p>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+};
+
 /** Under the video on an upright phone or tablet. */
 export const NextSinger = ({ song, users }: Props & { song?: Song }) => {
   const t = useT();

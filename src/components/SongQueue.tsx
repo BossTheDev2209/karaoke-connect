@@ -279,10 +279,12 @@ export const SongQueue = React.memo(function SongQueue({
                 onPointerUp={endDrag}
                 onPointerCancel={() => setDrag(null)}
                 onKeyDown={(event) => {
-                  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                  if (!event.key.startsWith('Arrow')) return;
+                  // left and right too, or they would seek the song while someone is reordering
                   event.preventDefault();
                   event.stopPropagation();
-                  moveTo(song, position + (event.key === 'ArrowUp' ? -1 : 1));
+                  if (event.key === 'ArrowUp') moveTo(song, position - 1);
+                  if (event.key === 'ArrowDown') moveTo(song, position + 1);
                 }}
               >
                 <GripVertical className="h-4 w-4" />
