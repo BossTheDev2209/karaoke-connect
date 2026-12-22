@@ -103,11 +103,11 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                 <Search className="w-4 h-4 text-primary" />
                 {t.settings.karaokeFirst}
               </div>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                {originals
-                  ? t.settings.karaokeOriginals
-                  : t.settings.karaokeNormal}
-              </p>
+              {/* both lines share one cell, so the row keeps the longer one's height */}
+              <div className="grid text-xs leading-relaxed text-muted-foreground">
+                <p className={cn('col-start-1 row-start-1', !originals && 'invisible')}>{t.settings.karaokeOriginals}</p>
+                <p className={cn('col-start-1 row-start-1', originals && 'invisible')}>{t.settings.karaokeNormal}</p>
+              </div>
             </div>
             <Switch
               checked={karaokeFilter[filterMode]}
@@ -187,13 +187,17 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
 
           {vocalRemoval && (vocalRemoval.supported || vocalRemoval.needsUpdate) && (
             <div className="space-y-3 border-t border-white/10 py-4">
-              <div className="flex items-center justify-between gap-4">
+              <div className="flex items-start justify-between gap-4">
                 <div className="space-y-1">
                   <div className="text-sm font-medium">{t.settings.removeVocals}</div>
-                  <p className="text-xs leading-relaxed text-muted-foreground" role="status">{vocalsText}</p>
-                  {vocalRemoval.enabled && engine?.state === 'ready' && engine.device && (
-                    <p className="text-xs text-muted-foreground">{t.settings.using(engine.device)}</p>
-                  )}
+                  {/* the hidden off-state text holds the height, so shorter status lines move nothing below */}
+                  <div className="grid text-xs leading-relaxed text-muted-foreground">
+                    <p className="invisible col-start-1 row-start-1" aria-hidden="true">{t.vocals.about}</p>
+                    <p className="col-start-1 row-start-1" role="status">{vocalsText}</p>
+                  </div>
+                  <p className="min-h-4 text-xs text-muted-foreground">
+                    {vocalRemoval.enabled && engine?.state === 'ready' && engine.device && t.settings.using(engine.device)}
+                  </p>
                   {vocalRemoval.enabled && engine?.state === 'failed' && (
                     <Button variant="outline" size="sm" onClick={copyDetails}>
                       {copied ? t.settings.copied : t.settings.copyDetails}
@@ -207,12 +211,13 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                   aria-label={t.settings.toggleVocals}
                 />
               </div>
-              {vocalRemoval.enabled && qualities.length > 0 && (
-                <div className="space-y-2">
+              {qualities.length > 0 && (
+                <div className={cn('space-y-2', !vocalRemoval.enabled && 'opacity-50')}>
                   <div id="vocals-quality-label" className="text-xs text-muted-foreground">{t.settings.quality}</div>
                   <RadioGroupPrimitive.Root
                     aria-labelledby="vocals-quality-label"
                     value={vocalRemoval.quality}
+                    disabled={!vocalRemoval.enabled}
                     onValueChange={(v) => vocalRemoval.setQuality(v as VocalQuality)}
                     className="space-y-2"
                   >
@@ -225,7 +230,7 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                         >
                           <RadioGroupPrimitive.Indicator className="block h-2 w-2 rounded-full bg-primary" />
                         </RadioGroupPrimitive.Item>
-                        <label htmlFor={`vocals-quality-${q}`} className="cursor-pointer space-y-0.5">
+                        <label htmlFor={`vocals-quality-${q}`} className={cn('space-y-0.5', vocalRemoval.enabled && 'cursor-pointer')}>
                           <span className="block text-sm font-medium">{t.settings.qualities[q].name}</span>
                           <span className="block text-xs text-muted-foreground">{t.settings.qualities[q].hint}</span>
                         </label>

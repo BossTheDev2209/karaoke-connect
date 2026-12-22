@@ -10,7 +10,7 @@ import { useLyricsPreload } from '@/hooks/useLyricsPreload';
 import { useAudioBridge } from '@/hooks/useAudioBridge';
 import { useVocalRemoval } from '@/hooks/useVocalRemoval';
 import { useYouTubeAccount } from '@/hooks/useYouTubeAccount';
-import { appReason, bridge as bridgeApi, clampSemitones, interpolateBridgeTime, isTrackFinished, isTrackLoaded, isTrackStalled, videoNeedsCorrection } from '@/lib/audioBridge';
+import { appReason, bridge as bridgeApi, clampSemitones, interpolateBridgeTime, isTrackFinished, isTrackLoaded, isTrackStalled, videoNeedsCorrection, desktopApp } from '@/lib/audioBridge';
 import { lrclibSearchText, type LrclibTrack } from '@/lib/lrclib';
 import { initRomanization, containsJapanese } from '@/lib/romanization';
 import { usePlaylistImport } from '@/hooks/usePlaylistImport';
@@ -352,6 +352,12 @@ const Room = () => {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bridgeOn, isReady, currentSong?.id, vocalRemoval.ready, vocalRemoval.hold, vocalRemoval.quality, audioBridge.exclusive, sharedSongId]);
+
+  // Removal is on but this song is heard with its vocals: the stage says why, without opening settings.
+  const silentHold = bridgeOn && vocalRemoval.hold && !(bridgeStatus?.videoId === currentSong?.videoId && bridgeStatus?.timePos != null);
+  const vocalsNote = role === 'player' && audioBridge.checked && desktopApp()
+    ? vocalRemoval.notice({ browser: !!currentSong && currentSong.id === failedSongId, silent: silentHold })
+    : null;
 
   // Route mute and volume to the audible output.
   useEffect(() => {
@@ -1206,11 +1212,11 @@ const Room = () => {
               </div>
             )}
 
-            {bridgeOn && vocalRemoval.hold && bridgeStatus?.timePos == null && (
-              <div className="pointer-events-none absolute inset-x-0 top-4 z-20 flex justify-center">
+            {(silentHold || vocalsNote) && (
+              <div className="pointer-events-none absolute inset-x-0 top-4 z-20 flex justify-center px-4">
                 <div role="status" className="flex items-center gap-2 rounded-full bg-black/70 px-4 py-2 text-sm text-white">
-                  <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
-                  {vocalRemoval.label ?? t.room.removingVocals}
+                  {silentHold && <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />}
+                  {silentHold ? vocalRemoval.label ?? t.room.removingVocals : vocalsNote}
                 </div>
               </div>
             )}

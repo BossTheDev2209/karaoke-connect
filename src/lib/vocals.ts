@@ -47,6 +47,21 @@ export function isVocalsPending(song: Song | undefined, reply: VocalsReply | nul
   return !state || state === 'queued' || state === 'working';
 }
 
+/**
+ * The line on the stage that says why the song has its vocals although removal is switched on. Null when it has none,
+ * or while it is still held silent. `lost`: the app stopped answering; `browser`: the app could not play this song.
+ */
+export function vocalsNotice(song: Song | undefined, reply: VocalsReply | null, now: { lost?: boolean; needsUpdate?: boolean; browser?: boolean; silent?: boolean }): string | null {
+  if (!song || isBackingTrack(song)) return null;
+  const t = strings().vocals;
+  if (now.lost) return t.withVocals(t.appLost);
+  if (now.needsUpdate) return t.withVocals(t.needsUpdate);
+  if (now.browser) return t.withVocals(t.appCannotPlay);
+  if (now.silent || isVocalsReady(song, reply)) return null;
+  const s = reply?.songs[song.videoId];
+  return t.withVocals(s?.state === 'failed' ? s.error ?? t.failed : vocalsLabel(song, reply) ?? t.waiting);
+}
+
 /** One line for the settings panel, or null when there is nothing to say. */
 export function vocalsLabel(song: Song | undefined, reply: VocalsReply | null): string | null {
   if (!song) return null;

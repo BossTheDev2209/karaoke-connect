@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Song } from '@/types/karaoke';
-import { replyFor, isBackingTrack, isVocalsPending, isVocalsReady, vocalsLabel, wantedVideoIds, type VocalsReply } from './vocals';
+import { replyFor, isBackingTrack, isVocalsPending, isVocalsReady, vocalsLabel, vocalsNotice, wantedVideoIds, type VocalsReply } from './vocals';
 
 const song = (videoId: string, title = 'Yellow', artist = 'Coldplay'): Song =>
   ({ id: `q-${videoId}`, videoId, title, artist, thumbnail: '', duration: '4:00', addedBy: 'u' });
@@ -88,4 +88,22 @@ it('ignores a reply about the quality chosen before, but not one from an app wit
   expect(replyFor('best', r)).toBeNull();
   expect(replyFor('high', r)).toBe(r);
   expect(replyFor('best', { songs: {}, modelProgress: null })).not.toBeNull();
+});
+
+describe('vocalsNotice', () => {
+  const a = song('a');
+  it('says why a song is heard with its vocals', () => {
+    expect(vocalsNotice(a, reply({ state: 'failed', error: 'Could not reach YouTube.' }), {})).toBe('Playing with vocals: Could not reach YouTube.');
+    expect(vocalsNotice(a, reply({ state: 'queued' }), {})).toBe('Playing with vocals: Waiting…'); // the hold gave up
+    expect(vocalsNotice(a, null, {})).toBe('Playing with vocals: Waiting…');
+    expect(vocalsNotice(a, reply({ state: 'ready' }), { browser: true })).toBe('Playing with vocals: the app could not play this song');
+    expect(vocalsNotice(a, null, { lost: true })).toBe('Playing with vocals: the app’s audio player disconnected');
+  });
+  it('is quiet when there are no vocals to explain', () => {
+    expect(vocalsNotice(a, reply({ state: 'ready' }), {})).toBeNull();
+    expect(vocalsNotice(a, reply({ state: 'live' }), {})).toBeNull();
+    expect(vocalsNotice(a, reply({ state: 'working' }), { silent: true })).toBeNull();
+    expect(vocalsNotice(song('a', 'Yellow (Karaoke)'), null, { lost: true })).toBeNull();
+    expect(vocalsNotice(undefined, null, { lost: true })).toBeNull();
+  });
 });

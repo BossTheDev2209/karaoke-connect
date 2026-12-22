@@ -368,6 +368,9 @@ export const en = {
     removing: (p: number) => `Removing vocals ${p}%`,
     loadingSong: 'Loading the song…',
     waiting: 'Waiting…',
+    withVocals: (why: string) => `Playing with vocals: ${why}`,
+    appLost: 'the app’s audio player disconnected',
+    appCannotPlay: 'the app could not play this song',
   },
   youtube: {
     title: 'YouTube account',
@@ -735,6 +738,9 @@ export const th: Dict = {
     removing: (p) => `กำลังตัดเสียงร้อง ${p}%`,
     loadingSong: 'กำลังโหลดเพลง…',
     waiting: 'รอคิว…',
+    withVocals: (why) => `ยังมีเสียงร้องอยู่: ${why}`,
+    appLost: 'ตัวเล่นเสียงของแอปหลุด',
+    appCannotPlay: 'ตัวเล่นเสียงของแอปเล่นเพลงนี้ไม่ได้',
   },
   youtube: {
     title: 'บัญชี YouTube',
