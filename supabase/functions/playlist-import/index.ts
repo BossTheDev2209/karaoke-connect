@@ -128,22 +128,33 @@ async function youtubePlaylist(id: string): Promise<Response> {
 }
 
 async function matchTracks(tracks: ImportTrack[], karaoke: boolean): Promise<Response> {
-  const settled = await Promise.allSettled(tracks.map((t) => candidatesFor(t, karaoke)));
-  if (settled.every((s) => s.status === 'rejected')) return fail('unavailable');
+  const originals = (t: ImportTrack) => searchSongs(`${t.title} ${t.artist}`).then((found) => rankSongs(t, found));
+  const karaokes = (t: ImportTrack) => searchVideos(`${t.title} ${t.artist} karaoke`).then((found) => rankKaraoke(t, found));
 
-  const candidates = settled.map((s) => (s.status === 'fulfilled' ? s.value : []));
-  const details = await videoDetails([...new Set(candidates.flat().map((c) => c.videoId))], youtubeKey());
-  const songs = candidates.map((list) => list.map((c) => details.get(c.videoId)).find((s) => !!s) ?? null);
+  const first = await playable(tracks, karaoke ? karaokes : originals);
+  let failed = first.failed;
+  const songs = first.songs;
+  // No karaoke version, or none that may be embedded: the original is better than skipping the song.
+  const missing = karaoke ? tracks.flatMap((_, i) => (songs[i] ? [] : [i])) : [];
+  if (missing.length) {
+    const second = await playable(missing.map((i) => tracks[i]), originals);
+    second.songs.forEach((song, n) => { songs[missing[n]] = song; });
+    failed = second.failed;
+  }
+  if (failed && !songs.some(Boolean)) return fail('unavailable');
   console.log(`playlist-import: matched ${songs.filter(Boolean).length} of ${tracks.length} tracks`);
   return json({ songs });
 }
 
-async function candidatesFor(t: ImportTrack, karaoke: boolean): Promise<VideoCandidate[]> {
-  if (karaoke) {
-    const found = rankKaraoke(t, await searchVideos(`${t.title} ${t.artist} karaoke`));
-    if (found.length) return found;
-  }
-  return rankSongs(t, await searchSongs(`${t.title} ${t.artist}`));
+/** The best embeddable video per track, null when there is none. `failed` means no search got through. */
+async function playable(tracks: ImportTrack[], find: (t: ImportTrack) => Promise<VideoCandidate[]>) {
+  const settled = await Promise.allSettled(tracks.map(find));
+  const candidates = settled.map((s) => (s.status === 'fulfilled' ? s.value : []));
+  const details = await videoDetails([...new Set(candidates.flat().map((c) => c.videoId))], youtubeKey());
+  return {
+    failed: settled.every((s) => s.status === 'rejected'),
+    songs: candidates.map((list) => list.map((c) => details.get(c.videoId)).find((s) => !!s) ?? null),
+  };
 }
 
 async function dataApi(resource: string, params: Record<string, string>, key: string): Promise<Json> {
