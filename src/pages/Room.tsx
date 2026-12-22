@@ -1115,7 +1115,7 @@ const Room = () => {
       )}
 
       <Sheet open={!cinema && utilitySheetOpen} onOpenChange={setUtilitySheetOpen}>
-        <SheetContent className="flex w-[min(92vw,30rem)] flex-col border-white/10 bg-[hsl(var(--surface))] p-0 shadow-2xl sm:max-w-md">
+        <SheetContent className="flex w-[min(92vw,30rem)] flex-col border-white/10 bg-[hsl(var(--surface))] p-0 pt-12 shadow-2xl sm:max-w-md [&>button]:right-1 [&>button]:top-0.5 [&>button]:flex [&>button]:h-11 [&>button]:w-11 [&>button]:items-center [&>button]:justify-center">
           <SheetTitle className="sr-only">Search, queue and lyrics</SheetTitle>
           <SheetDescription className="sr-only">Room queue, search, and lyric tools.</SheetDescription>
           {renderUtilityContent()}
