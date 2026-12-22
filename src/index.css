@@ -149,7 +149,7 @@
 
   /* Lyric animations */
   .animate-lyric-enter {
-    animation: lyric-enter 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    animation: lyric-enter 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
   .animate-slide-up {
@@ -160,14 +160,11 @@
     animation: slide-up 0.4s ease-out 0.1s forwards;
   }
 
+  /* The next line moves up to be sung. Never fully hidden, it may be sung already. No scale: the sweep measures the letters. */
   @keyframes lyric-enter {
-    0% {
-      opacity: 0;
-      transform: translateY(20px) scale(0.9);
-    }
-    100% {
-      opacity: 1;
-      transform: translateY(0) scale(1);
+    from {
+      opacity: 0.3;
+      transform: translateY(0.55em);
     }
   }
 
@@ -208,12 +205,13 @@
 
   /* Same size and weight in every state, so the list never jumps when the line changes. */
   .lyric-line {
-    @apply py-2 text-lg font-semibold transition-colors duration-200 ease-out;
+    @apply py-2 text-lg font-semibold ease-out;
+    transition: color 200ms, transform 260ms;
     color: hsl(var(--foreground) / 0.72);
     line-height: 1.7;
   }
 
-  .lyric-line.active { color: hsl(var(--foreground)); }
+  .lyric-line.active { color: hsl(var(--foreground)); transform: scale(1.04); }
   .lyric-line.past { color: hsl(var(--foreground) / 0.55); }
 
   /* One word filling from left to right. The vertical padding keeps Thai tone marks inside the painted area. */

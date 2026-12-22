@@ -76,11 +76,11 @@ const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyric
       <p className="text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-white/40">
         {show(previousLine) ?? ' '}
       </p>
-      <div className="w-full text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] font-bold leading-[1.5]">
+      <div key={currentLineIndex} className="animate-lyric-enter w-full text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] font-bold leading-[1.5]">
         <LyricPair lines={lineViews(activeLine, nextLine?.time, romanized[activeLine.text], view)} time={currentTime} playing={playing} />
       </div>
       <div className="min-h-14">
-        <p className="text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-white/45">
+        <p key={currentLineIndex} className="animate-lyric-enter text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-white/45">
           {show(nextLine) ?? ' '}
         </p>
         {nextLineStartsIn !== null && nextLineStartsIn > 0 && nextLineStartsIn <= 3 && (
