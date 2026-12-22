@@ -25,15 +25,15 @@ Frontend reads `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_SUPAB
 
 ## Architecture
 
-A real-time collaborative karaoke web app. Vite + React 18 + TypeScript, shadcn/ui (Radix) components, Tailwind, React Router. Supabase provides realtime channels and two edge functions. **There is no auth and no database table for rooms** — the Discord "sign in" on the landing page is mocked.
+A real-time collaborative karaoke web app. Vite + React 18 + TypeScript, shadcn/ui (Radix) components, Tailwind, React Router. Supabase provides realtime channels, one room snapshot table and three edge functions. **There is no auth** — the Discord "sign in" on the landing page is mocked.
 
-### Rooms are ephemeral and serverless-of-state
+### Rooms live in a realtime channel, with a snapshot
 
 This is the most important thing to understand before changing playback or queue logic:
 
-- A room has no backing row anywhere. All shared state (who's present, the song queue, playback position) lives only inside a Supabase Realtime channel named `room:${code}` — see [useRoom.ts](src/hooks/useRoom.ts).
+- Live shared state (who's present, the song queue, playback position) is in a Supabase Realtime channel named `room:${code}` — see [useRoom.ts](src/hooks/useRoom.ts). The `room_state` table ([0001_room_state.sql](supabase/migrations/0001_room_state.sql)) keeps the last queue and playback per code: the elected clock saves them (1.5 s debounce) and a joining client loads them. Anyone who knows the code can read or write the row.
 - **Presence** (`channel.track(user)`) tracks the user list. **Broadcast** events (`event: 'room_event'`) carry `playback_update` and `queue_update` payloads. The `RealtimePayload` union in [karaoke.ts](src/types/karaoke.ts) lists more event types (vote-kick, mode-vote, team-update) that the type system anticipates but `useRoom` does not yet handle.
-- There is **no host / no server authority**. Any client can call `updatePlayback` / `updateQueue`; it's last-writer-wins, and `broadcast: { self: true }` means the sender also receives its own event. State does not survive a page reload or the last participant leaving.
+- There is **no host / no server authority**. Any client can call `updatePlayback` / `updateQueue`; it's last-writer-wins, and `broadcast: { self: true }` means the sender also receives its own event. One client is elected clock and re-broadcasts playback every 5 s. Because of the snapshot, queue and playback survive a page reload and the last participant leaving.
 - The local user is stored in `sessionStorage` under `karaoke_user` (set in [Index.tsx](src/pages/Index.tsx), read in [Room.tsx](src/pages/Room.tsx)). No persistence beyond the tab.
 - Room codes are 4-char, generated client-side from a confusable-free alphabet — [roomCode.ts](src/lib/roomCode.ts).
 
@@ -45,10 +45,14 @@ When the local user plays/pauses/seeks/skips, Room calls the player method **and
 
 ### Lyrics pipeline (two-layer: preload + active)
 
-- [useLyricsPreload.ts](src/hooks/useLyricsPreload.ts) eagerly fetches lyrics for the current song, the next song, then up to ~5 ahead, keyed by `song.id`, with a `pending|loading|loaded|error|not_found` status map. The shared `loadLyrics` checks the localStorage cache first ([lyricsCache.ts](src/lib/lyricsCache.ts), keys `kc:lyrics:v1:<videoId>`, 30-day TTL, 1-day TTL for not-found, 200-entry LRU). The "search again" popover ([LyricsSearchPopover.tsx](src/components/LyricsSearchPopover.tsx)) searches LRCLIB straight from the browser ([lrclib.ts](src/lib/lrclib.ts)) or takes a pasted track link and calls `applyLyrics`; its provider buttons call `refetch(song, { provider })`, which bypasses the cache. A per-song ticket drops stale responses.
+- [useLyricsPreload.ts](src/hooks/useLyricsPreload.ts) eagerly fetches lyrics for the current song, the next song, then up to ~5 ahead, keyed by `song.id`, with a `pending|loading|loaded|error|not_found` status map. The shared `loadLyrics` checks the localStorage cache first ([lyricsCache.ts](src/lib/lyricsCache.ts), keys `kc:lyrics:v1:<videoId>`, 30-day TTL, 1-day TTL for not-found and for line-only results got while a provider was down, 200-entry LRU). The "search again" popover ([LyricsSearchPopover.tsx](src/components/LyricsSearchPopover.tsx)) searches LRCLIB straight from the browser ([lrclib.ts](src/lib/lrclib.ts)) or takes a pasted track link and calls `applyLyrics`; its provider buttons call `refetch(song, { provider })`, which bypasses the cache. A per-song ticket drops stale responses.
 - [useLyrics.ts](src/hooks/useLyrics.ts) consumes that preloaded data for the current song (falling back to a direct fetch only if no preload exists). It parses LRC synced timestamps (`[mm:ss.xx]`) vs. plain text, and finds the active line via **binary search** over `currentTime`, adjusted by a user `offset`. Plain (unsynced) lyrics get `time: 0` and won't highlight.
 - Both call the **`fetch-lyrics`** edge function ([supabase/functions/fetch-lyrics/index.ts](supabase/functions/fetch-lyrics/index.ts)): it sanitizes the YouTube title/channel (`sanitizeYouTubeMeta` in `lyricMatch.ts`), then starts all providers in parallel, each with its own timeout, and takes the first synced hit in priority order: LyricsPlus, Paxsenix (Apple Music, needs `PAXSENIX_API_KEY`), lrcmux (no key; returns the matched title, so wrong songs are rejected), LRCLIB; plain lyrics are used only if none is synced. The response includes `source` and per-provider `attempts`. LRCLIB must not be sent `Lrclib-App-Id` (401), and it answers 429 to bursts, so lookups run in batches (`runInBatches`, `fetchRetrying429`) and stop early. Titles are also cut into word groups (`titleChunks`); those results count only when `namedInTitle` finds their names in the video. Matching is algorithmic only; there is no per-artist table and no Genius.
 - Song search hits the **`youtube-search`** edge function ([supabase/functions/youtube-search/index.ts](supabase/functions/youtube-search/index.ts)).
+
+### Playlist import
+
+The **`playlist-import`** edge function ([index.ts](supabase/functions/playlist-import/index.ts)) has two calls. POST `{url}` reads a Spotify, Apple Music or YouTube playlist: YouTube replies with playable songs (first 100 entries), the other two with track names. POST `{tracks, karaoke}` matches up to 10 tracks to videos. Expected problems answer 200 with `{error}`; only a malformed body is 400. The browser loop in [playlistImport.ts](src/lib/playlistImport.ts) sends the chunks in order and hands each batch of songs to the caller, which appends it to the queue. Matching uses YouTube's own web search endpoint ([innertube.ts](supabase/functions/playlist-import/innertube.ts)) because the Data API's `search.list` costs 100 quota units; its hard-coded client versions may need a bump. The function never fetches the pasted text: it parses an id out ([link.ts](supabase/functions/playlist-import/link.ts)) and builds the address itself. Keep it that way.
 
 ### Client-side CJK romanization
 
