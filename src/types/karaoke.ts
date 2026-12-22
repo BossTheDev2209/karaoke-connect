@@ -42,7 +42,9 @@ export interface Song {
 
 export interface LyricWord {
   time: number;
+  /** Raw text, including the space after it when there is one. */
   text: string;
+  end?: number;
 }
 
 export interface LyricLine {

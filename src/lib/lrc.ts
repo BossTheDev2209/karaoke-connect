@@ -23,10 +23,15 @@ export function parseSyncedLyrics(lrc: string): LyricLine[] {
       // parts[0] is any text before the first tag (usually empty)
       for (let i = 1; i < parts.length; i += 4) {
         const wTime = toSeconds(+parts[i], +parts[i + 1], +parts[i + 2]);
-        const text = (parts[i + 3] ?? "").trim();
-        if (text) words.push({ time: wTime, text });
+        const text = parts[i + 3] ?? "";
+        if (text.trim()) words.push({ time: wTime, text: words.length ? text : text.trimStart() });
+        else if (words.length) { // a tag with no text closes the word before it; a bare space stays attached to it
+          const prev = words[words.length - 1];
+          prev.end = wTime;
+          prev.text += text;
+        }
       }
-      const text = words.map((w) => w.text).join(" ");
+      const text = words.map((w) => w.text).join("").trim();
       if (text) out.push({ time, text, words });
     } else {
       const text = rest.trim();

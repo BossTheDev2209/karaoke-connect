@@ -1,7 +1,7 @@
 // Pure provider helpers for fetch-lyrics. No Deno globals so Vitest can import it.
 // Shapes were probed on 2026-11-28, see docs/benchmarks/lyrics-probe/README.md.
 
-export type ProviderId = 'lyricsplus' | 'apple' | 'lrclib';
+export type ProviderId = 'lyricsplus' | 'apple' | 'lrcmux' | 'lrclib';
 
 // Truncates (not rounds) to centiseconds so a line never shows before it is sung.
 export function msToLrcTag(ms: number, bracket: '[]' | '<>' = '[]'): string {
@@ -17,17 +17,16 @@ interface LpSyl { time: number; duration?: number; text: string }
 interface LpLine { time: number; duration?: number; text: string; syllabus?: LpSyl[] }
 export interface LyricsPlusResponse { type?: string; lyrics?: LpLine[] }
 
-// Success shape is from docs/community clients: the live API returned 404 for every query we tried.
+// Shape verified live on 2026-12-22.
 export function lyricsPlusToLrc(r: LyricsPlusResponse | null | undefined): string | null {
   if (!r || !Array.isArray(r.lyrics) || r.lyrics.length === 0 || r.type === 'None') return null;
   const lines = r.lyrics
     .filter((l) => Number.isFinite(l.time) && (l.text ?? '').trim())
     .map((l) => {
-      const words =
-        r.type === 'Word' && l.syllabus?.length
-          ? l.syllabus.map((w) => `${msToLrcTag(w.time, '<>')}${w.text}`).join('')
-          : l.text.trim();
-      return `${msToLrcTag(l.time)}${words}`;
+      if (r.type !== 'Word' || !l.syllabus?.length) return `${msToLrcTag(l.time)}${l.text.trim()}`;
+      const last = l.syllabus[l.syllabus.length - 1];
+      const end = last.duration ? msToLrcTag(last.time + last.duration, '<>') : '';
+      return `${msToLrcTag(l.time)}${l.syllabus.map((w) => `${msToLrcTag(w.time, '<>')}${w.text}`).join('')}${end}`;
     });
   return lines.length ? lines.join('\n') : null;
 }
@@ -54,6 +53,28 @@ export function paxsenixToLrc(r: unknown): string | null {
     })
     .filter((x): x is string => !!x);
   return lines.length ? lines.join('\n') : null;
+}
+
+interface MuxWord { text: string; start: number; end?: number }
+interface MuxLine { text?: string; start?: number | null; words?: MuxWord[] | null }
+export interface LrcmuxResponse {
+  track?: { title?: string; artist?: string; duration?: number };
+  meta?: { level?: string };
+  lines?: MuxLine[];
+}
+
+// Shape verified live on 2026-12-22.
+export function lrcmuxToLrc(r: LrcmuxResponse | null | undefined): { synced: string | null; plain: string | null } | null {
+  const lines = (r?.lines ?? []).filter((l) => (l.text ?? '').trim());
+  if (!lines.length) return null;
+  if (!lines.every((l) => Number.isFinite(l.start))) return { synced: null, plain: lines.map((l) => l.text!.trim()).join('\n') };
+  const synced = lines.map((l) => {
+    const tag = msToLrcTag(l.start as number);
+    if (!l.words?.length) return `${tag}${l.text!.trim()}`;
+    const end = l.words[l.words.length - 1].end;
+    return `${tag}${l.words.map((w) => `${msToLrcTag(w.start, '<>')}${w.text}`).join('')}${end ? msToLrcTag(end, '<>') : ''}`;
+  });
+  return { synced: synced.join('\n'), plain: null };
 }
 
 export interface LrclibItem {

@@ -36,8 +36,12 @@ const NOISE =
 const KARAOKE_NOISE =
   /[(（][^()（）]*(?:off\s*vocal|instrumental|karaoke|backing track|カラオケ|คาราโอเกะ)[^()（）]*[)）]|\boff\s*vocal\b|\b(?:karaoke|instrumental)\s+ver(?:sion|\.)?|(?:リアル)?カラオケ|คาราโอเกะ|※.*$/gi;
 
+// 「Official MV」 and friends: label tags in Japanese brackets, common on Thai uploads. 「Song」 itself stays.
+const BRACKET_LABEL = /[『「][^』」]*\b(?:official|audio|mv|lyrics?|teaser|visualizer)\b[^』」]*[』」]/gi;
+
 export function cleanText(s: string): string {
   return (s || '')
+    .replace(BRACKET_LABEL, ' ')
     .replace(NOISE, '')
     .replace(KARAOKE_NOISE, ' ')
     .replace(/[『「]([^』」]*)[』」]/g, ' $1 ') // unwrap: inner text is usually the title
@@ -199,7 +203,7 @@ const FEAT_TAIL = /\s*\b(?:feat|ft|featuring)\b\.?.*$/i;
 // Candidate-list matching for LRCLIB stays with parseArtistTitle/pickBest.
 export function sanitizeYouTubeMeta(rawTitle: string, channel?: string, duration?: string | number): CleanMeta {
   const dur = parseDurationSec(duration);
-  const noTags = (rawTitle || '').replace(/【[^】]*】/g, ' ');
+  const noTags = (rawTitle || '').replace(/【[^】]*】/g, ' ').replace(BRACKET_LABEL, ' ');
   // "米津玄師『Lemon』": artist outside the corner brackets, title inside.
   const q = noTags.match(/^([^-–—『「]+?)\s*[『「]([^』」]+)[』」]/);
   if (q) return { artist: cleanText(q[1]).replace(FEAT_TAIL, ''), title: coreTitle(q[2]) || cleanText(q[2]), duration: dur };

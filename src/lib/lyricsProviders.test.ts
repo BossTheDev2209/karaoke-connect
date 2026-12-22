@@ -4,6 +4,7 @@ import {
   msToLrcTag,
   lyricsPlusToLrc,
   paxsenixToLrc,
+  lrcmuxToLrc,
   scoreLrclib,
   pickLrclib,
   type LrclibItem,
@@ -20,6 +21,8 @@ import lyricsplus404 from '../../docs/benchmarks/lyrics-probe/lyricsplus-404.jso
 import lyricsplusShape from '../../docs/benchmarks/lyrics-probe/lyricsplus-documented-shape.json';
 import paxShape from '../../docs/benchmarks/lyrics-probe/paxsenix-applemusic-documented-shape.json';
 import pax401 from '../../docs/benchmarks/lyrics-probe/paxsenix-401-key-required.json';
+import lrcmuxWord from '../../docs/benchmarks/lyrics-probe/lrcmux-word.json';
+import { parseSyncedLyrics } from './lrc';
 
 describe('msToLrcTag', () => {
   it('formats ms as [mm:ss.xx]', () => {
@@ -54,10 +57,13 @@ describe('lyricsPlusToLrc', () => {
         syllabus: [{ time: 1000, duration: 400, text: 'hi ' }, { time: 1400, duration: 500, text: 'you' }],
       }],
     });
-    expect(lrc).toBe('[00:01.00]<00:01.00>hi <00:01.40>you');
+    expect(lrc).toBe('[00:01.00]<00:01.00>hi <00:01.40>you<00:01.90>');
   });
-  it('fixture (documented shape): first line carries word tags', () => {
-    expect(lyricsPlusToLrc(lyricsplusShape as never)?.split('\n')[0]).toBe('[00:01.00]<00:01.00>la <00:01.40>la');
+  it('fixture (documented shape): first line carries word tags and an end tag', () => {
+    const syl = lyricsplusShape.lyrics[0].syllabus;
+    const last = syl[syl.length - 1];
+    const end = msToLrcTag(last.time + last.duration, '<>');
+    expect(lyricsPlusToLrc(lyricsplusShape as never)?.split('\n')[0]).toBe(`[00:01.00]<00:01.00>la <00:01.40>la${end}`);
   });
 });
 
@@ -74,6 +80,27 @@ describe('paxsenixToLrc', () => {
     expect(paxsenixToLrc(null)).toBeNull();
     expect(paxsenixToLrc({ content: [] })).toBeNull();
     expect(paxsenixToLrc({ content: [{ timestamp: 1, text: [] }] })).toBeNull();
+  });
+});
+
+describe('lrcmuxToLrc', () => {
+  const line = { text: 'hi you', start: 1000, end: 1900, words: [{ text: 'hi ', start: 1000, end: 1400 }, { text: 'you', start: 1400, end: 1900 }] };
+  it('converts word timing', () => {
+    expect(lrcmuxToLrc({ meta: { level: 'word' }, lines: [line] })).toEqual({
+      synced: '[00:01.00]<00:01.00>hi <00:01.40>you<00:01.90>', plain: null,
+    });
+  });
+  it('converts line timing', () => {
+    expect(lrcmuxToLrc({ meta: { level: 'line' }, lines: [{ text: 'a', start: 1000 }] })).toEqual({ synced: '[00:01.00]a', plain: null });
+  });
+  it('returns plain text when nothing is timed, null when empty', () => {
+    expect(lrcmuxToLrc({ meta: { level: 'none' }, lines: [{ text: 'a' }, { text: 'b' }] })).toEqual({ synced: null, plain: 'a\nb' });
+    expect(lrcmuxToLrc({ lines: [] })).toBeNull();
+    expect(lrcmuxToLrc(null)).toBeNull();
+  });
+  it('fixture: Thai lines keep their text', () => {
+    const lrc = lrcmuxToLrc(lrcmuxWord as never)!.synced!;
+    expect(parseSyncedLyrics(lrc)[0].text).toBe(lrcmuxWord.lines[0].text.trim());
   });
 });
 
