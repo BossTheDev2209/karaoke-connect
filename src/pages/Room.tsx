@@ -711,11 +711,17 @@ const Room = () => {
     const next = removeSongsFromQueue(q, p.currentSongIndex, songs.map((song) => song.id));
     updateQueue(next.queue, next.playback);
   };
+  const [remoteSheetTab, setRemoteSheetTab] = useState<'search' | 'playlists'>('search');
   const playlistImport = usePlaylistImport({
     karaoke: karaokeFilter[searchOriginals ? 'vocalsRemoved' : 'normal'],
     userId: user?.id ?? '',
     onSongs: appendSongs,
     onUndo: undoImport,
+    // a link pasted in song search saves a block, so show where it went
+    onBlock: () => {
+      setSidebarTab('playlists');
+      setRemoteSheetTab('playlists');
+    },
   });
   const importStatus = (
     <PlaylistImportStatus
@@ -926,12 +932,7 @@ const Room = () => {
         </div>
       ) : sidebarTab === 'playlists' ? (
         <div className="min-h-0 flex-1 p-4">
-          <Playlists
-            queue={queue}
-            onQueueSongs={appendSongs}
-            onImportLink={playlistImport.start}
-            importing={playlistImport.state.status === 'reading' || playlistImport.state.status === 'adding'}
-          />
+          <Playlists queue={queue} importer={playlistImport} />
         </div>
       ) : (
         // no top padding: the sticky Now row would let songs show above it
@@ -1134,7 +1135,26 @@ const Room = () => {
               <SheetDescription>{t.remote.addSongHint}</SheetDescription>
             </SheetHeader>
             <div className="flex min-h-0 flex-1 flex-col px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
-              <SongSearch originals={searchOriginals} onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" fill voiceSearch onPlaylistLink={playlistImport.start} />
+              <div className="mb-2 flex gap-1">
+                {(['search', 'playlists'] as const).map((tab) => (
+                  <Button
+                    key={tab}
+                    variant="ghost"
+                    className={cn('h-11 flex-1 rounded-full', remoteSheetTab === tab ? 'bg-white/10 text-foreground' : 'text-muted-foreground')}
+                    aria-pressed={remoteSheetTab === tab}
+                    onClick={() => setRemoteSheetTab(tab)}
+                  >
+                    {tab === 'search' ? t.room.addSong : t.playlists}
+                  </Button>
+                ))}
+              </div>
+              {remoteSheetTab === 'search' ? (
+                <SongSearch originals={searchOriginals} onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" fill voiceSearch onPlaylistLink={playlistImport.start} />
+              ) : (
+                <div className="min-h-0 flex-1">
+                  <Playlists queue={queue} importer={playlistImport} />
+                </div>
+              )}
               {importStatus}
             </div>
           </SheetContent>

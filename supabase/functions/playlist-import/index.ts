@@ -153,21 +153,23 @@ async function matchTracks(tracks: ImportTrack[], karaoke: boolean): Promise<Res
   };
 
   const first = await playable(tracks, karaoke ? karaokes : originals);
-  let failed = first.failed;
-  const songs = first.songs;
+  const { songs, unanswered } = first;
   // No karaoke version, or none that may be embedded: the original is better than skipping the song.
   const missing = karaoke ? tracks.flatMap((_, i) => (songs[i] ? [] : [i])) : [];
   if (missing.length) {
     const second = await playable(missing.map((i) => tracks[i]), originals);
-    second.songs.forEach((song, n) => { songs[missing[n]] = song; });
-    failed = second.failed;
+    second.songs.forEach((song, n) => {
+      songs[missing[n]] = song;
+      unanswered[missing[n]] = second.unanswered[n];
+    });
   }
-  if (failed && !songs.some(Boolean)) return fail('unavailable');
+  if (unanswered.every(Boolean)) return fail('unavailable');
   console.log(`playlist-import: matched ${songs.filter(Boolean).length} of ${tracks.length} tracks`);
-  return json({ songs });
+  // Not the same as a song that does not exist: these are worth asking for again.
+  return json({ songs, unanswered: tracks.flatMap((_, i) => (unanswered[i] ? [i] : [])) });
 }
 
-/** The best embeddable video per track, null when there is none. `failed` means no search got through. */
+/** The best embeddable video per track, null when there is none, and which searches got no answer. */
 async function playable(tracks: ImportTrack[], find: (t: ImportTrack) => Promise<VideoCandidate[]>) {
   const settled = await Promise.allSettled(tracks.map(find));
   const failures = settled.flatMap((s) => (s.status === 'rejected' ? [s.reason as Error] : []));
@@ -175,7 +177,7 @@ async function playable(tracks: ImportTrack[], find: (t: ImportTrack) => Promise
   const candidates = settled.map((s) => (s.status === 'fulfilled' ? s.value : []));
   const details = await videoDetails([...new Set(candidates.flat().map((c) => c.videoId))], youtubeKey());
   return {
-    failed: failures.length === tracks.length,
+    unanswered: settled.map((s) => s.status === 'rejected'),
     songs: candidates.map((list) => list.map((c) => details.get(c.videoId)).find((s) => !!s) ?? null),
   };
 }

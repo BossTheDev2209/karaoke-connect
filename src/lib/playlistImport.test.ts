@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { parsePlaylistLink } from '../../supabase/functions/playlist-import/link';
 import { parseApplePage, parseSpotifyEmbed } from '../../supabase/functions/playlist-import/sources';
 import { rankKaraoke, rankSongs } from '../../supabase/functions/playlist-import/match';
-import { importPlaylist, type ImportCall } from './playlistImport';
-import type { Song, YouTubeSearchResult } from '@/types/karaoke';
+import { addAll, createLookup, readPlaylist, type ImportCall } from './playlistImport';
+import type { BlockItem, TrackItem } from './playlistStore';
+import type { YouTubeSearchResult } from '@/types/karaoke';
 import { parseMusicSongs, parseVideos } from '../../supabase/functions/playlist-import/innertube';
 import musicFixture from '../../docs/benchmarks/playlist-probe/innertube-music-search.json';
 import videoFixture from '../../docs/benchmarks/playlist-probe/innertube-video-search.json';
@@ -132,90 +133,169 @@ describe('parseVideos', () => {
   });
 });
 
-describe('importPlaylist', () => {
-  const yt = (videoId: string): YouTubeSearchResult => ({
-    videoId, title: `T ${videoId}`, channelTitle: 'C', channelId: 'ch', thumbnail: 'x', duration: '3:00',
-  });
-  const tracksOf = (n: number) =>
-    Array.from({ length: n }, (_, i) => ({ title: `song ${i}`, artist: `artist ${i}`, durationSec: 200 }));
-  const options = (call: ImportCall, extra: Partial<Parameters<typeof importPlaylist>[0]> = {}) => ({
-    url: 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M',
-    karaoke: false,
-    userId: 'user',
-    call,
-    onStart: () => {},
-    onSongs: () => {},
-    signal: new AbortController().signal,
-    ...extra,
-  });
-  const matchCalls = (bodies: Record<string, unknown>[]) => bodies.filter((b) => 'tracks' in b);
+const yt = (videoId: string): YouTubeSearchResult => ({
+  videoId, title: `T ${videoId}`, channelTitle: 'C', channelId: 'ch', thumbnail: 'x', duration: '3:00',
+});
+const tracksOf = (n: number): TrackItem[] =>
+  Array.from({ length: n }, (_, i) => ({ id: `i${i}`, title: `song ${i}`, artist: `artist ${i}`, durationSec: 200 }));
+/** A server that finds every track, and records what it was asked. */
+const server = (reply?: (titles: string[], n: number) => Awaited<ReturnType<ImportCall>>) => {
+  const asked: string[][] = [];
+  const call: ImportCall = async (body) => {
+    const titles = (body as { tracks: { title: string }[] }).tracks.map((t) => t.title);
+    asked.push(titles);
+    return reply ? reply(titles, asked.length) : { songs: titles.map(yt) };
+  };
+  return { asked, call };
+};
 
-  it('matches 23 tracks in chunks of 10, keeping playlist order', async () => {
-    const bodies: Record<string, unknown>[] = [];
-    const call: ImportCall = async (body) => {
+describe('readPlaylist', () => {
+  it('keeps Spotify songs as names, looking nothing up', async () => {
+    const bodies: object[] = [];
+    const list = await readPlaylist('u', 'user', async (body) => {
       bodies.push(body);
-      if ('url' in body) return { name: 'List', total: 23, tracks: tracksOf(23) };
-      return { songs: (body.tracks as { title: string }[]).map((t) => yt(t.title)) };
-    };
-    const progress: number[] = [];
-    const result = await importPlaylist(options(call, { onSongs: (_, done) => progress.push(done) }));
-
-    expect(matchCalls(bodies).map((b) => (b.tracks as unknown[]).length)).toEqual([10, 10, 3]);
-    expect(progress).toEqual([10, 20, 23]);
-    expect(result.songs.map((s) => s.title)).toEqual(tracksOf(23).map((t) => `T ${t.title}`));
+      return { name: 'List', total: 2, tracks: tracksOf(2) };
+    });
+    expect(bodies).toEqual([{ url: 'u' }]);
+    expect(list.items).toEqual([
+      expect.objectContaining({ title: 'song 0', artist: 'artist 0', durationSec: 200 }),
+      expect.objectContaining({ title: 'song 1' }),
+    ]);
+    expect(list.items[0]).not.toHaveProperty('videoId');
   });
 
-  it('lists a track with no match as missed', async () => {
-    const call: ImportCall = async (body) =>
-      'url' in body
-        ? { name: 'List', total: 2, tracks: tracksOf(2) }
-        : { songs: [yt('song 0'), null] };
-    const result = await importPlaylist(options(call));
-    expect(result.songs).toHaveLength(1);
-    expect(result.missed).toEqual(['song 1 - artist 1']);
-  });
-
-  it('takes a YouTube playlist in one call', async () => {
-    const calls: unknown[] = [];
-    const starts: [string, number][] = [];
-    const call: ImportCall = async (body) => {
-      calls.push(body);
-      return { name: 'PL', total: 2, songs: [yt('x'), yt('y')] };
-    };
-    const result = await importPlaylist(options(call, { onStart: (name, count) => starts.push([name, count]) }));
-    expect(calls).toHaveLength(1);
-    expect(result.songs).toHaveLength(2);
-    expect(starts).toEqual([['PL', 2]]);
+  it('keeps YouTube songs playable', async () => {
+    const list = await readPlaylist('u', 'user', async () => ({ name: 'PL', songs: [yt('x')] }));
+    expect(list.items[0]).toMatchObject({ videoId: 'x', addedBy: 'user' });
   });
 
   it('rejects with the reason the server gives', async () => {
-    await expect(importPlaylist(options(async () => ({ error: 'not_found' })))).rejects.toThrow('not_found');
+    await expect(readPlaylist('u', 'user', async () => ({ error: 'not_found' }))).rejects.toThrow('not_found');
+  });
+});
+
+describe('createLookup', () => {
+  it('never looks a found song up twice, also while the first request runs', async () => {
+    const { asked, call } = server();
+    const lookup = createLookup(call);
+    const [a, b] = tracksOf(2);
+    const [first, second] = await Promise.all([lookup([a], true), lookup([a, b], true)]);
+    await lookup([a, b], true);
+    expect(asked).toEqual([['song 0'], ['song 1']]);
+    expect(second[0]).toBe(first[0]);
   });
 
-  it('stops after an abort and delivers nothing more', async () => {
+  it('keeps karaoke and original apart', async () => {
+    const { asked, call } = server();
+    const lookup = createLookup(call);
+    await lookup(tracksOf(1), true);
+    await lookup(tracksOf(1), false);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('runs one request at a time', async () => {
+    let running = 0;
+    let most = 0;
+    const lookup = createLookup(async () => {
+      most = Math.max(most, ++running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+      return { songs: [yt('x')] };
+    });
+    const [a, b] = tracksOf(2);
+    await Promise.all([lookup([a], true), lookup([b], true)]);
+    expect(most).toBe(1);
+  });
+
+  it('asks again after a miss or a refusal', async () => {
+    const { asked, call } = server((_, n) => (n === 1 ? { songs: [null] } : n === 2 ? { error: 'unavailable' } : { songs: [yt('x')] }));
+    const lookup = createLookup(call);
+    expect(await lookup(tracksOf(1), true)).toEqual([null]);
+    await expect(lookup(tracksOf(1), true)).rejects.toThrow('unavailable');
+    expect((await lookup(tracksOf(1), true))[0]?.videoId).toBe('x');
+    expect(asked).toHaveLength(3);
+  });
+
+  it('tells a song without an answer from one that does not exist, and keeps the rest', async () => {
+    const { asked, call } = server((_, n) => (n === 1 ? { songs: [yt('a'), null, null], unanswered: [1] } : { songs: [yt('b')] }));
+    const lookup = createLookup(call);
+    const [a, b, c] = tracksOf(3);
+    await expect(lookup([a, b, c], true)).rejects.toThrow('unavailable');
+    expect((await lookup([a, b], true)).map((s) => s?.videoId)).toEqual(['a', 'b']);
+    expect(asked[1]).toEqual(['song 1']); // only the one without an answer
+  });
+});
+
+describe('addAll', () => {
+  const run = (items: BlockItem[], call: ImportCall, extra: Partial<Parameters<typeof addAll>[0]> = {}) => {
+    const queued: string[] = [];
+    const done: string[] = [];
+    const missed = addAll({
+      items,
+      mode: 'karaoke',
+      lookup: createLookup(call),
+      onFound: () => {},
+      onSongs: (songs, part) => {
+        queued.push(...songs.map((s) => s.title));
+        done.push(...part.map((i) => i.id));
+      },
+      signal: new AbortController().signal,
+      pause: 0,
+      ...extra,
+    });
+    return { queued, done, missed };
+  };
+  const titles = (items: TrackItem[]) => items.map((t) => `T ${t.title}`);
+
+  it('looks up 23 tracks in chunks of 10, keeping block order', async () => {
+    const { asked, call } = server();
+    const { queued, missed } = run(tracksOf(23), call);
+    expect(await missed).toEqual([]);
+    expect(asked.map((c) => c.length)).toEqual([10, 10, 3]);
+    expect(queued).toEqual(titles(tracksOf(23)));
+  });
+
+  it('asks only for what is not found yet', async () => {
+    const { asked, call } = server();
+    const items = tracksOf(12);
+    const song = (videoId: string) => ({ id: videoId, videoId, title: `T ${videoId}`, artist: 'C', thumbnail: 'x', duration: '3:00', addedBy: '' });
+    items[0].found = { karaoke: song('had') };
+    items[1].found = { original: song('other') };
+    const { queued, missed } = run([...items, song('playable')], call);
+    await missed;
+    expect(asked.flat()).toEqual(items.slice(1).map((t) => t.title));
+    expect(queued[0]).toBe('T had');
+    expect(queued).toHaveLength(13);
+  });
+
+  it('lists a track with no match as missed', async () => {
+    const { call } = server(() => ({ songs: [yt('a'), null] }));
+    const { queued, missed } = run(tracksOf(2), call);
+    expect(await missed).toEqual(['song 1 - artist 1']);
+    expect(queued).toEqual(['T a']);
+  });
+
+  it('keeps what was added when YouTube stops answering', async () => {
+    const { call } = server((t, n) => (n === 2 ? { error: 'unavailable' } : { songs: t.map(yt) }));
+    const { queued, done, missed } = run(tracksOf(23), call);
+    await expect(missed).rejects.toThrow('unavailable');
+    expect(queued).toHaveLength(10);
+    expect(done).toHaveLength(10);
+  });
+
+  it('sends nothing after a cancel, and still remembers the lookup in flight', async () => {
     const controller = new AbortController();
-    const delivered: Song[][] = [];
-    const call: ImportCall = async (body) =>
-      'url' in body
-        ? { name: 'List', total: 23, tracks: tracksOf(23) }
-        : { songs: (body.tracks as { title: string }[]).map((t) => yt(t.title)) };
-    await expect(importPlaylist(options(call, {
-      signal: controller.signal,
-      onSongs: (songs) => { delivered.push(songs); controller.abort(); },
-    }))).rejects.toThrow();
-    expect(delivered).toHaveLength(1);
-  });
-
-  it('keeps the first chunk when the second fails', async () => {
-    const delivered: Song[][] = [];
-    let matchCall = 0;
-    const call: ImportCall = async (body) => {
-      if ('url' in body) return { name: 'List', total: 23, tracks: tracksOf(23) };
-      matchCall += 1;
-      if (matchCall === 2) return { error: 'unavailable' };
-      return { songs: (body.tracks as { title: string }[]).map((t) => yt(t.title)) };
-    };
-    await expect(importPlaylist(options(call, { onSongs: (songs) => delivered.push(songs) }))).rejects.toThrow('unavailable');
-    expect(delivered.flat()).toHaveLength(10);
+    const { asked, call } = server();
+    const found: string[] = [];
+    const { queued, missed } = run(tracksOf(23), async (body) => {
+      const reply = await call(body);
+      controller.abort();
+      return reply;
+    }, { signal: controller.signal, onFound: (map) => found.push(...map.keys()) });
+    await expect(missed).rejects.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(asked).toHaveLength(1);
+    expect(found).toHaveLength(10);
+    expect(queued).toEqual([]);
   });
 });

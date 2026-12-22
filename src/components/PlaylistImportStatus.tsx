@@ -17,6 +17,10 @@ const IMPORT_LIMIT = 100;
 export const PlaylistImportStatus: React.FC<PlaylistImportStatusProps> = ({ state, onCancel, onUndo, onDismiss }) => {
   const t = useT();
   if (state.status === 'idle') return null;
+  // The opened block is the answer on screen; this one is for screen readers.
+  if (state.status === 'saved' && state.total <= IMPORT_LIMIT) {
+    return <p role="status" className="sr-only">{state.name}. {t.playlist.blockSaved}</p>;
+  }
 
   const closeButton = (
     <Button
@@ -39,6 +43,17 @@ export const PlaylistImportStatus: React.FC<PlaylistImportStatusProps> = ({ stat
           <Button variant="ghost" size="sm" className="h-11 rounded-full" onClick={onCancel}>
             {t.cancel}
           </Button>
+        </div>
+      )}
+
+      {state.status === 'saved' && (
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-semibold text-foreground">{state.name}</p>
+            <p className="text-xs text-muted-foreground">{t.playlist.blockSaved}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{t.importing.limit(IMPORT_LIMIT)}</p>
+          </div>
+          {closeButton}
         </div>
       )}
 
@@ -87,16 +102,18 @@ export const PlaylistImportStatus: React.FC<PlaylistImportStatusProps> = ({ stat
               </ul>
             </details>
           )}
-          {state.total > IMPORT_LIMIT && (
-            <p className="mt-2 text-xs text-muted-foreground">{t.importing.limit(IMPORT_LIMIT)}</p>
-          )}
         </>
       )}
 
       {state.status === 'error' && (
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
-            <p className="text-destructive">{state.reason === 'unsupportedLink' ? t.playlist.unsupportedLink : t.importing[state.reason]}</p>
+            <p className="text-destructive">
+              {state.reason === 'unsupportedLink' ? t.playlist.unsupportedLink
+                : state.reason === 'busy' ? t.playlist.songBusy
+                : state.reason === 'saveFailed' ? t.playlist.saveFailed
+                : t.importing[state.reason]}
+            </p>
             {state.added > 0 && (
               <p className="mt-1 text-xs text-muted-foreground">{t.importing.addedBeforeStop(state.added)}</p>
             )}
