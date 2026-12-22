@@ -1,4 +1,5 @@
 import type { VocalQuality, VocalsReply } from '@/lib/vocals';
+import type { YouTubeAction } from '@/lib/youtubeAccount';
 
 export const BRIDGE_POLL_MS = 500;
 export const BRIDGE_DRIFT_SEC = 0.15;
@@ -7,7 +8,7 @@ export const BRIDGE_LOAD_STALL_MS = 20000;
 
 export interface BridgeStatus { videoId: string | null; timePos: number | null; duration: number | null; paused: boolean; idle: boolean; ended: boolean }
 /** Reply of `/health`. Every field after `ok` is missing on an older app. */
-export interface BridgeHealth { ok: boolean; vocals?: boolean; exclusiveToggle?: true; video?: true; vocalsMax?: number; vocalQualities?: VocalQuality[] }
+export interface BridgeHealth { ok: boolean; vocals?: boolean; exclusiveToggle?: true; video?: true; vocalsMax?: number; vocalQualities?: VocalQuality[]; youtubeSignIn?: boolean }
 /** Direct stream address for the stage's `<video>`; yt-dlp resolved it. */
 export interface ClipAddress { url: string; width: number; height: number }
 
@@ -39,6 +40,8 @@ export const bridge = {
     videoIds, at: Number.isFinite(at) ? Math.max(0, at) : 0, ...definedOnly(opts ?? {}),
   }),
   video: (videoId: string, maxHeight?: number, fresh?: boolean) => bridgeFetch<ClipAddress>('/video', { videoId, ...definedOnly({ maxHeight, fresh }) }),
+  /** The app's optional YouTube sign-in; only for apps whose `/health` offers it. The reply is checked by `parseYouTube`. */
+  youtube: (action: YouTubeAction) => bridgeFetch<unknown>('/youtube', { action }),
   volume: (volume: number, muted: boolean) => bridgeFetch('/volume', { volume, muted }),
   pause: (paused: boolean) => bridgeFetch('/pause', { paused }),
   seek: (time: number) => bridgeFetch('/seek', { time }),

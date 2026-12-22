@@ -9,8 +9,8 @@ const HEALTH_RETRY_MS = 15000;
 const MAX_FAILURES = 3;
 
 /** What the connected app can do. Everything is off (and the defaults apply) until it answers. */
-export interface BridgeFeatures { vocals: boolean; exclusiveToggle: boolean; video: boolean; vocalsMax: number; vocalQualities: VocalQuality[] }
-const NO_FEATURES: BridgeFeatures = { vocals: false, exclusiveToggle: false, video: false, vocalsMax: 5, vocalQualities: [] };
+export interface BridgeFeatures { vocals: boolean; exclusiveToggle: boolean; video: boolean; vocalsMax: number; vocalQualities: VocalQuality[]; youtubeSignIn: boolean }
+const NO_FEATURES: BridgeFeatures = { vocals: false, exclusiveToggle: false, video: false, vocalsMax: 5, vocalQualities: [], youtubeSignIn: false };
 
 export interface UseAudioBridge {
   /** The player role and the app answered /health. */
@@ -73,6 +73,7 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
           setFeatures({
             vocals: h.vocals === true, exclusiveToggle: h.exclusiveToggle === true, video: h.video === true,
             vocalsMax: h.vocalsMax ?? NO_FEATURES.vocalsMax, vocalQualities: h.vocalQualities ?? [],
+            youtubeSignIn: h.youtubeSignIn === true,
           });
           setError(null);
         }

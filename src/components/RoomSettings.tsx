@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import * as RadioGroupPrimitive from '@radix-ui/react-radio-group';
-import { Minus, Plus, Search, Settings } from 'lucide-react';
+import { Loader2, Minus, Plus, Search, Settings } from 'lucide-react';
 import type { UseAudioBridge } from '@/hooks/useAudioBridge';
 import type { UseVocalRemoval } from '@/hooks/useVocalRemoval';
+import type { UseYouTubeAccount } from '@/hooks/useYouTubeAccount';
 import { cn } from '@/lib/utils';
 import type { VocalQuality } from '@/lib/vocals';
 import { Button } from '@/components/ui/button';
@@ -31,13 +32,16 @@ interface RoomSettingsProps {
   /** Player device only; omit on remotes. */
   audioBridge?: UseAudioBridge;
   vocalRemoval?: UseVocalRemoval;
+  youtube?: UseYouTubeAccount;
+  /** Open at the YouTube account row (from the limit notice). */
+  focusYouTube?: boolean;
   pitch?: number;
   onPitchChange?: (n: number) => void;
   /** The room's player removes vocals, so searches look for originals unless told otherwise. */
   originals?: boolean;
 }
 
-export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, showTrigger = true, audioBridge, vocalRemoval, pitch = 0, onPitchChange, originals = false }) => {
+export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, showTrigger = true, audioBridge, vocalRemoval, youtube, focusYouTube = false, pitch = 0, onPitchChange, originals = false }) => {
   const t = useT();
   const { karaokeFilter, setKaraokeFilter } = useTheme();
   const filterMode = originals ? 'vocalsRemoved' : 'normal';
@@ -45,6 +49,9 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
   const engine = vocalRemoval?.engine;
   const qualities = audioBridge?.features.vocalQualities ?? [];
   const lyricPrefs = useLyricPrefs();
+  const account = youtube?.status;
+  const accountRef = useRef<HTMLDivElement>(null);
+  const accountProblem = account?.error ? t.youtube.problem(account.error) : youtube?.actionFailed ? t.youtube.problemPlain : null;
 
   // The engine's own reason and the per-device list, as plain text for a bug report.
   const copyDetails = async () => {
@@ -67,7 +74,13 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
           </Button>
         </SheetTrigger>
       )}
-      <SheetContent className="w-[340px] overflow-y-auto border-white/10 bg-[hsl(var(--surface))] shadow-2xl sm:w-[400px]">
+      <SheetContent className="w-[340px] overflow-y-auto border-white/10 bg-[hsl(var(--surface))] shadow-2xl sm:w-[400px]"
+        onOpenAutoFocus={(e) => {
+          if (!focusYouTube || !accountRef.current) return;
+          e.preventDefault();
+          accountRef.current.focus(); // also scrolls it into view
+        }}
+      >
         <SheetHeader>
           <SheetTitle className="flex items-center gap-2">
             <Settings className="w-5 h-5 text-primary" />
@@ -221,6 +234,25 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                   </RadioGroupPrimitive.Root>
                 </div>
               )}
+            </div>
+          )}
+
+          {youtube && account && (
+            <div ref={accountRef} tabIndex={-1} className="space-y-3 border-t border-white/10 py-4 focus:outline-none">
+              <div className="flex items-start justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="text-sm font-medium">{t.youtube.title}</div>
+                  <p className="text-xs leading-relaxed text-muted-foreground" role="status">
+                    {account.signingIn ? t.youtube.signingIn : account.signedIn ? t.youtube.signedIn : account.limited ? t.youtube.limited : null}
+                  </p>
+                </div>
+                <Button variant="outline" size="sm" className="shrink-0" disabled={account.signingIn} onClick={account.signedIn ? youtube.signOut : youtube.signIn}>
+                  {account.signingIn && <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" />}
+                  {account.signedIn ? t.youtube.signOut : t.youtube.signIn}
+                </Button>
+              </div>
+              {accountProblem && <p className="break-words text-xs leading-relaxed text-destructive" role="alert">{accountProblem}</p>}
+              {!account.signedIn && <p className="text-xs leading-relaxed text-muted-foreground">{t.youtube.about}</p>}
             </div>
           )}
 

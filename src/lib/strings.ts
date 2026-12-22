@@ -368,6 +368,19 @@ export const en = {
     loadingSong: 'Loading the song…',
     waiting: 'Waiting…',
   },
+  youtube: {
+    title: 'YouTube account',
+    about: 'Optional. Used only when YouTube limits requests. Use a spare Google account: YouTube may limit or ban accounts used this way. The sign-in stays on this PC.',
+    signIn: 'Sign in',
+    signOut: 'Sign out',
+    signingIn: 'Finish signing in in the window that opened.',
+    signedIn: 'Signed in',
+    problem: (why: string) => `That did not work: ${why}`,
+    problemPlain: 'That did not work. Try again.',
+    limited: 'YouTube is limiting requests',
+    show: 'Sign-in options',
+    dismiss: 'Dismiss',
+  },
 };
 
 export type Dict = typeof en;
@@ -720,5 +733,18 @@ export const th: Dict = {
     removing: (p) => `กำลังตัดเสียงร้อง ${p}%`,
     loadingSong: 'กำลังโหลดเพลง…',
     waiting: 'รอคิว…',
+  },
+  youtube: {
+    title: 'บัญชี YouTube',
+    about: 'ไม่บังคับ ใช้เฉพาะตอนที่ YouTube จำกัดคำขอ ควรใช้บัญชี Google สำรอง เพราะ YouTube อาจจำกัดหรือแบนบัญชีที่ใช้แบบนี้ การเข้าสู่ระบบเก็บไว้บนเครื่องนี้เท่านั้น',
+    signIn: 'เข้าสู่ระบบ',
+    signOut: 'ออกจากระบบ',
+    signingIn: 'เข้าสู่ระบบต่อในหน้าต่างที่เปิดขึ้นมา',
+    signedIn: 'เข้าสู่ระบบแล้ว',
+    problem: (why) => `ทำไม่สำเร็จ: ${why}`,
+    problemPlain: 'ทำไม่สำเร็จ ลองอีกครั้ง',
+    limited: 'YouTube กำลังจำกัดคำขอ',
+    show: 'ตัวเลือกเข้าสู่ระบบ',
+    dismiss: 'ปิดข้อความนี้',
   },
 };

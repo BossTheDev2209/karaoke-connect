@@ -9,6 +9,7 @@ import { useLyrics } from '@/hooks/useLyrics';
 import { useLyricsPreload } from '@/hooks/useLyricsPreload';
 import { useAudioBridge } from '@/hooks/useAudioBridge';
 import { useVocalRemoval } from '@/hooks/useVocalRemoval';
+import { useYouTubeAccount } from '@/hooks/useYouTubeAccount';
 import { bridge as bridgeApi, clampSemitones, interpolateBridgeTime, isTrackFinished, isTrackLoaded, isTrackStalled, videoNeedsCorrection } from '@/lib/audioBridge';
 import { lrclibSearchText, type LrclibTrack } from '@/lib/lrclib';
 import { initRomanization, containsJapanese } from '@/lib/romanization';
@@ -29,7 +30,7 @@ import { RoomCodeDisplay } from '@/components/RoomCodeDisplay';
 import { RoomSettings } from '@/components/RoomSettings';
 import { StageCover } from '@/components/StageCover';
 import { toast } from '@/hooks/use-toast';
-import { Captions, Ellipsis, Library, ListMusic, Loader2, LogOut, Maximize2, Minimize2, Monitor, Plus, QrCode, RefreshCw, Settings, Smartphone, Subtitles, Volume2, VolumeX } from 'lucide-react';
+import { Captions, Ellipsis, Library, ListMusic, Loader2, LogOut, Maximize2, Minimize2, Monitor, Plus, QrCode, RefreshCw, Settings, Smartphone, Subtitles, Volume2, VolumeX, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { expectedPosition, shouldCorrect } from '@/lib/playbackClock';
@@ -513,6 +514,9 @@ const Room = () => {
   const [remoteSearchOpen, setRemoteSearchOpen] = useState(false);
   const [remoteLyricsOpen, setRemoteLyricsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const youtube = useYouTubeAccount(audioBridge, settingsOpen, vocalRemoval.enabled);
+  const [focusYouTube, setFocusYouTube] = useState(false);
+  useEffect(() => { if (!settingsOpen) setFocusYouTube(false); }, [settingsOpen]);
   const [isUpright, setIsUpright] = useState(() => window.matchMedia('(max-width: 1023px) and (orientation: portrait)').matches);
   useEffect(() => {
     const mediaQuery = window.matchMedia('(max-width: 1023px) and (orientation: portrait)');
@@ -1100,6 +1104,18 @@ const Room = () => {
             </PopoverContent>
           </Popover>
         </div>
+        {/* in the header, so it never covers the stage or the lyrics */}
+        {youtube.notice && (
+          <div role="status" className="mx-2 flex min-w-0 items-center gap-1 rounded-full border border-white/15 bg-[hsl(var(--surface))] pl-3 text-xs">
+            <span className="hidden truncate leading-normal text-muted-foreground sm:block">{t.youtube.limited}</span>
+            <Button variant="link" size="sm" className="h-11 shrink-0 px-2 text-xs" onClick={() => { setFocusYouTube(true); setSettingsOpen(true); }}>
+              {t.youtube.show}
+            </Button>
+            <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0 rounded-full" aria-label={t.youtube.dismiss} onClick={youtube.dismissNotice}>
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+        )}
         <div className="flex min-w-0 items-center gap-1 sm:gap-2">
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <span
@@ -1306,7 +1322,7 @@ const Room = () => {
         {t.room.addSong}
       </Button>
 
-      <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} pitch={pitch} onPitchChange={handlePitch} originals={searchOriginals} />
+      <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} youtube={youtube} focusYouTube={focusYouTube} pitch={pitch} onPitchChange={handlePitch} originals={searchOriginals} />
     </div>
   );
 };
