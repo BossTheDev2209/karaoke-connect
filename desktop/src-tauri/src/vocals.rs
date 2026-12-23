@@ -1409,9 +1409,10 @@ mod tests {
         let pcm = write_pcm(&d, "a.pcm", &mix);
         let c = Served::start(150);
         c.send(open(A, 1, &pcm, &d.join("a.wav"), 0.0));
-        c.send(open(B, 2, &pcm, &d.join("b.wav"), 0.0)); // before any chunk ran
+        c.send(open(B, 2, &pcm, &d.join("b.wav"), 0.0));
         let l = c.until("run 2 ready", |l| is(l, 2, "ready"));
-        assert!(!l.iter().any(|v| v["run"] == 1 && v["done"].as_u64() > Some(0)), "the first song ran");
+        // a chunk that had started is finished first, so a slow machine may see one of the four
+        assert!(!l.iter().any(|v| v["run"] == 1 && v["done"].as_u64() > Some(1)), "the first song ran on");
         assert!(!d.join("a.ok").exists());
         c.send(open(C, 3, &pcm, &d.join("c.wav"), 0.0));
         c.until("first line", |l| l.iter().any(|v| v["run"] == 3));
