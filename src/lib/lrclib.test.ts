@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { lookupLrclib, lrclibSearchText, parseLrclibInput, plainestNames } from './lrclib';
+import { lookupLrclib, lrclibSearchText, parseLrclibInput, plainestNames, typedNames } from './lrclib';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -59,6 +59,15 @@ describe('lookupLrclib', () => {
     stub(500, {});
     await expect(lookupLrclib({ q: 'a' })).rejects.toThrow('500');
   });
+});
+
+describe('typedNames', () => {
+  it.each([
+    ['YOASOBI - Idol', 'Idol', 'YOASOBI'],
+    ['Taylor Swift – Love Story', 'Love Story', 'Taylor Swift'],
+    ['bodyslam แสงสุดท้าย', 'แสงสุดท้าย', 'bodyslam'],
+  ])('splits %s', (text, title, artist) => expect(typedNames(text)).toEqual({ title, artist }));
+  it.each(['Idol', 'Taylor Swift Love Story', 'A - B - C', ' - Idol', ''])('does not guess at "%s"', (text) => expect(typedNames(text)).toBeNull());
 });
 
 describe('plainestNames', () => {

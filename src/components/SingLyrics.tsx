@@ -40,7 +40,7 @@ const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyric
         <p className="text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-stage-faint">
           {t.lyricsPanel.getReady}
         </p>
-        {phase.kind === 'break' && <BreakDots progress={phase.progress} className="text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] text-stage-text" />}
+        {phase.kind === 'break' && <BreakDots progress={phase.progress} playing={playing} className="text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] text-stage-text" />}
         <p className="text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] font-semibold leading-[1.45] text-stage-dim [text-wrap:balance]">
           {show(firstLine)}
         </p>
@@ -67,7 +67,7 @@ const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyric
     return (
       <div className="mx-auto flex max-w-[min(94cqw,90rem)] flex-col items-center gap-[min(1.25rem,2.5cqh)] px-6 text-center">
         <p className="text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-stage-faint">{show(activeLine)}</p>
-        <BreakDots progress={phase.progress} className="py-4 text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] text-stage-text" />
+        <BreakDots progress={phase.progress} playing={playing} className="py-4 text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] text-stage-text" />
         <p className="min-h-14 text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-stage-faint">{show(nextLine)}</p>
       </div>
     );

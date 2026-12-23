@@ -45,7 +45,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         title: 'Search, lyrics and playlists',
         body: [
           'What you type in song search goes to our server and from there to the YouTube API. The words also appear in our server logs, without your nickname or room code.',
-          'To find lyrics, we send the song title, channel name, length and video ID to our server, which asks LyricsPlus, Paxsenix (Apple Music), lrcmux and LRCLIB. If you search for lyrics yourself, your browser asks LRCLIB directly, and our server is also asked for word timing with the song and artist names of what LRCLIB found.',
+          'To find lyrics, we send the song title, channel name, length and video ID to our server, which asks LyricsPlus, Paxsenix (Apple Music), lrcmux and LRCLIB. If you search for lyrics yourself, your browser asks LRCLIB directly, and our server asks the other sources with the song and artist names of what LRCLIB found, or the ones you typed.',
           'If you paste a playlist link, our server reads that public playlist from Spotify, Apple Music or YouTube, and searches YouTube for the songs you add.',
           'Voice search uses the speech recognition of your browser. Depending on the browser, its maker may receive the recording. We only get the words.',
         ],
@@ -120,7 +120,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         title: 'การค้นหา เนื้อเพลง และเพลย์ลิสต์',
         body: [
           'คำที่พิมพ์ค้นหาเพลงจะส่งไปที่เซิร์ฟเวอร์ของเรา แล้วส่งต่อไปที่ YouTube API คำค้นจะอยู่ในบันทึกของเซิร์ฟเวอร์ด้วย แต่ไม่มีชื่อเล่นหรือรหัสห้อง',
-          'ตอนหาเนื้อเพลง เราส่งชื่อเพลง ชื่อช่อง ความยาว และรหัสวิดีโอไปที่เซิร์ฟเวอร์ของเรา แล้วเซิร์ฟเวอร์ไปถาม LyricsPlus, Paxsenix (Apple Music), lrcmux และ LRCLIB ถ้าคุณค้นเนื้อเพลงเอง เบราว์เซอร์จะถาม LRCLIB โดยตรง และเซิร์ฟเวอร์ของเราจะถูกถามหาจังหวะรายคำด้วย โดยใช้ชื่อเพลงและชื่อศิลปินจากผลที่ LRCLIB พบ',
+          'ตอนหาเนื้อเพลง เราส่งชื่อเพลง ชื่อช่อง ความยาว และรหัสวิดีโอไปที่เซิร์ฟเวอร์ของเรา แล้วเซิร์ฟเวอร์ไปถาม LyricsPlus, Paxsenix (Apple Music), lrcmux และ LRCLIB ถ้าคุณค้นเนื้อเพลงเอง เบราว์เซอร์จะถาม LRCLIB โดยตรง และเซิร์ฟเวอร์ของเราจะถามแหล่งอื่นด้วย โดยใช้ชื่อเพลงและชื่อศิลปินจากผลที่ LRCLIB พบ หรือที่คุณพิมพ์',
           'ถ้าคุณวางลิงก์เพลย์ลิสต์ เซิร์ฟเวอร์ของเราจะอ่านเพลย์ลิสต์สาธารณะนั้นจาก Spotify, Apple Music หรือ YouTube แล้วค้นหาเพลงที่คุณเพิ่มใน YouTube',
           'การค้นหาด้วยเสียงใช้ระบบฟังเสียงของเบราว์เซอร์ ผู้พัฒนาเบราว์เซอร์บางรายอาจได้รับเสียงที่บันทึก เราได้เฉพาะข้อความ',
         ],

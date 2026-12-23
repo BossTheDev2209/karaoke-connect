@@ -340,7 +340,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
             {lyrics.map((line, index) => {
               const isActive = index === currentLineIndex && phase?.kind !== 'break' && phase?.kind !== 'over';
               const isPast = index <= currentLineIndex && !isActive;
-              const dots = phase?.kind === 'break' && <BreakDots progress={phase.progress} className="py-2 text-2xl" />;
+              const dots = phase?.kind === 'break' && <BreakDots progress={phase.progress} playing={playing} className="py-2 text-2xl" />;
               const [main, sub] = lineViews(line, lyrics[index + 1]?.time, romanized[line.text], view);
 
               return (
