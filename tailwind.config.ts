@@ -14,6 +14,7 @@ export default {
       },
     },
     extend: {
+      boxShadow: { float: "0 12px 40px -8px rgb(0 0 0 / 0.65)" },
       fontFamily: {
         display: ['"Anuphan Variable"', "-apple-system", "BlinkMacSystemFont", '"Segoe UI"', "sans-serif"],
         sans: ['"Anuphan Variable"', "-apple-system", "BlinkMacSystemFont", '"Segoe UI"', "sans-serif"],
@@ -53,6 +54,16 @@ export default {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        surface: { DEFAULT: "hsl(var(--surface))", raised: "hsl(var(--surface-raised))" },
+        action: { DEFAULT: "hsl(var(--primary-action))", hover: "hsl(var(--primary-action-hover))" },
+        success: "hsl(var(--success))",
+        warning: "hsl(var(--warning))",
+        /* hairlines, and the wash over a control that is on or under the pointer */
+        line: { DEFAULT: "hsl(0 0% 100% / 0.1)", strong: "hsl(0 0% 100% / 0.22)" },
+        wash: { DEFAULT: "hsl(0 0% 100% / 0.1)", strong: "hsl(0 0% 100% / 0.18)" },
+        /* the video stage: black whatever the theme, with its own text */
+        stage: { DEFAULT: "#000", scrim: "rgb(0 0 0 / 0.75)", text: "#fff", dim: "rgb(255 255 255 / 0.7)", faint: "rgb(255 255 255 / 0.45)" },
+        sticker: { ink: "hsl(var(--sticker-ink))", edge: "hsl(var(--sticker-edge))", fill: "hsl(var(--sticker-fill))" },
         neon: {
           pink: "hsl(var(--neon-pink))",
           blue: "hsl(var(--neon-blue))",
@@ -66,6 +77,10 @@ export default {
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
+        /* control: buttons, inputs, rows. card: sheets, popovers, panels. media: pictures and the stage. */
+        control: "0.75rem",
+        card: "1rem",
+        media: "0.625rem",
       },
       keyframes: {
         "accordion-down": {

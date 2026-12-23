@@ -60,6 +60,20 @@
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
     --theme-transition: 160ms ease-out;
+
+    /* One step above --surface: a row under the pointer, a chosen tab. */
+    --surface-raised: 345 8% 15%;
+
+    /* The KodHard sticker: the karaoke lettering's colours, for the mascot, the count and nothing ordinary. */
+    --sticker-ink: 345 30% 7%;
+    --sticker-edge: 0 0% 100%;
+    --sticker-fill: 44 100% 66%;
+
+    /* Motion: everything goes down like a hard press, then springs back. */
+    --kh-press: 90ms cubic-bezier(0.3, 0, 0.6, 1);
+    --kh-rise: 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    --kh-spring: linear(0, 0.36 9%, 0.86 20%, 1.09 30%, 1.13 36%, 1.08 46%, 0.99 60%, 0.98 68%, 1);
+    --kh-pop: 420ms var(--kh-spring);
   }
 }
 
@@ -146,6 +160,18 @@
   .font-mono {
     font-family: var(--font-mono);
   }
+
+  /* A control goes down under the finger and springs back up. */
+  .kh-press { transition: transform var(--kh-pop), background-color 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out; }
+  .kh-press:active { transform: scale(0.92); transition-duration: 90ms; transition-timing-function: cubic-bezier(0.3, 0, 0.6, 1); }
+
+  /* Something arrives that wants to be noticed. */
+  .kh-pop { animation: kh-pop var(--kh-pop) both; }
+  /* Something arrives quietly. */
+  .kh-rise { animation: kh-rise var(--kh-rise) both; }
+
+  @keyframes kh-pop { from { opacity: 0; transform: scale(0.6) rotate(-8deg); } 30% { opacity: 1; } }
+  @keyframes kh-rise { from { opacity: 0; transform: translateY(8px); } }
 
   /* Lyric animations */
   .animate-lyric-enter {
