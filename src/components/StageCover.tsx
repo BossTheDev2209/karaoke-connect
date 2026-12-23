@@ -7,7 +7,7 @@ export const StageCover: React.FC<{ videoId: string | null; covered: boolean; cl
   <div
     aria-hidden="true"
     className={cn(
-      'pointer-events-none absolute inset-0 z-10 bg-black [transition:opacity_250ms_ease-out,visibility_250ms_ease-out] motion-reduce:transition-none',
+      'pointer-events-none absolute inset-0 z-10 bg-stage [transition:opacity_250ms_ease-out,visibility_250ms_ease-out] motion-reduce:transition-none',
       covered ? 'visible opacity-100' : 'invisible opacity-0',
       className
     )}

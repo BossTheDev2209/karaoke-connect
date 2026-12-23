@@ -35,13 +35,13 @@ export const UpdatePrompt = () => {
   return (
     <section
       role="status"
-      className="fixed inset-x-4 top-20 z-50 rounded-xl border border-white/15 bg-[hsl(var(--surface))] p-4 shadow-2xl sm:left-auto sm:w-80"
+      className="kh-rise fixed inset-x-4 top-20 z-50 rounded-card border border-line bg-surface p-4 shadow-float sm:left-auto sm:w-80"
     >
       <p className="text-sm font-semibold leading-normal">{t.update.title}</p>
       <p className="mt-1 text-sm leading-normal text-muted-foreground">{t.update.body}</p>
       <div className="mt-3 flex justify-end gap-2">
-        <Button variant="ghost" className="h-11 rounded-full" onClick={() => setDeclined(latest)}>{t.update.later}</Button>
-        <Button className="h-11 rounded-full" onClick={() => window.location.reload()}>{t.update.now}</Button>
+        <Button variant="ghost" onClick={() => setDeclined(latest)}>{t.update.later}</Button>
+        <Button onClick={() => window.location.reload()}>{t.update.now}</Button>
       </div>
     </section>
   );

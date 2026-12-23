@@ -4,11 +4,16 @@ export interface CachedLyrics {
   source: string | null;
   override?: { provider?: string; query?: { title: string; artist?: string } };
   savedAt: number;
-  /** Written since word timing exists. */
-  v?: 2;
+  /** Written since the second look for word timing exists: line-only entries from before are asked for once more. */
+  v?: 2 | 3;
   /** A better source was down, so look again tomorrow. */
   provisional?: boolean;
+  /** `at` of the hand-made choice this answers. */
+  pick?: number;
 }
+
+/** A song without a choice takes whatever is remembered; a chosen one only its own answer. */
+export const answers = (entry: CachedLyrics, pickAt: number | undefined) => pickAt === undefined || entry.pick === pickAt;
 
 export const LYRICS_CACHE_MAX = 200;
 export const LYRICS_CACHE_TTL_MS = 30 * 24 * 3600 * 1000;
@@ -47,7 +52,7 @@ const isExpired = (value: CachedLyrics, now: number) => {
   const age = now - value.savedAt;
   if (age > LYRICS_CACHE_TTL_MS) return true;
   const lineOnly = !!value.syncedLyrics && !value.syncedLyrics.includes('<');
-  if (value.v !== 2 && lineOnly && !value.override) return true;
+  if (value.v !== 3 && lineOnly && !value.override) return true;
   const notFound = value.syncedLyrics === null && value.plainLyrics === null;
   return (notFound || !!value.provisional) && age > LYRICS_NOT_FOUND_TTL_MS;
 };
@@ -120,7 +125,7 @@ export function writeLyricsCache(videoId: string, value: CachedLyrics, store?: S
   const target = resolveStore(store);
   if (!target) return;
 
-  const payload = JSON.stringify({ ...value, v: 2 });
+  const payload = JSON.stringify({ ...value, v: 3 });
   try {
     try {
       target.setItem(entryKey(videoId), payload);

@@ -35,7 +35,7 @@ export const PlaylistImportStatus: React.FC<PlaylistImportStatusProps> = ({ stat
   );
 
   return (
-    <div role="status" className="mt-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm">
+    <div role="status" className="mt-3 rounded-card border border-line bg-surface-raised p-3 text-sm">
       {state.status === 'reading' && (
         <div className="flex items-center gap-2 text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
@@ -68,7 +68,7 @@ export const PlaylistImportStatus: React.FC<PlaylistImportStatusProps> = ({ stat
               {t.cancel}
             </Button>
           </div>
-          <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/10">
+          <div className="mt-2 h-1 overflow-hidden rounded-full bg-wash">
             <div
               className="h-full origin-left rounded-full bg-primary transition-transform duration-300"
               style={{ transform: `scaleX(${state.count ? state.done / state.count : 0})` }}

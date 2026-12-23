@@ -45,6 +45,17 @@ export interface Song {
   hasVocals?: boolean;
   /** Seconds the lyrics start later in this video than in the song they were timed to (a karaoke intro). Shared by the room. */
   lyricOffset?: number;
+  /** Lyrics someone in the room chose by hand; every device loads the same ones. */
+  lyricPick?: LyricPick;
+}
+
+/** An LRCLIB entry, or a provider search with exact names. `at` tells a repeated choice from the old one. */
+export interface LyricPick {
+  at: number;
+  lrclibId?: number;
+  provider?: string;
+  title?: string;
+  artist?: string;
 }
 
 export interface LyricWord {
@@ -70,6 +81,8 @@ export interface PlaybackState {
   lastUpdate: number;
   /** Which song `currentSongIndex` meant when it was sent, so a reorder cannot change the song. */
   songAt?: { id: string; index: number };
+  /** Off: the room stops after each song. Missing (older clients) means on. */
+  autoNext?: boolean;
 }
 
 /** What the screen that plays is really showing, shared through presence for the remotes. */

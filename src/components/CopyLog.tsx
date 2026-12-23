@@ -69,7 +69,7 @@ export const CopyLog: React.FC<{ source: LogSource }> = ({ source }) => {
   };
 
   return (
-    <div className="space-y-2 border-t border-white/10 py-4">
+    <div className="space-y-2 border-t border-line py-4">
       <div className="flex items-center justify-between gap-4">
         <p className="text-xs leading-relaxed text-muted-foreground">{t.settings.logHint}</p>
         <Button variant="outline" size="sm" className="shrink-0" onClick={copy}>
@@ -85,7 +85,7 @@ export const CopyLog: React.FC<{ source: LogSource }> = ({ source }) => {
             rows={10}
             value={blocked}
             onFocus={(e) => e.currentTarget.select()}
-            className="w-full rounded-md border border-white/20 bg-black/30 p-2 font-mono text-[11px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-full rounded-control border border-line-strong bg-background p-2 font-mono text-[11px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
       )}

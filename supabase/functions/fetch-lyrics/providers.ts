@@ -65,6 +65,8 @@ export async function lookupEitherOrder<M extends Query>(
   guesses: Query[],
   signal: AbortSignal,
   budgetMs: number,
+  /** Never fall back on a reply that names another song. */
+  strict = false,
 ): Promise<{ synced: string; asked: M } | null> {
   const t0 = Date.now();
   let kept: { synced: string; asked: M } | null = null;
@@ -85,7 +87,7 @@ export async function lookupEitherOrder<M extends Query>(
     const named = !title || !artist ||
       !!pickBest([{ trackName: title, artistName: artist, syncedLyrics: synced }], [...guesses, { title: m.title, artist: m.artist }]);
     if (named) return { synced, asked: m };
-    if (i === 0) kept = { synced, asked: m };
+    if (i === 0 && !strict) kept = { synced, asked: m };
   }
   return kept;
 }
@@ -275,3 +277,23 @@ export async function runInBatches<T>(
   return settled;
 }
 
+export const wordTimed = (lrc: string | null | undefined): boolean => !!lrc?.includes('<');
+
+/**
+ * Exact names to ask the word-timed providers again with, or null. A provider or names chosen by hand
+ * are left alone, and there is nothing to add to a word-timed answer.
+ */
+export function upgradeNames(
+  asked: { provider?: string; query?: unknown },
+  result: ProviderResult | null,
+): { title: string; artist: string } | null {
+  if ((asked.provider && asked.provider !== 'auto') || asked.query || !result || wordTimed(result.synced)) return null;
+  const { trackName: title, artistName: artist } = result;
+  return title && artist ? { title, artist } : null;
+}
+
+// Makes a fetcher miss on anything that is not word-timed or not wanted.
+export const onlyWords = (fetcher: Fetcher, fits: (lrc: string) => boolean): Fetcher => async (signal) => {
+  const r = await fetcher(signal);
+  return r && r !== 'skipped' && wordTimed(r.synced) && fits(r.synced!) ? r : null;
+};

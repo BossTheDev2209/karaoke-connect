@@ -5,6 +5,7 @@ import {
   LYRICS_CACHE_MAX,
   LYRICS_CACHE_TTL_MS,
   LYRICS_NOT_FOUND_TTL_MS,
+  answers,
   readLyricsCache,
   writeLyricsCache,
 } from './lyricsCache';
@@ -67,7 +68,7 @@ describe('lyricsCache', () => {
 
     writeLyricsCache('vid1', value, store);
 
-    expect(readLyricsCache('vid1', NOW, store)).toEqual({ ...value, v: 2 });
+    expect(readLyricsCache('vid1', NOW, store)).toEqual({ ...value, v: 3 });
   });
 
   it('expires an entry older than the TTL and removes it', () => {
@@ -209,5 +210,15 @@ describe('word timing upgrade', () => {
     writeLyricsCache('a', lyrics(NOW, { provisional: true }), asStorage(s));
     expect(readLyricsCache('a', NOW + DAY - 1, asStorage(s))).not.toBeNull();
     expect(readLyricsCache('a', NOW + DAY + 1, asStorage(s))).toBeNull();
+  });
+});
+
+describe('answers', () => {
+  it('takes any entry without a choice, only its own with one', () => {
+    expect(answers(lyrics(NOW), undefined)).toBe(true);
+    expect(answers(lyrics(NOW, { pick: 5 }), undefined)).toBe(true);
+    expect(answers(lyrics(NOW), 5)).toBe(false);
+    expect(answers(lyrics(NOW, { pick: 4 }), 5)).toBe(false);
+    expect(answers(lyrics(NOW, { pick: 5 }), 5)).toBe(true);
   });
 });

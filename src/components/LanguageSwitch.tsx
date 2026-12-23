@@ -11,7 +11,7 @@ export const LanguageSwitch = () => {
   const lang = useLang();
   const t = useT();
   return (
-    <div role="group" aria-label={t.language} className="flex shrink-0 rounded-full border border-white/10 p-0.5">
+    <div role="group" aria-label={t.language} className="flex shrink-0 rounded-control border border-line p-0.5">
       {CHOICES.map((choice) => (
         <button
           key={choice.value}
@@ -20,8 +20,8 @@ export const LanguageSwitch = () => {
           aria-pressed={lang === choice.value}
           onClick={() => setLang(choice.value)}
           className={cn(
-            'min-h-10 min-w-11 rounded-full px-3 text-sm font-medium leading-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11',
-            lang === choice.value ? 'bg-white/10 text-foreground' : 'text-muted-foreground hover:text-foreground',
+            'kh-press min-h-10 min-w-11 rounded-media px-3 text-sm font-medium leading-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11',
+            lang === choice.value ? 'bg-wash text-foreground' : 'text-muted-foreground hover:text-foreground',
           )}
         >
           {choice.label}

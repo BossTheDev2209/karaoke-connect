@@ -1,7 +1,7 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { LyricLine } from '@/types/karaoke';
 import { cn } from '@/lib/utils';
-import { ChevronDown, Crosshair, Languages, List, Minus, Music, Plus, SlidersHorizontal, Subtitles, Undo2 } from 'lucide-react';
+import { ChevronDown, Crosshair, Languages, Minus, Music, Plus, SlidersHorizontal, Subtitles, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { KaraokeLine } from '@/components/KaraokeLine';
 import { BreakDots } from '@/components/BreakDots';
@@ -9,13 +9,6 @@ import { lyricPhase } from '@/lib/lyricBreak';
 import { MAX_LYRIC_OFFSET } from '@/lib/lyricTiming';
 import { Slider } from '@/components/ui/slider';
 import { LyricsSearchPopover, type LyricsSearchProps } from '@/components/LyricsSearchPopover';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,8 +18,9 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useLyricPrefs } from '@/hooks/useLyricPrefs';
 import { useRomanized } from '@/hooks/useRomanized';
-import { LYRIC_VIEWS, lineViews, resolveView, type LyricView } from '@/lib/lyricViews';
-import { canRomanize, isThaiSong } from '@/lib/romanChunks';
+import { LYRIC_VIEWS, lineViews, lyricGroup, type LyricView } from '@/lib/lyricViews';
+import { canRomanize } from '@/lib/romanChunks';
+import { PlainLyrics } from '@/components/PlainLyrics';
 import { useT } from '@/lib/i18n';
 
 // The slider covers minutes, so the fine setting has buttons.
@@ -114,8 +108,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   hasCaptionsAvailable = false,
   onEnableCaptions,
   onDisableCaptions,
-  onResearch,
-  onPickLyrics,
+  onPick,
   initialSearch,
 }) => {
   const t = useT();
@@ -131,8 +124,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   const [jump, setJump] = useState<{ from: number; at: number } | null>(null);
 
   const romanizable = canRomanize(lyrics);
-  const prefs = useLyricPrefs();
-  const view = resolveView(prefs.view, isThaiSong(lyrics));
+  const { view, setView } = useLyricPrefs(lyricGroup(lyrics));
   const { romanized, error: romajiError } = useRomanized(lyrics, romanizable && view !== 'original');
   const nextLine = lyrics[currentLineIndex + 1];
   const nextLineStartsInSec = nextLine ? nextLine.time - currentTime : null;
@@ -228,7 +220,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="z-[70]">
-        <DropdownMenuRadioGroup value={view} onValueChange={(v) => prefs.setView(v as LyricView)}>
+        <DropdownMenuRadioGroup value={view} onValueChange={(v) => setView(v as LyricView)}>
           {LYRIC_VIEWS.map((o) => (
             <DropdownMenuRadioItem key={o} value={o} className="min-h-11 text-sm">{t.lyricsPanel.view[o]}</DropdownMenuRadioItem>
           ))}
@@ -260,8 +252,8 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
       <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-2">
         <Music className="w-6 h-6 opacity-50" />
         <p className="text-sm">{error ? t.lyricsPanel[error] : t.lyricsPanel.none}</p>
-        {onResearch && (
-          <LyricsSearchPopover onResearch={onResearch} onPickLyrics={onPickLyrics} initialSearch={initialSearch}>
+        {onPick && (
+          <LyricsSearchPopover onPick={onPick} initialSearch={initialSearch}>
             <button type="button" className="text-xs font-medium text-primary underline-offset-2 hover:underline">
               {t.lyricsPanel.searchAgain}
             </button>
@@ -274,7 +266,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
             onClick={areCaptionsEnabled ? onDisableCaptions : onEnableCaptions}
             className={cn(
               "flex items-center gap-1.5 text-xs",
-              areCaptionsEnabled && "bg-[hsl(var(--primary-action))] text-white hover:bg-[hsl(var(--primary-action-hover))] hover:text-white"
+              areCaptionsEnabled && "bg-action text-stage-text hover:bg-action-hover hover:text-stage-text"
             )}
           >
             <Subtitles className="w-3.5 h-3.5" />
@@ -288,11 +280,11 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   return (
     // data-results-open: a sheet around the panel leaves Escape to whatever carries it (sheet.tsx).
     <div className="relative flex h-full flex-col overflow-hidden" data-results-open={syncing || undefined}>
-      <div className="flex flex-wrap items-center gap-x-1 border-b border-border/60 pb-1">
+      <div className="flex flex-wrap items-center gap-x-1 border-b border-line pb-1">
         {providerLabel && (() => {
           const badgeClass = 'mr-auto min-h-11 rounded-full px-1 text-xs text-muted-foreground';
-          return onResearch ? (
-            <LyricsSearchPopover onResearch={onResearch} onPickLyrics={onPickLyrics} initialSearch={initialSearch}>
+          return onPick ? (
+            <LyricsSearchPopover onPick={onPick} initialSearch={initialSearch}>
               <button type="button" className={cn(badgeClass, 'transition-colors hover:text-foreground')} title={t.lyricsPanel.searchAgain}>
                 {t.lyricsPanel.source(providerLabel)}
               </button>
@@ -324,43 +316,6 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
             {t.lyricsPanel.kanaOnly}
           </span>
         )}
-
-        {/* Full lyrics button - always show when lyrics exist */}
-        {lyrics.length > 0 && (
-          <Dialog>
-            <DialogTrigger asChild>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="rounded-full px-2.5 text-xs text-muted-foreground"
-                title={t.lyricsPanel.viewFull}
-              >
-                <List className="h-3.5 w-3.5" />
-                {t.lyricsPanel.full}
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-lg max-h-[80vh] overflow-hidden flex flex-col">
-              <DialogHeader>
-                <DialogTitle className="flex items-center justify-between pr-8">
-                  <span>{t.lyricsPanel.full}</span>
-                  {viewMenu}
-                </DialogTitle>
-              </DialogHeader>
-              <div className="flex-1 overflow-y-auto overflow-x-hidden pr-2 space-y-3 scrollbar-karaoke">
-                {lyrics.map((line, index) => {
-                  const [main, sub] = lineViews(line, undefined, romanized[line.text], view);
-                  return (
-                    <div key={index} className="leading-relaxed">
-                      <p className="text-sm">{main.text}</p>
-                      {sub && <p className="text-xs text-muted-foreground">{sub.text}</p>}
-                    </div>
-                  );
-                })}
-              </div>
-            </DialogContent>
-          </Dialog>
-        )}
-
       </div>
 
       {/* Stays mounted so a screen reader hears the hint arrive. */}
@@ -372,10 +327,9 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
       )}
 
       {hasPlainLyrics ? (
-        <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground gap-2 px-4 text-center">
-          <Music className="w-6 h-6 opacity-50" />
-          <p className="text-sm">{t.lyricsPanel.noSync}</p>
-          <p className="text-xs opacity-70">{t.lyricsPanel.openFull}</p>
+        <div className="flex min-h-0 flex-1 flex-col">
+          <p className="py-2 text-center text-xs text-muted-foreground">{t.lyricsPanel.noSync}</p>
+          <div className="min-h-0 flex-1"><PlainLyrics lyrics={lyrics} /></div>
         </div>
       ) : (
         <div
@@ -399,7 +353,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                   onClick={() => jumpTo(index)}
                   onKeyDown={(e) => onLineKey(e, index)}
                   className={cn(
-                    'lyric-line cursor-pointer rounded-lg px-2 py-0.5 hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                    'lyric-line cursor-pointer rounded-control px-2 py-0.5 hover:bg-wash focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                     isActive && 'active',
                     isPast && 'past'
                   )}
@@ -419,7 +373,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                       ))}
                     </div>
                   )}
-                  {sub && <div className={cn('mt-0.5 text-xs font-medium', isActive && 'text-primary-hover')}>{sub.text}</div>}
+                  {sub && <div className={cn('mt-0.5 text-xs font-medium', isActive && 'text-primary')}>{sub.text}</div>}
                   {index === currentLineIndex && dots}
                 </div>
               );
@@ -429,7 +383,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
       )}
 
       {jump && (
-        <div role="status" className="flex items-center justify-center gap-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">
+        <div role="status" className="flex items-center justify-center gap-2 border-t border-line pt-2 text-xs text-muted-foreground">
           {t.lyricsPanel.jumped}
           <Button variant="outline" size="sm" className="rounded-full text-xs" onClick={undoJump}>
             <Undo2 className="mr-1 h-3.5 w-3.5" />
@@ -439,7 +393,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
       )}
       {isSynced && (onSync || onOffsetChange) && (
         // the timing tools sit together under the lines they move
-        <div className="shrink-0 border-t border-border/60 pt-3">
+        <div className="shrink-0 border-t border-line pt-3">
           {timingOpen && onOffsetChange && (
           <div className="pb-3">
             <div className="mb-1.5 flex items-center justify-between">
@@ -462,7 +416,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                   : t.lyricsPanel.linesLater(offset.toFixed(1))}
             </p>
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="icon" className="shrink-0 rounded-xl" aria-label={t.lyricsPanel.stepEarlier} onClick={() => onOffsetCommit?.(offset - STEP_SEC)}>
+              <Button variant="outline" size="icon" className="shrink-0 rounded-control" aria-label={t.lyricsPanel.stepEarlier} onClick={() => onOffsetCommit?.(offset - STEP_SEC)}>
                 <Minus />
               </Button>
               <Slider
@@ -475,7 +429,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                 aria-label={t.lyricsPanel.timingSlider}
                 getValueText={(value) => (value === 0 ? t.lyricsPanel.onTime : (value < 0 ? t.lyricsPanel.valueEarlier : t.lyricsPanel.valueLater)(Math.abs(value).toFixed(1)))}
               />
-              <Button variant="outline" size="icon" className="shrink-0 rounded-xl" aria-label={t.lyricsPanel.stepLater} onClick={() => onOffsetCommit?.(offset + STEP_SEC)}>
+              <Button variant="outline" size="icon" className="shrink-0 rounded-control" aria-label={t.lyricsPanel.stepLater} onClick={() => onOffsetCommit?.(offset + STEP_SEC)}>
                 <Plus />
               </Button>
             </div>
@@ -489,7 +443,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
             {onSync && (
               <Button
                 variant="secondary"
-                className={cn('flex-1 rounded-xl', syncing && 'border-primary bg-primary/10')}
+                className={cn('flex-1 rounded-control', syncing && 'border-primary bg-primary/10')}
                 aria-pressed={syncing}
                 onClick={() => {
                   setJump(null);
@@ -503,7 +457,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
             {onOffsetChange && (
               <Button
                 variant="secondary"
-                className="flex-1 rounded-xl"
+                className="flex-1 rounded-control"
                 aria-expanded={timingOpen}
                 onClick={() => setTimingOpen((open) => !open)}
               >

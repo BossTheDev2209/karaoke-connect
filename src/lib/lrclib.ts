@@ -50,3 +50,12 @@ export async function lookupLrclib(input: LrclibInput, signal?: AbortSignal): Pr
     .filter((t: LrclibTrack) => t.syncedLyrics || t.plainLyrics)
     .sort((a: LrclibTrack, b: LrclibTrack) => Number(!!b.syncedLyrics) - Number(!!a.syncedLyrics));
 }
+
+/**
+ * The result to ask other sources with. People upload entries named after the video ("Artist - Song Official MV"),
+ * which those sources do not know, so the shortest title without the artist in it is taken.
+ */
+export function plainestNames(tracks: LrclibTrack[]): LrclibTrack {
+  const names = tracks.filter((t) => t.artistName && !t.trackName.toLowerCase().includes(t.artistName.toLowerCase()));
+  return [...names].sort((a, b) => a.trackName.length - b.trackName.length || a.artistName.length - b.artistName.length)[0] ?? tracks[0];
+}

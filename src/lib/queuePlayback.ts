@@ -212,3 +212,9 @@ export function stageAnnouncement(
   if (next && duration > 0 && duration - time <= 15) return { kind: 'next', song: next };
   return time < 8 ? { kind: 'now', song: current } : null;
 }
+
+/** The last five seconds of a song that another one follows by itself. */
+export function songCountdown(hasNext: boolean, autoNext: boolean, time: number, duration: number): number | null {
+  const left = duration - time;
+  return hasNext && autoNext && duration > 0 && left > 0 && left <= 5 ? Math.ceil(left) : null;
+}

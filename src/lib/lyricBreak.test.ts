@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { lyricPhase } from './lyricBreak';
+import { lineCountdown, lyricPhase } from './lyricBreak';
 import { parseSyncedLyrics } from './lrc';
 
 const at = (lrc: string, time: number) => {
@@ -43,4 +43,28 @@ describe('lyricPhase', () => {
     const long = `[00:00.00]${'กา'.repeat(20)}\n[00:19.00]bb`;
     expect(at(long, 15)).toEqual({ kind: 'line' });
   });
+});
+
+describe('lineCountdown', () => {
+  const count = (lrc: string, time: number) => {
+    const lines = parseSyncedLyrics(lrc);
+    return lineCountdown(lines, lines.filter((l) => time >= l.time).length - 1, time);
+  };
+  const gap = (sec: string) => `[00:00.00]aa\n[00:10.00]\n[00:${sec}]bb`;
+
+  it('says nothing for a gap of 3 s', () => expect(count(gap('13.00'), 10.5)).toBeNull());
+  it('counts a gap of 3.5 s from 4 to 1', () => {
+    expect(count(gap('13.50'), 10)).toBe(4);
+    expect(count(gap('13.50'), 13.4)).toBe(1);
+    expect(count(gap('13.50'), 9.9)).toBeNull();
+  });
+  it('counts only the last 5 s of a long gap', () => {
+    expect(count(gap('30.00'), 24)).toBeNull();
+    expect(count(gap('30.00'), 25)).toBe(5);
+  });
+  it('counts in the first line', () => {
+    expect(count('[00:08.00]aa', 4)).toBe(4);
+    expect(count('[00:02.00]aa', 1)).toBeNull();
+  });
+  it('says nothing after the last line', () => expect(count('[00:01.00]aa\n[00:02.00]', 3)).toBeNull());
 });

@@ -34,7 +34,7 @@ interface SongQueueProps {
 
 const LYRIC_STATUS: Record<LyricStatus, { icon: typeof Check; className: string }> = {
   loading: { icon: Loader2, className: 'animate-spin text-primary motion-reduce:animate-none' },
-  loaded: { icon: Check, className: 'text-[hsl(var(--success))]' },
+  loaded: { icon: Check, className: 'text-success' },
   not_found: { icon: FileText, className: 'text-muted-foreground' },
   error: { icon: AlertCircle, className: 'text-destructive' },
   pending: { icon: Clock, className: 'text-muted-foreground/60' },
@@ -138,12 +138,12 @@ export const SongQueue = React.memo(function SongQueue({
               if (event.key === 'ArrowDown') moveTo(song, position + 1);
             }}
             className={cn(
-              'flex min-h-14 min-w-0 flex-1 items-center gap-2 rounded-lg px-1 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+              'flex min-h-14 min-w-0 flex-1 items-center gap-2 rounded-control px-1 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
               section === 'next' && 'cursor-grab',
             )}
           >
             <span className={cn('w-6 shrink-0 text-center font-mono text-xs', section === 'now' ? 'text-primary' : 'text-muted-foreground')}>{number}</span>
-            <img src={song.thumbnail} alt="" draggable={false} loading="lazy" decoding="async" className="h-10 w-14 shrink-0 rounded-md object-cover" />
+            <img src={song.thumbnail} alt="" draggable={false} loading="lazy" decoding="async" className="h-10 w-14 shrink-0 rounded-media object-cover" />
             <span className="min-w-0 flex-1">
               {/* normal line height: a tighter one cuts Thai vowel and tone marks */}
               <span title={song.title} className={cn('block truncate text-sm font-medium leading-normal', section === 'now' && 'text-primary')}>
@@ -163,7 +163,7 @@ export const SongQueue = React.memo(function SongQueue({
             </span>
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-48 rounded-xl border-white/10 bg-[hsl(var(--surface))] [&>[role=menuitem]]:min-h-11 [&>[role=menuitem]]:rounded-lg">
+        <DropdownMenuContent align="end" className="w-48 [&>[role=menuitem]]:min-h-11">
           {section !== 'now' && (
             <>
               <DropdownMenuItem onSelect={() => actions.playNow(song.id)}>{t.queue.playNow}</DropdownMenuItem>
@@ -190,7 +190,7 @@ export const SongQueue = React.memo(function SongQueue({
           data-no-drag
           aria-label={t.queue.removeSong(song.title)}
           onClick={() => actions.remove(song.id)}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-destructive/70 opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-control text-destructive/70 opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
         >
           <Trash2 aria-hidden="true" className="h-4 w-4" />
         </button>
@@ -212,9 +212,9 @@ export const SongQueue = React.memo(function SongQueue({
     <div>
       {current && (
         // stays in view while a long queue scrolls under it
-        <section className="sticky top-0 z-10 border-b border-white/10 bg-[hsl(var(--surface))] pb-1">
+        <section className="sticky top-0 z-10 border-b border-line bg-surface pb-1">
           <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t.queue.now}</h2>
-          <div className="group flex items-center hover:bg-white/[0.04]">{row(current, 'now')}</div>
+          <div className="group flex items-center hover:bg-surface-raised">{row(current, 'now')}</div>
         </section>
       )}
 
@@ -229,7 +229,7 @@ export const SongQueue = React.memo(function SongQueue({
             <div
               aria-hidden="true"
               data-drop-slot
-              className="pointer-events-none absolute inset-x-0 rounded-lg border-2 border-dashed border-primary bg-primary/10"
+              className="pointer-events-none absolute inset-x-0 rounded-control border-2 border-dashed border-primary bg-primary/10"
               style={{ top: drag.slot, height: drag.height }}
             />
           )}
@@ -240,10 +240,10 @@ export const SongQueue = React.memo(function SongQueue({
                 style={rowShift(position)}
                 onPointerDown={(event) => onPointerDown(event, song.id)}
                 className={cn(
-                  'group flex select-none items-center border-b border-white/10 [-webkit-touch-callout:none]',
+                  'group flex select-none items-center border-b border-line [-webkit-touch-callout:none]',
                   drag?.id === song.id
-                    ? 'relative z-20 rounded-lg bg-[hsl(var(--surface))] shadow-xl ring-1 ring-primary'
-                    : drag ? 'transition-transform duration-150 motion-reduce:transition-none' : 'hover:bg-white/[0.04]',
+                    ? 'relative z-20 rounded-control bg-surface shadow-float ring-1 ring-primary'
+                    : drag ? 'transition-transform duration-150 motion-reduce:transition-none' : 'hover:bg-surface-raised',
                 )}
               >
                 {row(song, 'next', position)}
@@ -260,7 +260,7 @@ export const SongQueue = React.memo(function SongQueue({
               type="button"
               aria-expanded={showSung}
               onClick={() => setShowSung((open) => !open)}
-              className="flex min-h-11 w-full items-center gap-1 rounded-lg px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-h-11 w-full items-center gap-1 rounded-control px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ChevronRight className={cn('h-4 w-4 transition-transform motion-reduce:transition-none', showSung && 'rotate-90')} />
               {t.queue.sung} <span className="font-mono">{sung.length}</span>
@@ -269,7 +269,7 @@ export const SongQueue = React.memo(function SongQueue({
           {showSung && (
             <ol>
               {sung.map((song) => (
-                <li key={song.id} className="group flex items-center border-b border-white/10 hover:bg-white/[0.04]">{row(song, 'sung')}</li>
+                <li key={song.id} className="group flex items-center border-b border-line hover:bg-surface-raised">{row(song, 'sung')}</li>
               ))}
             </ol>
           )}

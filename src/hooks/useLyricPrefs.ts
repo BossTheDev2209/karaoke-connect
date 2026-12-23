@@ -1,18 +1,18 @@
 import { useSyncExternalStore } from 'react';
-import type { LyricView } from '@/lib/lyricViews';
+import { resolveView, storedView, viewKey, type LyricGroup, type LyricView } from '@/lib/lyricViews';
 
-const KEY = 'kc:lyric-view';
+export type { LyricGroup };
+
 const listeners = new Set<() => void>();
 // Kept in memory too, so the choice still works when storage is blocked.
-let memory: LyricView | null = null;
+const memory: Partial<Record<LyricGroup, LyricView>> = {};
 
-const read = (): LyricView | null => {
+const read = (group: LyricGroup): LyricView => {
+  let stored: LyricView | null = null;
   try {
-    const v = localStorage.getItem(KEY);
-    return v === 'original' || v === 'both' || v === 'romanized' ? v : memory;
-  } catch {
-    return memory;
-  }
+    stored = storedView(group, (key) => localStorage.getItem(key));
+  } catch { /* storage blocked */ }
+  return resolveView(stored ?? memory[group] ?? null, group);
 };
 
 const subscribe = (listener: () => void) => {
@@ -24,11 +24,14 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-export const setLyricView = (view: LyricView) => {
-  memory = view;
-  try { localStorage.setItem(KEY, view); } catch { /* storage blocked */ }
+const setLyricView = (group: LyricGroup, view: LyricView) => {
+  memory[group] = view;
+  try { localStorage.setItem(viewKey(group), view); } catch { /* storage blocked */ }
   listeners.forEach((l) => l());
 };
 
-/** Lyric display choices of this device, live in every component that reads them. */
-export const useLyricPrefs = () => ({ view: useSyncExternalStore(subscribe, read, () => null), setView: setLyricView });
+/** Lyric display choice of this device for one group of songs, live in every component that reads it. */
+export const useLyricPrefs = (group: LyricGroup) => ({
+  view: useSyncExternalStore(subscribe, () => read(group), () => resolveView(null, group)),
+  setView: (view: LyricView) => setLyricView(group, view),
+});

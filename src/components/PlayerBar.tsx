@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Ellipsis, ListMusic, Maximize2, Mic2, Minimize2, Pause, Play, SkipBack, SkipForward, Subtitles, Volume2, VolumeX } from 'lucide-react';
+import { Ellipsis, ListEnd, ListMusic, Maximize2, Mic2, MicOff, Minimize2, Pause, Play, SkipBack, SkipForward, Subtitles, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Slider } from '@/components/ui/slider';
 import { cn } from '@/lib/utils';
@@ -20,6 +20,10 @@ interface PlayerBarProps {
   bigLyrics: boolean;
   subtitles: boolean;
   fullscreen: boolean;
+  autoNext: boolean;
+  /** Vocal removal, where this player can do it. */
+  vocals?: { on: boolean; onToggle: () => void };
+  onAutoNextToggle: () => void;
   onPlayPause: () => void;
   onPrevious: () => void;
   onNext: () => void;
@@ -37,10 +41,10 @@ const formatTime = (seconds: number) => {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 };
 
-const iconButton = 'h-11 w-11 shrink-0 rounded-full text-muted-foreground hover:bg-white/10 hover:text-foreground';
+const iconButton = 'h-11 w-11 shrink-0 rounded-full text-muted-foreground hover:bg-wash hover:text-foreground';
 
 export const PlayerBar = (props: PlayerBarProps) => {
-  const { song, isPlaying, duration, volume, muted, canPrevious, canNext, bigLyrics, subtitles, fullscreen } = props;
+  const { song, isPlaying, duration, volume, muted, canPrevious, canNext, bigLyrics, subtitles, fullscreen, autoNext, vocals } = props;
   const t = useT();
   // While dragging, the handle follows the finger; the song jumps once, on release.
   const [dragTime, setDragTime] = useState<number | null>(null);
@@ -59,19 +63,19 @@ export const PlayerBar = (props: PlayerBarProps) => {
       getValueText={(v) => t.timeOf(formatTime(v), formatTime(duration))}
     />
   );
-  const toggle = (on: boolean) => cn(iconButton, on && 'text-primary hover:text-primary');
+  const toggle = (on: boolean) => cn(iconButton, on && 'bg-wash text-primary hover:text-primary');
 
   return (
     <footer
       aria-label={t.player.label}
-      className="relative z-40 grid h-16 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-t border-white/10 bg-[hsl(var(--surface))] px-3 pb-[env(safe-area-inset-bottom)] box-content md:h-[5.5rem] md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-[minmax(15rem,1fr)_minmax(0,1.6fr)_minmax(15rem,1fr)] md:gap-6 md:px-5"
+      className="relative z-40 grid h-16 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-t border-line bg-surface px-3 pb-[env(safe-area-inset-bottom)] box-content md:h-[5.5rem] md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-[minmax(12rem,1fr)_minmax(0,1.6fr)_minmax(20rem,1fr)] md:gap-6 md:px-5"
     >
       <div className="absolute inset-x-0 -top-2 md:hidden">{seekSlider('cursor-pointer')}</div>
 
       <div className="flex min-w-0 items-center gap-3">
         {song ? (
           <>
-            <img src={song.thumbnail} alt="" className="hidden h-10 w-14 shrink-0 rounded-md object-cover sm:block md:h-14 md:w-20" />
+            <img src={song.thumbnail} alt="" className="hidden h-10 w-14 shrink-0 rounded-media object-cover sm:block md:h-14 md:w-20" />
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold leading-normal text-foreground" title={song.title}>{song.title}</p>
               <p className="truncate text-xs leading-normal text-muted-foreground">{song.artist}</p>
@@ -98,6 +102,10 @@ export const PlayerBar = (props: PlayerBarProps) => {
           <Button variant="ghost" size="icon" onClick={props.onNext} disabled={!canNext} className={cn(iconButton, 'text-foreground')} aria-label={t.player.next}>
             <SkipForward className="h-5 w-5 fill-current" />
           </Button>
+          {/* the negative margin keeps play in the middle */}
+          <Button variant="ghost" size="icon" onClick={props.onAutoNextToggle} className={cn(toggle(autoNext), 'hidden md:-mr-14 md:inline-flex')} aria-pressed={autoNext} aria-label={t.player.autoNext} title={t.player.autoNext}>
+            <ListEnd className="h-5 w-5" />
+          </Button>
           <Button variant="ghost" size="icon" onClick={props.onOpenPanel} className={cn(iconButton, 'md:hidden')} aria-label={t.player.openPanel}>
             <ListMusic className="h-5 w-5" />
           </Button>
@@ -107,8 +115,10 @@ export const PlayerBar = (props: PlayerBarProps) => {
                 <Ellipsis className="h-5 w-5" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" side="top" className="w-56 rounded-xl border-white/10 bg-[hsl(var(--surface))]">
+            <DropdownMenuContent align="end" side="top" className="w-64">
               <DropdownMenuItem disabled={!canPrevious} onSelect={props.onPrevious}><SkipBack className="mr-2 h-4 w-4" />{t.player.previous}</DropdownMenuItem>
+              <DropdownMenuCheckboxItem checked={autoNext} onCheckedChange={props.onAutoNextToggle} className="min-h-11">{t.player.autoNext}</DropdownMenuCheckboxItem>
+              {vocals && <DropdownMenuCheckboxItem checked={vocals.on} onCheckedChange={vocals.onToggle} className="min-h-11">{t.settings.removeVocals}</DropdownMenuCheckboxItem>}
               <DropdownMenuItem onSelect={props.onBigLyricsToggle}><Mic2 className="mr-2 h-4 w-4" />{bigLyrics ? t.room.backToVideo : t.player.bigLyrics}</DropdownMenuItem>
               <DropdownMenuItem onSelect={props.onSubtitlesToggle}><Subtitles className="mr-2 h-4 w-4" />{subtitles ? t.player.hideLyrics : t.player.showLyrics}</DropdownMenuItem>
               <DropdownMenuItem onSelect={props.onFullscreenToggle}><Maximize2 className="mr-2 h-4 w-4" />{t.fullscreen}</DropdownMenuItem>
@@ -123,15 +133,17 @@ export const PlayerBar = (props: PlayerBarProps) => {
       </div>
 
       {/* Between md and lg the slider does not fit beside the title, so volume opens in a popover. */}
-      <div className="hidden items-center justify-end md:flex">
+      <div className="hidden items-center justify-end gap-1 md:flex">
         <Button variant="ghost" size="icon" onClick={props.onBigLyricsToggle} className={toggle(bigLyrics)} aria-pressed={bigLyrics} aria-label={t.player.bigLyrics} title={t.player.bigLyrics}>
           <Mic2 className="h-5 w-5" />
         </Button>
+        {vocals && (
+          <Button variant="ghost" size="icon" onClick={vocals.onToggle} className={toggle(vocals.on)} aria-pressed={vocals.on} aria-label={t.settings.removeVocals} title={vocals.on ? t.settings.removeVocals : `${t.settings.removeVocals}. ${t.vocals.about}`}>
+            <MicOff className="h-5 w-5" />
+          </Button>
+        )}
         <Button variant="ghost" size="icon" onClick={props.onSubtitlesToggle} className={toggle(subtitles)} aria-pressed={subtitles} aria-label={t.player.lyricsOnVideo} title={t.player.lyricsOnVideo}>
           <Subtitles className="h-5 w-5" />
-        </Button>
-        <Button variant="ghost" size="icon" onClick={props.onOpenPanel} className={cn(iconButton, 'lg:hidden')} aria-label={t.player.openPanel} title={t.player.queue}>
-          <ListMusic className="h-5 w-5" />
         </Button>
         <Button variant="ghost" size="icon" onClick={props.onMuteToggle} className={cn(iconButton, 'hidden lg:inline-flex')} aria-label={muted ? t.unmute : t.mute}>
           {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
@@ -142,14 +154,14 @@ export const PlayerBar = (props: PlayerBarProps) => {
               {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
             </Button>
           </PopoverTrigger>
-          <PopoverContent side="top" className="flex w-60 items-center gap-2 rounded-xl border-white/10 bg-[hsl(var(--surface))] p-2 pr-4">
+          <PopoverContent side="top" className="flex w-60 items-center gap-2 p-2 pr-4">
             <Button variant="ghost" size="icon" onClick={props.onMuteToggle} className={iconButton} aria-label={muted ? t.unmute : t.mute}>
               {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
             </Button>
             <Slider value={[muted ? 0 : volume]} max={100} step={1} onValueChange={([v]) => props.onVolumeChange(v)} seek aria-label={t.volume} getValueText={t.percent} />
           </PopoverContent>
         </Popover>
-        <Slider value={[muted ? 0 : volume]} max={100} step={1} onValueChange={([v]) => props.onVolumeChange(v)} seek className="hidden w-24 cursor-pointer lg:flex" aria-label={t.volume} getValueText={t.percent} />
+        <Slider value={[muted ? 0 : volume]} max={100} step={1} onValueChange={([v]) => props.onVolumeChange(v)} seek className="hidden w-20 cursor-pointer lg:flex" aria-label={t.volume} getValueText={t.percent} />
         <Button variant="ghost" size="icon" onClick={props.onFullscreenToggle} className={iconButton} aria-label={fullscreen ? t.player.exitFullscreen : t.fullscreen} title={t.fullscreen}>
           {fullscreen ? <Minimize2 className="h-5 w-5" /> : <Maximize2 className="h-5 w-5" />}
         </Button>

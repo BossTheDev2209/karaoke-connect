@@ -28,7 +28,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         title: 'What a room shares and stores',
         body: [
           'When you enter a room, the people in it see your nickname, a random ID and picture made for this visit, and whether your device is the stage or a remote.',
-          'The room code, the song queue with the nickname of whoever added each song, and the playback position are saved in our database, so a room survives a reload. Anyone who types the code can see and change them. Codes have only four characters, so do not use a nickname you would not want a stranger to read.',
+          'The room code, the song queue with the nickname of whoever added each song, the playback position, lyrics someone chose for a song, and whether the next song plays by itself are saved in our database, so a room survives a reload. Anyone who types the code can see and change them. Codes have only four characters, so do not use a nickname you would not want a stranger to read.',
           'Saved rooms are not deleted automatically yet. You can take songs out of the queue at any time, or ask us to delete a room.',
         ],
       },
@@ -37,7 +37,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         body: ['Your browser keeps the following for this site. Nothing in this list is sent to us. Clearing the site data in your browser removes it.'],
         list: [
           'Your nickname and random ID, until you close the tab or leave the room.',
-          'Language, volume, search, lyric and vocal settings.',
+          'Language, volume, search, lyric and vocal settings, including how lyrics show for Thai songs and for other songs, and whether queue messages are on.',
           'Playlists you saved, lyrics already loaded, and lyric timing you set.',
         ],
       },
@@ -45,7 +45,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         title: 'Search, lyrics and playlists',
         body: [
           'What you type in song search goes to our server and from there to the YouTube API. The words also appear in our server logs, without your nickname or room code.',
-          'To find lyrics, we send the song title, channel name, length and video ID to our server, which asks LyricsPlus, Paxsenix (Apple Music), lrcmux and LRCLIB. If you search for lyrics yourself, your browser asks LRCLIB directly.',
+          'To find lyrics, we send the song title, channel name, length and video ID to our server, which asks LyricsPlus, Paxsenix (Apple Music), lrcmux and LRCLIB. If you search for lyrics yourself, your browser asks LRCLIB directly, and our server is also asked for word timing with the song and artist names of what LRCLIB found.',
           'If you paste a playlist link, our server reads that public playlist from Spotify, Apple Music or YouTube, and searches YouTube for the songs you add.',
           'Voice search uses the speech recognition of your browser. Depending on the browser, its maker may receive the recording. We only get the words.',
         ],
@@ -103,7 +103,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         title: 'สิ่งที่ห้องแชร์และเก็บไว้',
         body: [
           'เมื่อคุณเข้าห้อง คนในห้องจะเห็นชื่อเล่น รหัสสุ่มกับรูปที่สร้างขึ้นสำหรับครั้งนี้ และเห็นว่าเครื่องของคุณเป็นจอหลักหรือรีโมต',
-          'รหัสห้อง คิวเพลงพร้อมชื่อเล่นของคนที่เพิ่มแต่ละเพลง และตำแหน่งที่เล่นอยู่ จะเก็บในฐานข้อมูลของเรา เพื่อให้ห้องยังอยู่เมื่อโหลดหน้าใหม่ ใครที่พิมพ์รหัสห้องก็ดูและแก้ได้ รหัสมีแค่ 4 ตัว จึงไม่ควรใช้ชื่อเล่นที่ไม่อยากให้คนแปลกหน้าเห็น',
+          'รหัสห้อง คิวเพลงพร้อมชื่อเล่นของคนที่เพิ่มแต่ละเพลง ตำแหน่งที่เล่นอยู่ เนื้อเพลงที่มีคนเลือกให้เพลง และการตั้งค่าเล่นเพลงถัดไปอัตโนมัติ จะเก็บในฐานข้อมูลของเรา เพื่อให้ห้องยังอยู่เมื่อโหลดหน้าใหม่ ใครที่พิมพ์รหัสห้องก็ดูและแก้ได้ รหัสมีแค่ 4 ตัว จึงไม่ควรใช้ชื่อเล่นที่ไม่อยากให้คนแปลกหน้าเห็น',
           'ตอนนี้ยังไม่มีการลบห้องที่เก็บไว้โดยอัตโนมัติ คุณเอาเพลงออกจากคิวได้ตลอด หรือแจ้งให้เราลบห้องได้',
         ],
       },
@@ -112,7 +112,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         body: ['เบราว์เซอร์จะเก็บข้อมูลต่อไปนี้ไว้สำหรับเว็บนี้ ข้อมูลในรายการนี้ไม่ได้ส่งมาให้เรา ถ้าล้างข้อมูลเว็บไซต์ในเบราว์เซอร์ก็จะหายไป'],
         list: [
           'ชื่อเล่นและรหัสสุ่ม จนกว่าจะปิดแท็บหรือออกจากห้อง',
-          'การตั้งค่าภาษา เสียง การค้นหา เนื้อเพลง และการตัดเสียงร้อง',
+          'การตั้งค่าภาษา เสียง การค้นหา เนื้อเพลง และการตัดเสียงร้อง รวมถึงวิธีแสดงเนื้อเพลงของเพลงไทยกับเพลงอื่น และการเปิดปิดข้อความแจ้งเรื่องคิว',
           'เพลย์ลิสต์ที่บันทึกไว้ เนื้อเพลงที่เคยโหลด และจังหวะเนื้อเพลงที่คุณปรับ',
         ],
       },
@@ -120,7 +120,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         title: 'การค้นหา เนื้อเพลง และเพลย์ลิสต์',
         body: [
           'คำที่พิมพ์ค้นหาเพลงจะส่งไปที่เซิร์ฟเวอร์ของเรา แล้วส่งต่อไปที่ YouTube API คำค้นจะอยู่ในบันทึกของเซิร์ฟเวอร์ด้วย แต่ไม่มีชื่อเล่นหรือรหัสห้อง',
-          'ตอนหาเนื้อเพลง เราส่งชื่อเพลง ชื่อช่อง ความยาว และรหัสวิดีโอไปที่เซิร์ฟเวอร์ของเรา แล้วเซิร์ฟเวอร์ไปถาม LyricsPlus, Paxsenix (Apple Music), lrcmux และ LRCLIB ถ้าคุณค้นเนื้อเพลงเอง เบราว์เซอร์จะถาม LRCLIB โดยตรง',
+          'ตอนหาเนื้อเพลง เราส่งชื่อเพลง ชื่อช่อง ความยาว และรหัสวิดีโอไปที่เซิร์ฟเวอร์ของเรา แล้วเซิร์ฟเวอร์ไปถาม LyricsPlus, Paxsenix (Apple Music), lrcmux และ LRCLIB ถ้าคุณค้นเนื้อเพลงเอง เบราว์เซอร์จะถาม LRCLIB โดยตรง และเซิร์ฟเวอร์ของเราจะถูกถามหาจังหวะรายคำด้วย โดยใช้ชื่อเพลงและชื่อศิลปินจากผลที่ LRCLIB พบ',
           'ถ้าคุณวางลิงก์เพลย์ลิสต์ เซิร์ฟเวอร์ของเราจะอ่านเพลย์ลิสต์สาธารณะนั้นจาก Spotify, Apple Music หรือ YouTube แล้วค้นหาเพลงที่คุณเพิ่มใน YouTube',
           'การค้นหาด้วยเสียงใช้ระบบฟังเสียงของเบราว์เซอร์ ผู้พัฒนาเบราว์เซอร์บางรายอาจได้รับเสียงที่บันทึก เราได้เฉพาะข้อความ',
         ],

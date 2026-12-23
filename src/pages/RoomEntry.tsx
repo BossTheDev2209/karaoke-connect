@@ -1,9 +1,10 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, Mic2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { StageBackground } from '@/components/StageBackground';
+import { Mascot } from '@/components/Mascot';
 import { generateRoomCode, isValidRoomCode } from '@/lib/roomCode';
 import { roomCodeFromSearch, roleFromSearch } from '@/lib/remoteJoin';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
@@ -15,7 +16,7 @@ interface RoomEntryProps {
   mode: EntryMode;
 }
 
-const fieldClass = 'rounded-xl border-border bg-[hsl(var(--surface))] px-4 aria-[invalid=true]:border-destructive';
+const fieldClass = 'px-4 aria-[invalid=true]:border-destructive';
 
 const RoomEntry = ({ mode }: RoomEntryProps) => {
   const t = useT();
@@ -53,11 +54,11 @@ const RoomEntry = ({ mode }: RoomEntryProps) => {
       <main className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col px-6 py-7 sm:px-10 sm:py-9">
         <header className="flex items-center justify-between">
           <Link to="/" className="flex min-h-11 items-center gap-2 text-sm font-semibold tracking-tight text-foreground">
-            <Mic2 className="h-4 w-4 text-primary" />
+            <Mascot className="h-8 w-8" />
             KodHard
           </Link>
           <div className="flex items-center gap-1">
-            <Button asChild variant="ghost" size="sm" className="rounded-full text-muted-foreground">
+            <Button asChild variant="ghost" size="sm" className="text-muted-foreground">
               <Link to="/">
                 <ArrowLeft className="h-4 w-4" />
                 {t.back}
@@ -121,7 +122,7 @@ const RoomEntry = ({ mode }: RoomEntryProps) => {
                 )}
               </div>
 
-              <Button type="submit" size="lg" className="mt-8 h-12 rounded-full px-6 text-base">
+              <Button type="submit" size="lg" className="mt-8 px-6 text-base">
                 {mode === 'create' ? t.entry.create : t.entry.join}
                 <ArrowRight className="h-4 w-4" />
               </Button>

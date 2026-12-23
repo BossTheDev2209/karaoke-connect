@@ -3,8 +3,8 @@ import { cn } from '@/lib/utils';
 import { LyricPair } from '@/components/LyricPair';
 import { useLyricPrefs } from '@/hooks/useLyricPrefs';
 import { useRomanized } from '@/hooks/useRomanized';
-import { lineViews, resolveView } from '@/lib/lyricViews';
-import { isThaiSong } from '@/lib/romanChunks';
+import { lineViews, lyricGroup } from '@/lib/lyricViews';
+import { PlainLyrics } from '@/components/PlainLyrics';
 import { BreakDots } from '@/components/BreakDots';
 import { lyricPhase } from '@/lib/lyricBreak';
 import { useT } from '@/lib/i18n';
@@ -14,6 +14,8 @@ interface SingLyricsProps {
   currentLineIndex: number;
   currentTime: number;
   playing: boolean;
+  /** False for lyrics without timing: they are shown to read, not to sweep. */
+  synced?: boolean;
 }
 
 const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyricsProps) => {
@@ -23,7 +25,7 @@ const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyric
   const nextLine = lyrics[currentLineIndex + 1];
   const nextLineStartsIn = nextLine ? nextLine.time - currentTime : null;
   const phase = lyricPhase(lyrics, currentLineIndex, currentTime);
-  const view = resolveView(useLyricPrefs().view, isThaiSong(lyrics));
+  const { view } = useLyricPrefs(lyricGroup(lyrics));
   const { romanized } = useRomanized(lyrics, view !== 'original');
   const show = (line: LyricLine | undefined) => (line ? lineViews(line, undefined, romanized[line.text], view)[0].text : undefined);
 
@@ -35,18 +37,18 @@ const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyric
     const startsIn = firstLine.time - currentTime;
     return (
       <div className="mx-auto flex max-w-[min(94cqw,90rem)] flex-col items-center gap-[min(1.25rem,2.5cqh)] px-6 text-center">
-        <p className="text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-white/45">
+        <p className="text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-stage-faint">
           {t.lyricsPanel.getReady}
         </p>
-        {phase.kind === 'break' && <BreakDots progress={phase.progress} className="text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] text-white" />}
-        <p className="text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] font-semibold leading-[1.45] text-white/70 [text-wrap:balance]">
+        {phase.kind === 'break' && <BreakDots progress={phase.progress} className="text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] text-stage-text" />}
+        <p className="text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] font-semibold leading-[1.45] text-stage-dim [text-wrap:balance]">
           {show(firstLine)}
         </p>
         <div className="min-h-14">
           {phase.kind === 'line' && startsIn > 0 && startsIn <= 3 && (
             <div className="mt-4 flex justify-center gap-2" aria-label={t.lyricsPanel.firstSoon}>
               {[3, 2, 1].map((second) => (
-                <span key={second} className={cn('h-1.5 w-1.5 rounded-full', startsIn <= second ? 'bg-primary' : 'bg-white/20')} />
+                <span key={second} className={cn('h-1.5 w-1.5 rounded-full', startsIn <= second ? 'bg-primary' : 'bg-wash-strong')} />
               ))}
             </div>
           )}
@@ -56,7 +58,7 @@ const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyric
   }
 
   if (!activeLine) {
-    return <p className="text-center text-lg text-white/45">{t.lyricsPanel.noTimed}</p>;
+    return <p className="text-center text-lg text-stage-faint">{t.lyricsPanel.noTimed}</p>;
   }
 
   if (phase.kind === 'over') return null;
@@ -64,29 +66,29 @@ const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyric
   if (phase.kind === 'break') {
     return (
       <div className="mx-auto flex max-w-[min(94cqw,90rem)] flex-col items-center gap-[min(1.25rem,2.5cqh)] px-6 text-center">
-        <p className="text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-white/40">{show(activeLine)}</p>
-        <BreakDots progress={phase.progress} className="py-4 text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] text-white" />
-        <p className="min-h-14 text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-white/45">{show(nextLine)}</p>
+        <p className="text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-stage-faint">{show(activeLine)}</p>
+        <BreakDots progress={phase.progress} className="py-4 text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] text-stage-text" />
+        <p className="min-h-14 text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-stage-faint">{show(nextLine)}</p>
       </div>
     );
   }
 
   return (
     <div className="mx-auto flex max-w-[min(94cqw,90rem)] flex-col items-center gap-[min(1.25rem,2.5cqh)] px-6 text-center">
-      <p className="text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-white/40">
+      <p className="text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-stage-faint">
         {show(previousLine) ?? ' '}
       </p>
       <div key={currentLineIndex} className="animate-lyric-enter w-full text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] font-bold leading-[1.5]">
         <LyricPair lines={lineViews(activeLine, nextLine?.time, romanized[activeLine.text], view)} time={currentTime} playing={playing} />
       </div>
       <div className="min-h-14">
-        <p key={currentLineIndex} className="animate-lyric-enter text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-white/45">
+        <p key={currentLineIndex} className="animate-lyric-enter text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-stage-faint">
           {show(nextLine) ?? ' '}
         </p>
         {nextLineStartsIn !== null && nextLineStartsIn > 0 && nextLineStartsIn <= 3 && (
           <div className="mt-4 flex justify-center gap-2" aria-label={t.lyricsPanel.nextSoon}>
             {[3, 2, 1].map((second) => (
-              <span key={second} className={cn('h-1.5 w-1.5 rounded-full', nextLineStartsIn <= second ? 'bg-primary' : 'bg-white/20')} />
+              <span key={second} className={cn('h-1.5 w-1.5 rounded-full', nextLineStartsIn <= second ? 'bg-primary' : 'bg-wash-strong')} />
             ))}
           </div>
         )}
@@ -96,8 +98,13 @@ const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyric
 };
 
 /** Big lyrics, sized to the stage they are on rather than to the window. */
-export const SingLyrics = (props: SingLyricsProps) => (
+export const SingLyrics = ({ synced = true, ...props }: SingLyricsProps) => (
   <div className="flex h-full w-full flex-col items-center justify-center overflow-hidden pt-10 [container-type:size]">
-    <SingLines {...props} />
+    {!synced && props.lyrics.length ? (
+      // room on top for the stage's own buttons
+      <div className="min-h-0 w-full flex-1 pb-4 pt-4"><PlainLyrics lyrics={props.lyrics} big /></div>
+    ) : (
+      <SingLines {...props} />
+    )}
   </div>
 );
