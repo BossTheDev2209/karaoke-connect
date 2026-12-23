@@ -131,6 +131,10 @@
   @keyframes kh-pop { from { opacity: 0; transform: scale(0.6) rotate(-8deg); } 30% { opacity: 1; } }
   @keyframes kh-rise { from { opacity: 0; transform: translateY(8px); } }
 
+  /* The mascot's fingers: a finger that folds comes to the front once its tip has passed the knuckles. */
+  .hand-line { transition: d 560ms cubic-bezier(0.45, 0, 0.35, 1.12); }
+  .hand-front { transition: opacity 60ms linear 270ms; }
+
   /* Lyric animations */
   .animate-lyric-enter {
     animation: lyric-enter 260ms cubic-bezier(0.2, 0.8, 0.2, 1);

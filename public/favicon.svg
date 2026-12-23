@@ -1,33 +1,48 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" stroke-linecap="round" stroke-linejoin="round">
 <style>@media (max-width:23px){.face{display:none}}</style>
 <g>
-<path d="M27 45C21 39 15 29 12.5 17" fill="none" stroke="#fff" stroke-width="21"></path>
-<path d="M31 37L31 30" fill="none" stroke="#fff" stroke-width="19"></path>
-<path d="M41 38L43 33" fill="none" stroke="#fff" stroke-width="19"></path>
-<path d="M45 43L50 41" fill="none" stroke="#fff" stroke-width="19"></path>
-<path d="M19 38C19 31 25 28 32 29C43 30 54 34 55 43C55 52 48 59 40 59.5C33 60 28 57 25 52C22 48 19 44 19 38Z" fill="#fff" stroke="#fff" stroke-width="9"></path></g>
+<path d="M27 49C21 42 16 31 13.5 19" fill="none" stroke="#fff" stroke-width="20.5"></path>
+<path d="M28.5 31.5L29 38" fill="none" stroke="#fff" stroke-width="18"></path>
+<path d="M36 30L36 37.5" fill="none" stroke="#fff" stroke-width="18.5"></path>
+<path d="M43.5 31.5L42.8 38.5" fill="none" stroke="#fff" stroke-width="18"></path>
+<path d="M50 36L48.5 41.5" fill="none" stroke="#fff" stroke-width="17"></path>
+<path d="M20 43C20 36 25 33 31 33C41 32 53 35 54 44C55 52.5 48 59.2 38 59.2C28 59.2 20 53 20 43Z" fill="#fff" stroke="#fff" stroke-width="9"></path></g>
 <g>
-<path d="M27 45C21 39 15 29 12.5 17" fill="none" stroke="#170c0f" stroke-width="16.5"></path>
-<path d="M31 37L31 30" fill="none" stroke="#170c0f" stroke-width="14.5"></path>
-<path d="M41 38L43 33" fill="none" stroke="#170c0f" stroke-width="14.5"></path>
-<path d="M45 43L50 41" fill="none" stroke="#170c0f" stroke-width="14.5"></path>
-<path d="M19 38C19 31 25 28 32 29C43 30 54 34 55 43C55 52 48 59 40 59.5C33 60 28 57 25 52C22 48 19 44 19 38Z" fill="#170c0f" stroke="#170c0f" stroke-width="4.5"></path></g>
+<path d="M27 49C21 42 16 31 13.5 19" fill="none" stroke="#170c0f" stroke-width="16"></path>
+<path d="M28.5 31.5L29 38" fill="none" stroke="#170c0f" stroke-width="13.5"></path>
+<path d="M36 30L36 37.5" fill="none" stroke="#170c0f" stroke-width="14"></path>
+<path d="M43.5 31.5L42.8 38.5" fill="none" stroke="#170c0f" stroke-width="13.5"></path>
+<path d="M50 36L48.5 41.5" fill="none" stroke="#170c0f" stroke-width="12.5"></path>
+<path d="M20 43C20 36 25 33 31 33C41 32 53 35 54 44C55 52.5 48 59.2 38 59.2C28 59.2 20 53 20 43Z" fill="#170c0f" stroke="#170c0f" stroke-width="4.5"></path></g>
 <g fill="none">
-<path d="M27 45C21 39 15 29 12.5 17" stroke="#170c0f" stroke-width="16"></path>
-<path d="M27 45C21 39 15 29 12.5 17" stroke="#ffd152" stroke-width="12"></path></g>
+<path d="M27 49C21 42 16 31 13.5 19" stroke="#170c0f" stroke-width="15.5"></path>
+<path d="M27 49C21 42 16 31 13.5 19" stroke="#ffd152" stroke-width="11.5"></path></g>
 <g fill="none">
-<path d="M31 37L31 30" stroke="#170c0f" stroke-width="14"></path>
-<path d="M31 37L31 30" stroke="#ffd152" stroke-width="10"></path></g>
+<path d="M28.5 31.5L29 38" stroke="#170c0f" stroke-width="13"></path>
+<path d="M28.5 31.5L29 38" stroke="#ffd152" stroke-width="9"></path></g>
 <g fill="none">
-<path d="M41 38L43 33" stroke="#170c0f" stroke-width="14"></path>
-<path d="M41 38L43 33" stroke="#ffd152" stroke-width="10"></path></g>
+<path d="M36 30L36 37.5" stroke="#170c0f" stroke-width="13.5"></path>
+<path d="M36 30L36 37.5" stroke="#ffd152" stroke-width="9.5"></path></g>
 <g fill="none">
-<path d="M45 43L50 41" stroke="#170c0f" stroke-width="14"></path>
-<path d="M45 43L50 41" stroke="#ffd152" stroke-width="10"></path></g>
-<path d="M19 38C19 31 25 28 32 29C43 30 54 34 55 43C55 52 48 59 40 59.5C33 60 28 57 25 52C22 48 19 44 19 38Z" fill="#ffd152"></path>
-<path d="M36.5 30C36 34 34 37 31 39" fill="none" stroke="#170c0f" stroke-width="2.2"></path>
-<path d="M48 35.5C46.5 39 44 42 40.5 43" fill="none" stroke="#170c0f" stroke-width="2.2"></path>
+<path d="M43.5 31.5L42.8 38.5" stroke="#170c0f" stroke-width="13"></path>
+<path d="M43.5 31.5L42.8 38.5" stroke="#ffd152" stroke-width="9"></path></g>
+<g fill="none">
+<path d="M50 36L48.5 41.5" stroke="#170c0f" stroke-width="12"></path>
+<path d="M50 36L48.5 41.5" stroke="#ffd152" stroke-width="8"></path></g>
+<path d="M20 43C20 36 25 33 31 33C41 32 53 35 54 44C55 52.5 48 59.2 38 59.2C28 59.2 20 53 20 43Z" fill="#ffd152"></path>
+<g fill="none">
+<path d="M28.5 31.5L29 38" stroke="#170c0f" stroke-width="13"></path>
+<path d="M28.5 31.5L29 38" stroke="#ffd152" stroke-width="9"></path></g>
+<g fill="none">
+<path d="M36 30L36 37.5" stroke="#170c0f" stroke-width="13.5"></path>
+<path d="M36 30L36 37.5" stroke="#ffd152" stroke-width="9.5"></path></g>
+<g fill="none">
+<path d="M43.5 31.5L42.8 38.5" stroke="#170c0f" stroke-width="13"></path>
+<path d="M43.5 31.5L42.8 38.5" stroke="#ffd152" stroke-width="9"></path></g>
+<g fill="none">
+<path d="M50 36L48.5 41.5" stroke="#170c0f" stroke-width="12"></path>
+<path d="M50 36L48.5 41.5" stroke="#ffd152" stroke-width="8"></path></g>
 <g class="face">
-<circle cx="30.5" cy="45.5" r="2.4" fill="#170c0f"></circle>
-<circle cx="42" cy="47.5" r="2.4" fill="#170c0f"></circle>
-<path d="M32.5 50.5Q36 51 39.5 51.7C39 57.5 33 56.5 32.5 50.5Z" fill="#170c0f" stroke="#170c0f" stroke-width="1.2"></path></g></svg>
+<circle cx="32" cy="48.5" r="2.2" fill="#170c0f"></circle>
+<circle cx="42.5" cy="48.5" r="2.2" fill="#170c0f"></circle>
+<path d="M33.8 52.3Q37.3 53 40.8 52.3C40.6 57.8 34 57.8 33.8 52.3Z" fill="#170c0f" stroke="#170c0f" stroke-width="1.2"></path></g></svg>
