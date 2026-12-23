@@ -3,6 +3,7 @@
 mod navigation;
 mod mpv;
 mod sound;
+mod discord;
 mod dsp;
 mod gpu;
 mod vocals;
@@ -83,6 +84,7 @@ async fn bridge(
     state: tauri::State<'_, std::sync::Arc<mpv::MpvManager>>,
     vocals: tauri::State<'_, vocals::Vocals>,
     clips: tauri::State<'_, std::sync::Arc<video::Clips>>,
+    discord: tauri::State<'_, discord::Discord>,
     path: String,
     body: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
@@ -96,6 +98,9 @@ async fn bridge(
     if path == "/youtube" {
         return clips.youtube(&body);
     }
+    if path == "/discord" {
+        return discord.handle(&body);
+    }
     if path == "/video" {
         return clips.handle(&body).await;
     }
@@ -105,6 +110,7 @@ async fn bridge(
     let mut reply = mpv::handle(&state, &path, body).await?;
     if let (true, Some(o), serde_json::Value::Object(f)) = (path == "/health", reply.as_object_mut(), vocals::Vocals::features()) {
         o.extend(f);
+        o.insert("discord".into(), discord::offered().into());
     }
     Ok(reply)
 }
@@ -188,6 +194,7 @@ fn main() {
             let playable = vocals.playable_fn();
             tauri::async_runtime::block_on(async { vocals.start() }); // loads the model now if vocal removal is on
             app.manage(vocals);
+            app.manage(tauri::async_runtime::block_on(async { discord::Discord::start() }));
             app.manage(report::Report { mpv: find_binary("mpv.exe"), ytdlp: ytdlp.clone(), log: instrumentals.join(vocals::LOG_FILE) });
             let mut player = mpv::MpvManager::new(
                 find_binary("mpv.exe"),
