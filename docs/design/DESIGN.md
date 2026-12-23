@@ -45,6 +45,7 @@ Only these. Reduced motion is handled once, in `index.css`.
 |---|---|---|
 | a control pressed | `kh-press` | down 90ms, back 420ms spring |
 | something that wants notice (the count) | `kh-pop` | 420ms spring |
+| the counting hand | `hand-line`, `hand-front` | 560ms, the finger folds down; keep the hand mounted between counts |
 | something that arrives quietly (a notice) | `kh-rise` | 240ms |
 | sheet, dialog, popover, menu | `kh-layer` (already in the primitives) | 240ms |
 | the next lyric line | `animate-lyric-enter` | 260ms |
