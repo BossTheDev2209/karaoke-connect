@@ -49,7 +49,7 @@ export interface LogInfo {
   userAgent: string;
   /** /health asked at the moment of copying; null in a browser. */
   health: { reply: unknown } | { error: string } | null;
-  bridge: { connected: boolean; checked: boolean; active: boolean; exclusive: boolean; vocalsEnabled: boolean; features: object; pitch: number };
+  bridge: { connected: boolean; checked: boolean; active: boolean; exclusive: boolean; vocalsEnabled: boolean; features: object; pitch: number; speakers: string; dolby: boolean; outputChannels: number | null };
   vocals: { supported: boolean; needsUpdate: boolean; enabled: boolean; quality: string; engine: object | null; videoId: string | null; song: object | null; songOnBrowserAudio: boolean };
   /** Reply of the app's /log; only newer apps have it. */
   appReport: { reply: unknown } | { error: string } | null;

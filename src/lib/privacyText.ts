@@ -17,7 +17,7 @@ const LINKS = {
 export const PRIVACY: Record<'en' | 'th', Policy> = {
   en: {
     title: 'Privacy',
-    updated: 'Last updated 23 December 2026',
+    updated: 'Last updated 24 December 2026',
     summary: [
       'KodHard has no accounts, no ads and no analytics.',
       'Your nickname and the songs you add are shared with your room, and a room is open to anyone who has its code.',
@@ -37,7 +37,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         body: ['Your browser keeps the following for this site. Nothing in this list is sent to us. Clearing the site data in your browser removes it.'],
         list: [
           'Your nickname and random ID, until you close the tab or leave the room.',
-          'Language, volume, search, lyric and vocal settings, including how lyrics show for Thai songs and for other songs, and whether queue messages are on.',
+          'Language, volume, speaker, search, lyric and vocal settings, including how lyrics show for Thai songs and for other songs, and whether queue messages are on.',
           'Playlists you saved, lyrics already loaded, and lyric timing you set.',
         ],
       },
@@ -92,7 +92,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
   },
   th: {
     title: 'ความเป็นส่วนตัว',
-    updated: 'แก้ไขล่าสุด 23 ธันวาคม 2026',
+    updated: 'แก้ไขล่าสุด 24 ธันวาคม 2026',
     summary: [
       'KodHard ไม่มีบัญชีผู้ใช้ ไม่มีโฆษณา และไม่มีระบบเก็บสถิติผู้ใช้',
       'ชื่อเล่นและเพลงที่คุณเพิ่มจะเห็นกันทั้งห้อง และใครก็ตามที่มีรหัสห้องเข้ามาได้',
@@ -112,7 +112,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         body: ['เบราว์เซอร์จะเก็บข้อมูลต่อไปนี้ไว้สำหรับเว็บนี้ ข้อมูลในรายการนี้ไม่ได้ส่งมาให้เรา ถ้าล้างข้อมูลเว็บไซต์ในเบราว์เซอร์ก็จะหายไป'],
         list: [
           'ชื่อเล่นและรหัสสุ่ม จนกว่าจะปิดแท็บหรือออกจากห้อง',
-          'การตั้งค่าภาษา เสียง การค้นหา เนื้อเพลง และการตัดเสียงร้อง รวมถึงวิธีแสดงเนื้อเพลงของเพลงไทยกับเพลงอื่น และการเปิดปิดข้อความแจ้งเรื่องคิว',
+          'การตั้งค่าภาษา เสียง ลำโพง การค้นหา เนื้อเพลง และการตัดเสียงร้อง รวมถึงวิธีแสดงเนื้อเพลงของเพลงไทยกับเพลงอื่น และการเปิดปิดข้อความแจ้งเรื่องคิว',
           'เพลย์ลิสต์ที่บันทึกไว้ เนื้อเพลงที่เคยโหลด และจังหวะเนื้อเพลงที่คุณปรับ',
         ],
       },
