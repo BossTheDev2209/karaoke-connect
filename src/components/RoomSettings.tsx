@@ -5,7 +5,8 @@ import type { UseAudioBridge } from '@/hooks/useAudioBridge';
 import type { UseVocalRemoval } from '@/hooks/useVocalRemoval';
 import type { UseYouTubeAccount } from '@/hooks/useYouTubeAccount';
 import { cn } from '@/lib/utils';
-import type { VocalQuality } from '@/lib/vocals';
+import { isBackingTrack, type VocalQuality } from '@/lib/vocals';
+import type { Song } from '@/types/karaoke';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -33,6 +34,9 @@ interface RoomSettingsProps {
   /** Player device only; omit on remotes. */
   audioBridge?: UseAudioBridge;
   vocalRemoval?: UseVocalRemoval;
+  /** The song on stage, and how to correct the guess about its singer. */
+  song?: Song;
+  onHasVocals?: (hasVocals: boolean) => void;
   youtube?: UseYouTubeAccount;
   /** Open at the YouTube account row (from the limit notice). */
   focusYouTube?: boolean;
@@ -44,7 +48,7 @@ interface RoomSettingsProps {
   log: LogSource;
 }
 
-export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, showTrigger = true, audioBridge, vocalRemoval, youtube, focusYouTube = false, pitch = 0, onPitchChange, originals = false, log }) => {
+export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, showTrigger = true, audioBridge, vocalRemoval, song, onHasVocals, youtube, focusYouTube = false, pitch = 0, onPitchChange, originals = false, log }) => {
   const t = useT();
   const { karaokeFilter, setKaraokeFilter } = useTheme();
   const filterMode = originals ? 'vocalsRemoved' : 'normal';
@@ -214,6 +218,11 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                   aria-label={t.settings.toggleVocals}
                 />
               </div>
+              {vocalRemoval.enabled && song && onHasVocals && (
+                <Button variant="outline" size="sm" className="h-auto min-h-9 whitespace-normal py-2 text-left" onClick={() => onHasVocals(isBackingTrack(song))}>
+                  {isBackingTrack(song) ? t.vocals.thisSongHasVocals : t.vocals.thisSongHasNone}
+                </Button>
+              )}
               {qualities.length > 0 && (
                 <div className={cn('space-y-2', !vocalRemoval.enabled && 'opacity-50')}>
                   <div id="vocals-quality-label" className="text-xs text-muted-foreground">{t.settings.quality}</div>

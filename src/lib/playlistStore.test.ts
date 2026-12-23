@@ -3,6 +3,10 @@ import {
   addPlaylist,
   deletePlaylist,
   filterPlaylists,
+  loadPlaylists,
+  rememberFound,
+  saveBlock,
+  TrackItem,
   removeSongFromPlaylist,
   renamePlaylist,
   SavedPlaylist,
@@ -80,6 +84,36 @@ describe('playlistStore pure helpers', () => {
 
     expect(next[0].songs.map((item) => item.id)).toEqual(['s2']);
     expect(next[0].updatedAt).toBe(1_700_000_000_000);
+  });
+
+  const track = (id: string, title = id): TrackItem => ({ id, title, artist: 'a', durationSec: 200 });
+  const link = 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M';
+
+  it('refreshes the block of the same link, keeping its name and what was found', () => {
+    const first = saveBlock([], `${link}?si=one`, 'Hits', [track('1', 'x'), track('2', 'y')]);
+    const found = rememberFound(first.list, first.id, 'karaoke', new Map([['2', song('s')]]));
+    const other: SavedPlaylist = { id: 'p', name: 'Other', createdAt: 1, updatedAt: 1, songs: [] };
+    const next = saveBlock([other, ...found], `${link}?si=two`, 'New name', [track('3', 'y'), track('4', 'z')]);
+
+    expect(next.id).toBe(first.id);
+    expect(next.list.map((p) => p.name)).toEqual(['Hits', 'Other']);
+    expect(next.list[0].songs).toEqual([{ ...track('2', 'y'), found: { karaoke: song('s') } }, track('4', 'z')]);
+  });
+
+  it('loads old playlists and drops only the bad entries', () => {
+    const base = { name: 'n', createdAt: 1, updatedAt: 1 };
+    vi.stubGlobal('localStorage', {
+      getItem: () => JSON.stringify([
+        { ...base, id: 'old', songs: [song('s1')] },
+        null,
+        { id: 'broken' },
+        { ...base, id: 'mixed', songs: [track('t'), { id: 'bad' }, { ...track('u'), found: { karaoke: {} } }] },
+      ]),
+    });
+    expect(loadPlaylists()).toEqual([
+      { ...base, id: 'old', songs: [song('s1')] },
+      { ...base, id: 'mixed', songs: [track('t')] },
+    ]);
   });
 
   it('filters playlists by case-insensitive name query', () => {

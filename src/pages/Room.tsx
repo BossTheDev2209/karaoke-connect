@@ -24,6 +24,7 @@ import { NextSinger, StageAnnouncement, UpNextList } from '@/components/StageSin
 import { SongSearch } from '@/components/SongSearch';
 import { PlayerBar } from '@/components/PlayerBar';
 import { Playlists } from '@/components/Playlists';
+import { Segmented } from '@/components/ui/segmented';
 import { PlaylistImportStatus } from '@/components/PlaylistImportStatus';
 import { UserAvatars } from '@/components/ui/user-avatars';
 import { RoomCodeDisplay } from '@/components/RoomCodeDisplay';
@@ -48,6 +49,7 @@ import {
 } from '@/lib/queuePlayback';
 import { hasOnScreenLyrics } from '@/lib/karaokeVideo';
 import { lyricPhase } from '@/lib/lyricBreak';
+import { clampOffset, forgetLyricOffset, patchSong, readLyricOffset, resolveOffset, syncOffset, writeLyricOffset } from '@/lib/lyricTiming';
 import { parseDurationSec } from '../../supabase/functions/fetch-lyrics/lyricMatch';
 import { StageBackground } from '@/components/StageBackground';
 import { connectionStatus } from '@/lib/connectionStatus';
@@ -320,7 +322,7 @@ const Room = () => {
     const exclusiveArg = audioBridge.features.exclusiveToggle ? audioBridge.exclusive && sharedSongId !== currentSong?.id : undefined;
     if (swap && (bridgeEndedRef.current || (bridgeInstrumentalRef.current === vocalRemoval.ready && (!vocalRemoval.ready || bridgeQualityRef.current === vocalRemoval.quality) && bridgeModeRef.current === exclusiveArg))) return;
     // Another quality is being made: the version playing now stays until the new one can take over.
-    if (swap && bridgeInstrumentalRef.current && vocalRemoval.enabled && !vocalRemoval.ready && bridgeModeRef.current === exclusiveArg) return;
+    if (swap && bridgeInstrumentalRef.current && vocalRemoval.enabled && !vocalRemoval.ready && currentSong.hasVocals !== false && bridgeModeRef.current === exclusiveArg) return;
     const start = sameSong ? bridgeStartRef.current?.time ?? currentTimeRef.current : expectedPosition(playbackState, Date.now());
     bridgeSongIdRef.current = currentSong?.id ?? null;
     if (currentSong) bridgeStartRef.current = { songId: currentSong.id, time: start };
@@ -351,7 +353,7 @@ const Room = () => {
       setPitch(0);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bridgeOn, isReady, currentSong?.id, vocalRemoval.ready, vocalRemoval.hold, vocalRemoval.quality, audioBridge.exclusive, sharedSongId]);
+  }, [bridgeOn, isReady, currentSong?.id, vocalRemoval.ready, vocalRemoval.hold, vocalRemoval.quality, audioBridge.exclusive, sharedSongId, currentSong?.hasVocals]);
 
   // Removal is on but this song is heard with its vocals: the stage says why, without opening settings.
   const silentHold = bridgeOn && vocalRemoval.hold && !(bridgeStatus?.videoId === currentSong?.videoId && bridgeStatus?.timePos != null);
@@ -482,20 +484,82 @@ const Room = () => {
   const { getStatusForSong, getLyricsForSong, refetch: refetchLyrics, applyLyrics } = useLyricsPreload(queue, playbackState.currentSongIndex);
   const preloadedLyrics = currentSong ? getLyricsForSong(currentSong.id) : undefined;
 
-  const { lyrics, currentLineIndex, isLoading: lyricsLoading, error: lyricsError, offset: lyricsOffset, setOffset: setLyricsOffset, isSynced: lyricsSynced, source: lyricsSource } = useLyrics(
+  const updateSong = useCallback((songId: string, patch: Partial<Song>) => {
+    const next = patchSong(latestQueueRef.current.queue, songId, patch);
+    if (!next) return;
+    latestQueueRef.current.queue = next;
+    updateQueue(next);
+  }, [updateQueue]);
+  const setHasVocals = (hasVocals: boolean) => {
+    if (currentSong) updateSong(currentSong.id, { hasVocals });
+  };
+
+  // Lyric timing: the room's value on the song, else what this device remembers for the video.
+  const [offsetDraft, setOffsetDraft] = useState<number | null>(null); // while the slider is held
+  const [, setForgotten] = useState(0);
+  const rememberedOffset = currentSong ? readLyricOffset(currentSong.videoId) : null;
+  const lyricsOffset = offsetDraft ?? resolveOffset(currentSong?.lyricOffset, rememberedOffset);
+  useEffect(() => setOffsetDraft(null), [currentSong?.id, currentSong?.lyricOffset]);
+  const timingSeenRef = useRef<{ id: string; offset?: number }>();
+  // Only the clock hands its memory to the room, and once per song, so two devices cannot fight.
+  const timingFilledRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (!currentSong) return;
+    const { id, videoId, lyricOffset } = currentSong;
+    const seen = timingSeenRef.current;
+    timingSeenRef.current = { id, offset: lyricOffset };
+    if (lyricOffset !== undefined) {
+      timingFilledRef.current.add(id);
+      writeLyricOffset(videoId, lyricOffset);
+    } else if (seen?.id === id && seen.offset !== undefined) {
+      // cleared by someone who chose other lyrics
+      forgetLyricOffset(videoId);
+      setForgotten((n) => n + 1);
+    } else if (isClock && !timingFilledRef.current.has(id)) {
+      timingFilledRef.current.add(id);
+      const remembered = readLyricOffset(videoId);
+      if (remembered !== null) updateSong(id, { lyricOffset: remembered });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSong?.id, currentSong?.lyricOffset, isClock, updateSong]);
+
+  const commitOffset = (offset: number) => {
+    setOffsetDraft(null);
+    if (currentSong) updateSong(currentSong.id, { lyricOffset: clampOffset(offset) });
+  };
+  const syncLine = (lineTime: number) => {
+    const position = role === 'remote' ? expectedPosition(playbackState, Date.now()) : effectiveTime;
+    commitOffset(syncOffset(position, lineTime));
+    toast({ description: strings().lyricsPanel.synced, duration: 3000 });
+  };
+  // A remembered offset belongs to the lyrics it was made for.
+  const clearOffset = () => {
+    if (!currentSong) return;
+    setOffsetDraft(null);
+    forgetLyricOffset(currentSong.videoId);
+    updateSong(currentSong.id, { lyricOffset: undefined });
+  };
+
+  const { lyrics, currentLineIndex, isLoading: lyricsLoading, error: lyricsError, isSynced: lyricsSynced, source: lyricsSource } = useLyrics(
     currentSong?.artist || null,
     currentSong?.title || null,
     effectiveTime,
-    preloadedLyrics
+    preloadedLyrics,
+    lyricsOffset
   );
+  const karaokeHint = lyricsSynced && currentSong?.lyricOffset === undefined && rememberedOffset === null && hasOnScreenLyrics(currentSong);
   // useLyrics subtracts the same offset from the time it is given, so the sweep and the line highlight agree.
   const lyricTime = effectiveTime - lyricsOffset;
   const lyricsInitialSearch = currentSong ? lrclibSearchText(currentSong.title, currentSong.artist) : '';
   const handleLyricsResearch = (o: { provider?: string }) => {
-    if (currentSong) refetchLyrics(currentSong, o);
+    if (!currentSong) return;
+    clearOffset();
+    refetchLyrics(currentSong, o);
   };
   const handlePickLyrics = (track: LrclibTrack) => {
-    if (currentSong) applyLyrics(currentSong, { ...track, source: 'lrclib' });
+    if (!currentSong) return;
+    clearOffset();
+    applyLyrics(currentSong, { ...track, source: 'lrclib' });
   };
   const stageLine = lyricsSynced && currentLineIndex >= 0 ? lyrics[currentLineIndex] : null;
 
@@ -648,11 +712,17 @@ const Room = () => {
     const next = removeSongsFromQueue(q, p.currentSongIndex, songs.map((song) => song.id));
     updateQueue(next.queue, next.playback);
   };
+  const [remoteSheetTab, setRemoteSheetTab] = useState<'search' | 'playlists'>('search');
   const playlistImport = usePlaylistImport({
     karaoke: karaokeFilter[searchOriginals ? 'vocalsRemoved' : 'normal'],
     userId: user?.id ?? '',
     onSongs: appendSongs,
     onUndo: undoImport,
+    // a link pasted in song search saves a block, so show where it went
+    onBlock: () => {
+      setSidebarTab('playlists');
+      setRemoteSheetTab('playlists');
+    },
   });
   const importStatus = (
     <PlaylistImportStatus
@@ -798,41 +868,31 @@ const Room = () => {
   const renderUtilityContent = () => (
     <div className="flex h-full flex-col bg-[hsl(var(--surface))]">
       {/* Search is always pinned to the top of the panel */}
-      <div className="border-b border-white/10 p-4">
+      <div className="px-4 pt-4">
         <SongSearch originals={searchOriginals} onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" onPlaylistLink={playlistImport.start} />
         {importStatus}
       </div>
 
-      {/* Queue / Lyrics / Playlists tabs */}
-      <div className="flex items-center gap-1 px-3 pt-3">
-        <Button
-          variant="ghost"
-          size="sm"
-          className={cn('flex-1 rounded-full', sidebarTab === 'queue' ? 'bg-white/10 text-foreground' : 'text-muted-foreground')}
-          onClick={() => setSidebarTab('queue')}
-        >
-          <ListMusic className="h-3.5 w-3.5" />
-          {t.room.upNext}
-          <span className="ml-1 font-mono text-xs opacity-70">{upcomingCount(queue, playbackState.currentSongIndex)}</span>
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className={cn('flex-1 rounded-full', sidebarTab === 'lyrics' ? 'bg-white/10 text-foreground' : 'text-muted-foreground')}
-          onClick={() => setSidebarTab('lyrics')}
-        >
-          <Captions className="h-3.5 w-3.5" />
-          {t.lyrics}
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className={cn('flex-1 rounded-full', sidebarTab === 'playlists' ? 'bg-white/10 text-foreground' : 'text-muted-foreground')}
-          onClick={() => setSidebarTab('playlists')}
-        >
-          <Library className="h-3.5 w-3.5" />
-          {t.playlists}
-        </Button>
+      <div className="shrink-0 px-4 pt-3">
+        <Segmented<'queue' | 'lyrics' | 'playlists'>
+          label={t.room.panel}
+          value={sidebarTab}
+          onChange={setSidebarTab}
+          options={[
+            {
+              value: 'queue',
+              label: (
+                <>
+                  <ListMusic className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{t.room.upNext}</span>
+                  <span className="font-mono text-xs opacity-70">{upcomingCount(queue, playbackState.currentSongIndex)}</span>
+                </>
+              ),
+            },
+            { value: 'lyrics', label: <><Captions className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="truncate">{t.lyrics}</span></> },
+            { value: 'playlists', label: <><Library className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="truncate">{t.playlists}</span></> },
+          ]}
+        />
       </div>
 
       {sidebarTab === 'lyrics' ? (
@@ -850,7 +910,10 @@ const Room = () => {
             onPickLyrics={handlePickLyrics}
             initialSearch={lyricsInitialSearch}
             offset={lyricsOffset}
-            onOffsetChange={setLyricsOffset}
+            onOffsetChange={setOffsetDraft}
+            onOffsetCommit={commitOffset}
+            onSync={syncLine}
+            karaokeHint={karaokeHint}
             onSeek={handleSeek}
             areCaptionsEnabled={areCaptionsEnabled}
             hasCaptionsAvailable={hasCaptionsAvailable}
@@ -860,16 +923,11 @@ const Room = () => {
         </div>
       ) : sidebarTab === 'playlists' ? (
         <div className="min-h-0 flex-1 p-4">
-          <Playlists
-            queue={queue}
-            onQueueSongs={appendSongs}
-            onImportLink={playlistImport.start}
-            importing={playlistImport.state.status === 'reading' || playlistImport.state.status === 'adding'}
-          />
+          <Playlists queue={queue} importer={playlistImport} />
         </div>
       ) : (
-        // no top padding: the sticky Now row would let songs show above it
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 scrollbar-karaoke">
+        // the gap is a margin, not padding: songs would show in it above the sticky Now row
+        <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-4 pb-4 scrollbar-karaoke">
           <SongQueue
             queue={queue}
             currentIndex={playbackState.currentSongIndex}
@@ -1068,7 +1126,20 @@ const Room = () => {
               <SheetDescription>{t.remote.addSongHint}</SheetDescription>
             </SheetHeader>
             <div className="flex min-h-0 flex-1 flex-col px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
-              <SongSearch originals={searchOriginals} onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" fill voiceSearch onPlaylistLink={playlistImport.start} />
+              <Segmented<'search' | 'playlists'>
+                label={t.room.addSong}
+                value={remoteSheetTab}
+                onChange={setRemoteSheetTab}
+                options={[{ value: 'search', label: t.search }, { value: 'playlists', label: t.playlists }]}
+                className="mb-3 shrink-0"
+              />
+              {remoteSheetTab === 'search' ? (
+                <SongSearch originals={searchOriginals} onAddSong={handleAddSong} userId={user.id} resultsPlacement="inline" fill voiceSearch onPlaylistLink={playlistImport.start} />
+              ) : (
+                <div className="min-h-0 flex-1">
+                  <Playlists queue={queue} importer={playlistImport} />
+                </div>
+              )}
               {importStatus}
             </div>
           </SheetContent>
@@ -1093,13 +1164,16 @@ const Room = () => {
             onPickLyrics={handlePickLyrics}
             initialSearch={lyricsInitialSearch}
               offset={lyricsOffset}
-              onOffsetChange={setLyricsOffset}
+              onOffsetChange={setOffsetDraft}
+              onOffsetCommit={commitOffset}
+              onSync={syncLine}
+              karaokeHint={karaokeHint}
               onSeek={handleSeek}
             />
           </SheetContent>
         </Sheet>
 
-        <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} pitch={pitch} onPitchChange={handlePitch} originals={searchOriginals} log={logSource} />
+        <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} pitch={pitch} onPitchChange={handlePitch} originals={searchOriginals} log={logSource} song={currentSong} onHasVocals={setHasVocals} />
       </div>
     );
   }
@@ -1355,7 +1429,7 @@ const Room = () => {
         {t.room.addSong}
       </Button>
 
-      <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} youtube={youtube} focusYouTube={focusYouTube} pitch={pitch} onPitchChange={handlePitch} originals={searchOriginals} log={logSource} />
+      <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} youtube={youtube} focusYouTube={focusYouTube} pitch={pitch} onPitchChange={handlePitch} originals={searchOriginals} log={logSource} song={currentSong} onHasVocals={setHasVocals} />
     </div>
   );
 };

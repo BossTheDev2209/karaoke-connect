@@ -2,7 +2,8 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { parsePlaylistLink } from "./link.ts";
 import { parseApplePage, parseSpotifyEmbed, type ImportTrack } from "./sources.ts";
 import { rankKaraoke, rankSongs, type VideoCandidate } from "./match.ts";
-import { searchSongs, searchVideos } from "./innertube.ts";
+import { searchSongs, searchVideos, seconds } from "./innertube.ts";
+import { sanitizeYouTubeMeta } from "../fetch-lyrics/lyricMatch.ts";
 import { filterEmbeddableVideoDetails, formatDuration } from "../youtube-search/videoSearchParams.ts";
 
 const corsHeaders = {
@@ -12,6 +13,8 @@ const corsHeaders = {
 
 const PAGE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
 const TIMEOUT_MS = 10000;
+// One official search costs 100 of the 10,000 daily units that song search lives on too, so only a few picked songs may use it.
+const MAX_OFFICIAL = 3;
 
 // deno-lint-ignore no-explicit-any
 type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -128,33 +131,63 @@ async function youtubePlaylist(id: string): Promise<Response> {
 }
 
 async function matchTracks(tracks: ImportTrack[], karaoke: boolean): Promise<Response> {
-  const originals = (t: ImportTrack) => searchSongs(`${t.title} ${t.artist}`).then((found) => rankSongs(t, found));
-  const karaokes = (t: ImportTrack) => searchVideos(`${t.title} ${t.artist} karaoke`).then((found) => rankKaraoke(t, found));
+  // YouTube's web search stops answering a server that asks a lot, for minutes or longer.
+  // One budget for both passes below; a song it does not reach is reported as unanswered.
+  let official = tracks.length <= MAX_OFFICIAL ? MAX_OFFICIAL : 0;
+  const originals = async (t: ImportTrack) => {
+    const query = `${t.title} ${t.artist}`;
+    return rankSongs(t, await searchSongs(query).catch(async (err) => {
+      if (official-- <= 0) throw err;
+      // Upload titles carry the artist and "Official Video"; the ranking expects the bare names YouTube Music gives.
+      return (await officialSearch(query)).map((v) => {
+        const meta = sanitizeYouTubeMeta(v.title, v.channelTitle);
+        return { ...v, title: meta.title, channelTitle: meta.artist || v.channelTitle };
+      });
+    }));
+  };
+  const karaokes = async (t: ImportTrack) => {
+    const query = `${t.title} ${t.artist} karaoke`;
+    return rankKaraoke(t, await searchVideos(query).catch((err) => {
+      if (official-- <= 0) throw err;
+      return officialSearch(query);
+    }));
+  };
 
   const first = await playable(tracks, karaoke ? karaokes : originals);
-  let failed = first.failed;
-  const songs = first.songs;
+  const { songs, unanswered } = first;
   // No karaoke version, or none that may be embedded: the original is better than skipping the song.
   const missing = karaoke ? tracks.flatMap((_, i) => (songs[i] ? [] : [i])) : [];
   if (missing.length) {
     const second = await playable(missing.map((i) => tracks[i]), originals);
-    second.songs.forEach((song, n) => { songs[missing[n]] = song; });
-    failed = second.failed;
+    second.songs.forEach((song, n) => {
+      songs[missing[n]] = song;
+      unanswered[missing[n]] = second.unanswered[n];
+    });
   }
-  if (failed && !songs.some(Boolean)) return fail('unavailable');
+  if (unanswered.every(Boolean)) return fail('unavailable');
   console.log(`playlist-import: matched ${songs.filter(Boolean).length} of ${tracks.length} tracks`);
-  return json({ songs });
+  // Not the same as a song that does not exist: these are worth asking for again.
+  return json({ songs, unanswered: tracks.flatMap((_, i) => (unanswered[i] ? [i] : [])) });
 }
 
-/** The best embeddable video per track, null when there is none. `failed` means no search got through. */
+/** The best embeddable video per track, null when there is none, and which searches got no answer. */
 async function playable(tracks: ImportTrack[], find: (t: ImportTrack) => Promise<VideoCandidate[]>) {
   const settled = await Promise.allSettled(tracks.map(find));
+  const failures = settled.flatMap((s) => (s.status === 'rejected' ? [s.reason as Error] : []));
+  if (failures.length) console.error(`playlist-import: ${failures.length} of ${tracks.length} searches failed: ${failures[0].name}`);
   const candidates = settled.map((s) => (s.status === 'fulfilled' ? s.value : []));
   const details = await videoDetails([...new Set(candidates.flat().map((c) => c.videoId))], youtubeKey());
   return {
-    failed: settled.every((s) => s.status === 'rejected'),
+    unanswered: settled.map((s) => s.status === 'rejected'),
     songs: candidates.map((list) => list.map((c) => details.get(c.videoId)).find((s) => !!s) ?? null),
   };
+}
+
+async function officialSearch(q: string): Promise<VideoCandidate[]> {
+  const key = youtubeKey();
+  const r = await dataApi('search', { part: 'id', type: 'video', videoEmbeddable: 'true', maxResults: '10', q }, key);
+  const details = await videoDetails((r.items ?? []).flatMap((it: Json) => it.id?.videoId ?? []), key);
+  return [...details.values()].map((v) => ({ videoId: v.videoId, title: v.title, channelTitle: v.channelTitle, durationSec: seconds(v.duration) }));
 }
 
 async function dataApi(resource: string, params: Record<string, string>, key: string): Promise<Json> {

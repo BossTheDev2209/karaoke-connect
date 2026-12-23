@@ -1,11 +1,12 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { LyricLine } from '@/types/karaoke';
 import { cn } from '@/lib/utils';
-import { ChevronDown, Languages, List, Music, Subtitles, Undo2 } from 'lucide-react';
+import { ChevronDown, Crosshair, Languages, List, Minus, Music, Plus, SlidersHorizontal, Subtitles, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { KaraokeLine } from '@/components/KaraokeLine';
 import { BreakDots } from '@/components/BreakDots';
 import { lyricPhase } from '@/lib/lyricBreak';
+import { MAX_LYRIC_OFFSET } from '@/lib/lyricTiming';
 import { Slider } from '@/components/ui/slider';
 import { LyricsSearchPopover, type LyricsSearchProps } from '@/components/LyricsSearchPopover';
 import {
@@ -28,6 +29,9 @@ import { LYRIC_VIEWS, lineViews, resolveView, type LyricView } from '@/lib/lyric
 import { canRomanize, isThaiSong } from '@/lib/romanChunks';
 import { useT } from '@/lib/i18n';
 
+// The slider covers minutes, so the fine setting has buttons.
+const STEP_SEC = 0.5;
+
 interface LyricsDisplayProps extends Partial<LyricsSearchProps> {
   lyrics: LyricLine[];
   currentLineIndex: number;
@@ -37,7 +41,13 @@ interface LyricsDisplayProps extends Partial<LyricsSearchProps> {
   isSynced?: boolean;
   source?: string | null;
   offset?: number;
+  /** While the slider is held: this device only. */
   onOffsetChange?: (offset: number) => void;
+  /** The chosen value, for the room. */
+  onOffsetCommit?: (offset: number) => void;
+  /** Sync mode: the tapped line is being sung now. */
+  onSync?: (lineTime: number) => void;
+  karaokeHint?: boolean;
   onSeek?: (time: number) => void;
   playing?: boolean;
   areCaptionsEnabled?: boolean;
@@ -95,6 +105,9 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   source = null,
   offset = 0,
   onOffsetChange,
+  onOffsetCommit,
+  onSync,
+  karaokeHint = false,
   onSeek,
   playing = false,
   areCaptionsEnabled = false,
@@ -112,6 +125,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   const hasPlainLyrics = !isSynced;
   const providerLabel = source ? (PROVIDER_LABELS[source] ?? source) : null;
   const [timingOpen, setTimingOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [focusIndex, setFocusIndex] = useState<number | null>(null);
   // Where playback was before the last jump, so an accidental one can be taken back.
   const [jump, setJump] = useState<{ from: number; at: number } | null>(null);
@@ -128,7 +142,22 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
     setFocusIndex(null);
     setJump(null);
     setTimingOpen(false);
+    setSyncing(false);
   }, [lyrics]);
+
+  // Capture on window, so Escape leaves Sync mode without also closing the sheet around the panel.
+  // The sheet's own window listener yields to data-results-open, set on the panel below (sheet.tsx).
+  useEffect(() => {
+    if (!syncing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setSyncing(false);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [syncing]);
 
   useEffect(() => {
     if (!jump) return;
@@ -137,6 +166,8 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   }, [jump]);
 
   useEffect(() => {
+    // In Sync mode the list holds still under the finger.
+    if (syncing) return;
     if (activeLineRef.current && containerRef.current) {
       const container = containerRef.current;
       const activeLine = activeLineRef.current;
@@ -152,13 +183,20 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
     }
     // Seeking back into the intro has no active line to follow.
     if (currentLineIndex < 0) containerRef.current?.scrollTo({ top: 0 });
-  }, [currentLineIndex]);
+  }, [currentLineIndex, syncing]);
 
 
   const tabStop = focusIndex ?? Math.max(0, currentLineIndex);
   const jumpTo = (index: number) => {
     const line = lyrics[index];
     setFocusIndex(index);
+    if (syncing) {
+      if (!Number.isFinite(line.time)) return;
+      setSyncing(false);
+      setJump(null);
+      onSync?.(line.time);
+      return;
+    }
     if (!onSeek || !Number.isFinite(line.time)) return;
     // `currentTime` is lyric time; the player's position includes the offset.
     setJump({ from: currentTime + offset, at: Date.now() });
@@ -183,10 +221,10 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   const viewMenu = romanizable && (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className="rounded-full bg-background/30 px-2.5 text-xs" aria-label={t.lyricsPanel.display}>
-          <Languages className="mr-1 h-3.5 w-3.5" />
+        <Button variant="ghost" size="sm" className="rounded-full px-2.5 text-xs text-muted-foreground" aria-label={t.lyricsPanel.display}>
+          <Languages className="h-3.5 w-3.5" />
           {t.lyricsPanel.viewShort[view]}
-          <ChevronDown className="ml-1 h-3 w-3" />
+          <ChevronDown className="h-3 w-3" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="z-[70]">
@@ -248,10 +286,11 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   }
 
   return (
-    <div className="relative flex h-full flex-col overflow-hidden">
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 pb-3">
+    // data-results-open: a sheet around the panel leaves Escape to whatever carries it (sheet.tsx).
+    <div className="relative flex h-full flex-col overflow-hidden" data-results-open={syncing || undefined}>
+      <div className="flex flex-wrap items-center gap-x-1 border-b border-border/60 pb-1">
         {providerLabel && (() => {
-          const badgeClass = 'mr-auto rounded-full bg-white/5 px-2.5 py-1 text-xs text-muted-foreground';
+          const badgeClass = 'mr-auto min-h-11 rounded-full px-1 text-xs text-muted-foreground';
           return onResearch ? (
             <LyricsSearchPopover onResearch={onResearch} onPickLyrics={onPickLyrics} initialSearch={initialSearch}>
               <button type="button" className={cn(badgeClass, 'transition-colors hover:text-foreground')} title={t.lyricsPanel.searchAgain}>
@@ -262,56 +301,6 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
             <span className={badgeClass}>{t.lyricsPanel.source(providerLabel)}</span>
           );
         })()}
-
-        {onOffsetChange && isSynced && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="rounded-full px-2.5 text-xs text-muted-foreground"
-            aria-expanded={timingOpen}
-            onClick={() => setTimingOpen((open) => !open)}
-          >
-            {t.lyricsPanel.adjust}
-            {offset !== 0 && <span className="ml-1 tabular-nums text-foreground">{t.lyricsPanel.seconds(`${offset > 0 ? '+' : ''}${offset.toFixed(1)}`)}</span>}
-            <ChevronDown className={cn('ml-1 h-3 w-3 transition-transform', timingOpen && 'rotate-180')} />
-          </Button>
-        )}
-        {onOffsetChange && isSynced && timingOpen && (
-          <div className="order-last w-full pt-3">
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-xs font-medium text-foreground">{t.lyricsPanel.timing}</span>
-              {offset !== 0 && (
-                <button
-                  type="button"
-                  onClick={() => onOffsetChange(0)}
-                  className="text-xs font-medium text-primary transition-opacity hover:opacity-70"
-                >
-                  {t.lyricsPanel.reset}
-                </button>
-              )}
-            </div>
-            <p className="mb-2 text-center text-xs text-muted-foreground" aria-live="polite">
-              {offset === 0
-                ? t.lyricsPanel.onTime
-                : offset < 0
-                  ? t.lyricsPanel.linesEarlier(Math.abs(offset).toFixed(1))
-                  : t.lyricsPanel.linesLater(offset.toFixed(1))}
-            </p>
-            <Slider
-              value={[offset]}
-              min={-5}
-              max={5}
-              step={0.1}
-              onValueChange={([value]) => onOffsetChange(value)}
-              aria-label={t.lyricsPanel.timingSlider}
-              getValueText={(value) => (value === 0 ? t.lyricsPanel.onTime : (value < 0 ? t.lyricsPanel.valueEarlier : t.lyricsPanel.valueLater)(Math.abs(value).toFixed(1)))}
-            />
-            <div className="mt-1.5 flex justify-between text-xs uppercase tracking-wide text-muted-foreground">
-              <span>{t.lyricsPanel.earlier}</span>
-              <span>{t.lyricsPanel.later}</span>
-            </div>
-          </div>
-        )}
 
         {hasCaptionsAvailable && onEnableCaptions && onDisableCaptions && (
           <Button
@@ -343,10 +332,10 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
               <Button
                 variant="ghost"
                 size="sm"
-                className="rounded-full bg-background/30 px-2.5 text-xs"
+                className="rounded-full px-2.5 text-xs text-muted-foreground"
                 title={t.lyricsPanel.viewFull}
               >
-                <List className="w-3 h-3 mr-1" />
+                <List className="h-3.5 w-3.5" />
                 {t.lyricsPanel.full}
               </Button>
             </DialogTrigger>
@@ -374,6 +363,13 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
 
       </div>
 
+      {/* Stays mounted so a screen reader hears the hint arrive. */}
+      <p role="status" className={syncing ? 'py-2 text-center text-xs font-medium text-primary' : 'sr-only'}>
+        {syncing ? t.lyricsPanel.syncHint : ''}
+      </p>
+      {!syncing && karaokeHint && onSync && (
+        <p className="py-2 text-center text-xs text-muted-foreground">{t.lyricsPanel.karaokeIntro}</p>
+      )}
 
       {hasPlainLyrics ? (
         <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground gap-2 px-4 text-center">
@@ -384,7 +380,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
       ) : (
         <div
           ref={containerRef}
-          className="scrollbar-hide flex-1 overflow-y-auto px-2 py-4"
+          className="scrollbar-hide relative flex-1 overflow-y-auto px-2 py-4"
         >
           <div className="space-y-1 text-center" role="listbox" aria-label={t.lyricsPanel.lines}>
             {lyrics.map((line, index) => {
@@ -439,6 +435,83 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
             <Undo2 className="mr-1 h-3.5 w-3.5" />
             {t.undo}
           </Button>
+        </div>
+      )}
+      {isSynced && (onSync || onOffsetChange) && (
+        // the timing tools sit together under the lines they move
+        <div className="shrink-0 border-t border-border/60 pt-3">
+          {timingOpen && onOffsetChange && (
+          <div className="pb-3">
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-xs font-medium text-foreground">{t.lyricsPanel.timing}</span>
+              {offset !== 0 && (
+                <button
+                  type="button"
+                  onClick={() => onOffsetCommit?.(0)}
+                  className="text-xs font-medium text-primary transition-opacity hover:opacity-70"
+                >
+                  {t.lyricsPanel.reset}
+                </button>
+              )}
+            </div>
+            <p className="mb-2 text-center text-xs text-muted-foreground" aria-live="polite">
+              {offset === 0
+                ? t.lyricsPanel.onTime
+                : offset < 0
+                  ? t.lyricsPanel.linesEarlier(Math.abs(offset).toFixed(1))
+                  : t.lyricsPanel.linesLater(offset.toFixed(1))}
+            </p>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="icon" className="shrink-0 rounded-xl" aria-label={t.lyricsPanel.stepEarlier} onClick={() => onOffsetCommit?.(offset - STEP_SEC)}>
+                <Minus />
+              </Button>
+              <Slider
+                value={[offset]}
+                min={-MAX_LYRIC_OFFSET}
+                max={MAX_LYRIC_OFFSET}
+                step={0.1}
+                onValueChange={([value]) => onOffsetChange(value)}
+                onValueCommit={([value]) => onOffsetCommit?.(value)}
+                aria-label={t.lyricsPanel.timingSlider}
+                getValueText={(value) => (value === 0 ? t.lyricsPanel.onTime : (value < 0 ? t.lyricsPanel.valueEarlier : t.lyricsPanel.valueLater)(Math.abs(value).toFixed(1)))}
+              />
+              <Button variant="outline" size="icon" className="shrink-0 rounded-xl" aria-label={t.lyricsPanel.stepLater} onClick={() => onOffsetCommit?.(offset + STEP_SEC)}>
+                <Plus />
+              </Button>
+            </div>
+            <div className="mt-1.5 flex justify-between text-xs uppercase tracking-wide text-muted-foreground">
+              <span>{t.lyricsPanel.earlier}</span>
+              <span>{t.lyricsPanel.later}</span>
+            </div>
+          </div>
+        )}
+          <div className="flex gap-2">
+            {onSync && (
+              <Button
+                variant="secondary"
+                className={cn('flex-1 rounded-xl', syncing && 'border-primary bg-primary/10')}
+                aria-pressed={syncing}
+                onClick={() => {
+                  setJump(null);
+                  setSyncing((on) => !on);
+                }}
+              >
+                {!syncing && <Crosshair aria-hidden="true" />}
+                {syncing ? t.lyricsPanel.syncCancel : t.lyricsPanel.sync}
+              </Button>
+            )}
+            {onOffsetChange && (
+              <Button
+                variant="secondary"
+                className="flex-1 rounded-xl"
+                aria-expanded={timingOpen}
+                onClick={() => setTimingOpen((open) => !open)}
+              >
+                <SlidersHorizontal aria-hidden="true" />
+                {offset === 0 ? t.lyricsPanel.timing : <span className="tabular-nums">{t.lyricsPanel.seconds(`${offset > 0 ? '+' : ''}${offset.toFixed(1)}`)}</span>}
+              </Button>
+            )}
+          </div>
         </div>
       )}
     </div>

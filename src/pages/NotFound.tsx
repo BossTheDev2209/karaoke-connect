@@ -18,7 +18,7 @@ const NotFound = () => {
       <StageBackground />
       <main className="max-w-md text-center">
         <Mic2 className="mx-auto mb-6 h-5 w-5 text-primary" />
-        <h1 className="text-4xl font-semibold tracking-[-0.04em] sm:text-5xl">{t.notFound.title}</h1>
+        <h1 className="display-title text-4xl font-semibold sm:text-5xl">{t.notFound.title}</h1>
         <p className="mt-4 text-base text-muted-foreground">
           {t.notFound.body}
         </p>

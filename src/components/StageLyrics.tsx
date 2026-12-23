@@ -31,9 +31,12 @@ export const StageLyrics = ({ lyrics, currentLineIndex, time, playing }: StageLy
         {phase.kind === 'break' ? (
           <BreakDots progress={phase.progress} className="py-3 text-white [filter:drop-shadow(0_0_3px_black)_drop-shadow(0_0_1px_black)]" />
         ) : (
-          <LyricPair lines={lineViews(line, next?.time, romanized[line.text], view)} time={time} playing={playing} />
+          // the key restarts the animation on every line
+          <div key={currentLineIndex} className="animate-lyric-enter">
+            <LyricPair lines={lineViews(line, next?.time, romanized[line.text], view)} time={time} playing={playing} />
+          </div>
         )}
-        <p className={`kl-next mt-[0.35em] text-[0.46em] font-semibold opacity-55 ${nextText?.roman ? 'uppercase' : ''}`}>{nextText?.text ?? ' '}</p>
+        <p key={`next-${currentLineIndex}`} className={`kl-next animate-lyric-enter mt-[0.35em] text-[0.46em] font-semibold opacity-55 ${nextText?.roman ? 'uppercase' : ''}`}>{nextText?.text ?? ' '}</p>
       </div>
     </div>
   );
