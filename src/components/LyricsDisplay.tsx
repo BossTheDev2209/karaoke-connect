@@ -318,11 +318,13 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
         )}
       </div>
 
-      {/* Stays mounted so a screen reader hears the hint arrive. */}
-      <p role="status" className={syncing ? 'py-2 text-center text-xs font-medium text-primary' : 'sr-only'}>
-        {syncing ? t.lyricsPanel.syncHint : ''}
-      </p>
-      {!syncing && karaokeHint && onSync && (
+      {/* Stays mounted so a screen reader hears the hint arrive. It floats: in Sync mode nothing may push the lines. */}
+      <div role="status" className="pointer-events-none relative z-10 flex h-0 shrink-0 justify-center">
+        {syncing && (
+          <p className="kh-rise mt-2 h-fit rounded-full border border-primary bg-surface px-4 py-1.5 text-center text-xs font-medium text-primary shadow-float">{t.lyricsPanel.syncHint}</p>
+        )}
+      </div>
+      {karaokeHint && onSync && (
         <p className="py-2 text-center text-xs text-muted-foreground">{t.lyricsPanel.karaokeIntro}</p>
       )}
 
@@ -340,7 +342,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
             {lyrics.map((line, index) => {
               const isActive = index === currentLineIndex && phase?.kind !== 'break' && phase?.kind !== 'over';
               const isPast = index <= currentLineIndex && !isActive;
-              const dots = phase?.kind === 'break' && <BreakDots progress={phase.progress} playing={playing} className="py-2 text-2xl" />;
+              const dots = !syncing && phase?.kind === 'break' && <BreakDots progress={phase.progress} playing={playing} className="py-2 text-2xl" />;
               const [main, sub] = lineViews(line, lyrics[index + 1]?.time, romanized[line.text], view);
 
               return (
@@ -355,18 +357,19 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                   className={cn(
                     'lyric-line cursor-pointer rounded-control px-2 py-0.5 hover:bg-wash focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                     isActive && 'active',
+                    syncing && '!transform-none',
                     isPast && 'past'
                   )}
                 >
                   {currentLineIndex < 0 && index === 0 && dots}
                   <div>
-                    {isActive ? (
+                    {isActive && !syncing ? (
                       <KaraokeLine text={main.text} words={main.words} time={currentTime} playing={playing} />
                     ) : (
                       <span>{main.text}</span>
                     )}
                   </div>
-                  {isActive && isSynced && nextLineStartsInSec !== null && nextLineStartsInSec <= 3 && nextLineStartsInSec > 0 && (
+                  {isActive && !syncing && isSynced && nextLineStartsInSec !== null && nextLineStartsInSec <= 3 && nextLineStartsInSec > 0 && (
                     <div className="mt-1 flex justify-center gap-1.5" aria-hidden="true">
                       {[3, 2, 1].map((n) => (
                         <span key={n} className={`h-1.5 w-1.5 rounded-full ${nextLineStartsInSec <= n ? 'bg-primary' : 'bg-muted-foreground/40'}`} />
@@ -383,12 +386,15 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
       )}
 
       {jump && (
-        <div role="status" className="flex items-center justify-center gap-2 border-t border-line pt-2 text-xs text-muted-foreground">
-          {t.lyricsPanel.jumped}
-          <Button variant="outline" size="sm" className="rounded-full text-xs" onClick={undoJump}>
-            <Undo2 className="mr-1 h-3.5 w-3.5" />
-            {t.undo}
-          </Button>
+        // floats over the last lines and takes no room, so nothing moves when it comes and goes
+        <div role="status" className="relative z-10 flex h-0 shrink-0 items-end justify-center">
+          <div className="kh-rise mb-2 flex max-w-full items-center gap-2 rounded-full border border-line-strong bg-surface py-1 pl-4 pr-1 text-xs text-foreground shadow-float">
+            {t.lyricsPanel.jumped}
+            <Button variant="outline" size="sm" className="rounded-full text-xs" onClick={undoJump}>
+              <Undo2 className="mr-1 h-3.5 w-3.5" />
+              {t.undo}
+            </Button>
+          </div>
         </div>
       )}
       {isSynced && (onSync || onOffsetChange) && (
@@ -447,6 +453,9 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                 aria-pressed={syncing}
                 onClick={() => {
                   setJump(null);
+                  // Centered at once, then still: a scroll on its way would carry the lines off.
+                  const [list, line] = [containerRef.current, activeLineRef.current];
+                  if (!syncing) list?.scrollTo({ top: line ? line.offsetTop - (list.clientHeight - line.clientHeight) / 2 : 0, behavior: 'instant' });
                   setSyncing((on) => !on);
                 }}
               >

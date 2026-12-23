@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest';
+import { mixMvs, mvScore } from '../../supabase/functions/youtube-search/mvRank';
+
+const v = (videoId: string, title: string, durationSec = 200) => ({ videoId, title, channelTitle: '', durationSec });
+
+describe('mvScore', () => {
+  it.each(['YOASOBI「アイドル」Official Music Video', '[AMV] Oshi no Ko', 'แสงสุดท้าย - bodyslam [OFFICIAL MV]', 'IU M/V', 'Idol EP 1 scene', 'เอ็มวี แสงสุดท้าย'])('likes %s', (t) =>
+    expect(mvScore(v('a', t))).toBe(1));
+  it.each(['Idol (Official Audio)', 'Idol lyrics', 'Idol karaoke', 'Idol MV reaction', 'เนื้อเพลง แสงสุดท้าย'])('puts %s last', (t) =>
+    expect(mvScore(v('a', t))).toBeLessThan(0));
+  it('puts clips under a minute last', () => expect(mvScore(v('a', 'Idol MV', 30))).toBeLessThan(0));
+});
+
+describe('mixMvs', () => {
+  it('takes turns, keeps each video once and moves videos up', () => {
+    const lists = [[v('1', 'Idol MV'), v('2', 'Idol lyrics')], [v('3', 'Idol AMV'), v('1', 'Idol MV')], [v('4', 'Idol')]];
+    expect(mixMvs(lists, 10).map((x) => x.videoId)).toEqual(['1', '3', '4', '2']);
+    expect(mixMvs(lists, 2)).toHaveLength(2);
+    expect(mixMvs([], 5)).toEqual([]);
+  });
+});
