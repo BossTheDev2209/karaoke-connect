@@ -14,7 +14,7 @@ export interface SpeakerTest { speaker: 'FL' | 'FR' | 'FC' | 'LFE' | 'SL' | 'SR'
 /** `outputChannels` (what the device really got) and `speakerTest` are missing on an older app. */
 export interface BridgeStatus { videoId: string | null; timePos: number | null; duration: number | null; paused: boolean; idle: boolean; ended: boolean; outputChannels?: number | null; speakerTest?: SpeakerTest | null }
 /** Reply of `/health`. Every field after `ok` is missing on an older app. */
-export interface BridgeHealth { ok: boolean; vocals?: boolean; exclusiveToggle?: true; video?: true; vocalsMax?: number; vocalQualities?: VocalQuality[]; youtubeSignIn?: boolean; log?: boolean; speakers?: SpeakerMode[]; dolby?: true; speakerTest?: true }
+export interface BridgeHealth { ok: boolean; vocals?: boolean; exclusiveToggle?: true; video?: true; vocalsMax?: number; vocalQualities?: VocalQuality[]; youtubeSignIn?: boolean; log?: boolean; speakers?: SpeakerMode[]; dolby?: true; speakerTest?: true; discord?: boolean }
 /** Direct stream address for the stage's `<video>`; yt-dlp resolved it. */
 export interface ClipAddress { url: string; width: number; height: number }
 
@@ -75,6 +75,8 @@ export const bridge = {
   video: (videoId: string, maxHeight?: number, fresh?: boolean) => bridgeFetch<ClipAddress>('/video', { videoId, ...definedOnly({ maxHeight, fresh }) }),
   /** The app's optional YouTube sign-in; only for apps whose `/health` offers it. The reply is checked by `parseYouTube`. */
   youtube: (action: YouTubeAction) => bridgeFetch<unknown>('/youtube', { action }),
+  /** The song on this PC's Discord profile, null for none; only for apps whose `/health` offers it. No times: paused. */
+  discord: (song: { videoId: string; title: string; artist: string; start?: number; end?: number } | null) => bridgeFetch('/discord', { song }),
   volume: (volume: number, muted: boolean) => bridgeFetch('/volume', { volume, muted }),
   pause: (paused: boolean) => bridgeFetch('/pause', { paused }),
   seek: (time: number) => bridgeFetch('/seek', { time }),

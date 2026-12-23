@@ -12,8 +12,8 @@ const HEALTH_RETRY_MS = 15000;
 const MAX_FAILURES = 3;
 
 /** What the connected app can do. Everything is off (and the defaults apply) until it answers. */
-export interface BridgeFeatures { vocals: boolean; exclusiveToggle: boolean; video: boolean; vocalsMax: number; vocalQualities: VocalQuality[]; youtubeSignIn: boolean; speakers: SpeakerMode[]; dolby: boolean; speakerTest: boolean }
-const NO_FEATURES: BridgeFeatures = { vocals: false, exclusiveToggle: false, video: false, vocalsMax: 5, vocalQualities: [], youtubeSignIn: false, speakers: [], dolby: false, speakerTest: false };
+export interface BridgeFeatures { vocals: boolean; exclusiveToggle: boolean; video: boolean; vocalsMax: number; vocalQualities: VocalQuality[]; youtubeSignIn: boolean; speakers: SpeakerMode[]; dolby: boolean; speakerTest: boolean; discord: boolean }
+const NO_FEATURES: BridgeFeatures = { vocals: false, exclusiveToggle: false, video: false, vocalsMax: 5, vocalQualities: [], youtubeSignIn: false, speakers: [], dolby: false, speakerTest: false, discord: false };
 
 export interface UseAudioBridge {
   /** The player role and the app answered /health. */
@@ -105,7 +105,7 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
             vocalsMax: h.vocalsMax ?? NO_FEATURES.vocalsMax, vocalQualities: h.vocalQualities ?? [],
             youtubeSignIn: h.youtubeSignIn === true,
             speakers: Array.isArray(h.speakers) ? SPEAKER_MODES.filter((m) => h.speakers.includes(m)) : [],
-            dolby: h.dolby === true, speakerTest: h.speakerTest === true,
+            dolby: h.dolby === true, speakerTest: h.speakerTest === true, discord: h.discord === true,
           });
           setError(null);
         }

@@ -14,6 +14,14 @@ export function dedupePresence(state: Record<string, User[]>): User[] {
   return Array.from(byId.values());
 }
 
+/** 4:05, and 1:04:05 from an hour on. A clock that runs behind counts from 0. */
+export function formatElapsed(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const two = (n: number) => String(n).padStart(2, '0');
+  const [h, m, s] = [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60];
+  return h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
+}
+
 // The screen a remote reports on: the clock when it is one of the players, else the first
 // player. Null means nothing in the room plays. `state` is missing for an older player.
 export function pickStage(users: User[], clockId: string | null): { state?: StageState } | null {

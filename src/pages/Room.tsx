@@ -10,6 +10,7 @@ import { useLyricsPreload } from '@/hooks/useLyricsPreload';
 import { useAudioBridge } from '@/hooks/useAudioBridge';
 import { useVocalRemoval } from '@/hooks/useVocalRemoval';
 import { useYouTubeAccount } from '@/hooks/useYouTubeAccount';
+import { useDiscordPresence } from '@/hooks/useDiscordPresence';
 import { appReason, bridge as bridgeApi, clampSemitones, interpolateBridgeTime, isTrackFinished, isTrackLoaded, isTrackStalled, videoNeedsCorrection, desktopApp, soundArgs } from '@/lib/audioBridge';
 import { lrclibSearchText } from '@/lib/lrclib';
 import { initRomanization, containsJapanese } from '@/lib/romanization';
@@ -28,9 +29,11 @@ import { Segmented } from '@/components/ui/segmented';
 import { PlaylistImportStatus } from '@/components/PlaylistImportStatus';
 import { UserAvatars } from '@/components/ui/user-avatars';
 import { RoomCodeDisplay } from '@/components/RoomCodeDisplay';
+import { RoomTimer } from '@/components/RoomTimer';
 import { RoomSettings } from '@/components/RoomSettings';
 import { StageCover } from '@/components/StageCover';
 import { toast } from '@/hooks/use-toast';
+import { YouTubeIcon } from '@/components/YouTubeIcon';
 import { Captions, Ellipsis, Library, ListMusic, Loader2, LogOut, Maximize2, Minimize2, Monitor, Plus, QrCode, RefreshCw, Settings, SkipForward, Smartphone, Subtitles, Volume2, VolumeX, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
@@ -112,7 +115,7 @@ const Room = () => {
   useEffect(() => {
     const stored = sessionStorage.getItem('karaoke_user');
     if (stored) {
-      setUser(JSON.parse(stored));
+      setUser({ joinedAt: Date.now(), ...JSON.parse(stored) });
     } else {
       navigate('/');
     }
@@ -421,7 +424,7 @@ const Room = () => {
         if (s.timePos != null) player.follow(s.timePos);
       } else {
         const buffering = player.getPlayerState?.() === CLIP_STATE.BUFFERING;
-        if (!buffering && s.timePos != null && videoNeedsCorrection(player.getCurrentTime(), s.timePos)) seekTo(s.timePos);
+        if (isReady && !buffering && s.timePos != null && videoNeedsCorrection(player.getCurrentTime(), s.timePos)) seekTo(s.timePos);
       }
     }
     if (isTrackFinished(s, bridgeVideoIdRef.current) && bridgeEndedRef.current !== s.videoId) {
@@ -520,6 +523,8 @@ const Room = () => {
     }, 1000);
     return () => clearInterval(id);
   }, [isClock, role, isReady, testing, playbackState, player, audioSeek]);
+
+  const discord = useDiscordPresence(role === 'player' && audioBridge.features.discord, currentSong, effectiveIsPlaying, effectiveTime, songDuration);
 
   const announcement = stageAnnouncement(queue, playbackState.currentSongIndex, audioTime, songDuration, isPlaying);
 
@@ -639,7 +644,19 @@ const Room = () => {
   const [remoteSearchOpen, setRemoteSearchOpen] = useState(false);
   const [remoteLyricsOpen, setRemoteLyricsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const youtube = useYouTubeAccount(audioBridge, settingsOpen, vocalRemoval.enabled);
+  const youtube = useYouTubeAccount(audioBridge, settingsOpen);
+  // Said once as a message; the pill in the header stays until it is dismissed or over.
+  useEffect(() => {
+    if (!youtube.notice) return;
+    const words = strings().youtube;
+    toast({
+      title: <span className="flex items-center gap-2"><YouTubeIcon />{words.limited}</span>,
+      description: words.limitedHelp,
+      action: (
+        <ToastAction altText={words.signIn} onClick={() => { setFocusYouTube(true); setSettingsOpen(true); }}>{words.signIn}</ToastAction>
+      ),
+    });
+  }, [youtube.notice]);
   const [focusYouTube, setFocusYouTube] = useState(false);
   useEffect(() => { if (!settingsOpen) setFocusYouTube(false); }, [settingsOpen]);
   const [isUpright, setIsUpright] = useState(() => window.matchMedia('(max-width: 1023px) and (orientation: portrait)').matches);
@@ -1223,7 +1240,7 @@ const Room = () => {
           </SheetContent>
         </Sheet>
 
-        <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} pitch={pitch} onPitchChange={handlePitch} originals={searchOriginals} log={logSource} song={currentSong} onHasVocals={setHasVocals} />
+        <RoomSettings discord={discord} open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} pitch={pitch} onPitchChange={handlePitch} originals={searchOriginals} log={logSource} song={currentSong} onHasVocals={setHasVocals} />
       </div>
     );
   }
@@ -1260,10 +1277,12 @@ const Room = () => {
               <p className="mt-2 max-w-[160px] text-center text-xs text-muted-foreground">{t.room.qrHint}</p>
             </PopoverContent>
           </Popover>
+          <span className={cn(youtube.notice && 'hidden sm:block')}><RoomTimer users={users} /></span>
         </div>
         {/* in the header, so it never covers the stage or the lyrics */}
         {youtube.notice && (
           <div role="status" className="mx-2 flex min-w-0 items-center gap-1 rounded-full border border-line bg-surface pl-3 text-xs">
+            <YouTubeIcon className="h-4 w-4" />
             <span className="hidden truncate leading-normal text-muted-foreground sm:block">{t.youtube.limited}</span>
             <Button variant="link" size="sm" className="h-11 shrink-0 px-2 text-xs" onClick={() => { setFocusYouTube(true); setSettingsOpen(true); }}>
               {t.youtube.show}
@@ -1502,7 +1521,7 @@ const Room = () => {
         {t.room.addSong}
       </Button>
 
-      <RoomSettings open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} youtube={youtube} focusYouTube={focusYouTube} pitch={pitch} onPitchChange={handlePitch} originals={searchOriginals} log={logSource} song={currentSong} onHasVocals={setHasVocals} />
+      <RoomSettings discord={discord} open={settingsOpen} onOpenChange={setSettingsOpen} showTrigger={false} audioBridge={role === 'player' ? audioBridge : undefined} vocalRemoval={vocalRemoval} youtube={youtube} focusYouTube={focusYouTube} pitch={pitch} onPitchChange={handlePitch} originals={searchOriginals} log={logSource} song={currentSong} onHasVocals={setHasVocals} />
     </div>
   );
 };

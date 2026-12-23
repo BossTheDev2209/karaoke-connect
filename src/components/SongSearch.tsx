@@ -9,6 +9,8 @@ import { cn } from '@/lib/utils';
 import { strings, useT } from '@/lib/i18n';
 import { useTheme } from '@/contexts/ThemeContext';
 import { toast } from '@/hooks/use-toast';
+import { YouTubeIcon } from '@/components/YouTubeIcon';
+import { isSearchLimit, searchLimitEnds } from '@/lib/searchLimit';
 import { parsePlaylistLink } from '@/lib/playlistImport';
 import { finalTranscriptFromSpeechEvent, type SpeechResultEventLike } from '@/lib/voiceSearch';
 
@@ -72,7 +74,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   const [activeTab, setActiveTab] = useState<SearchTab>('songs');
   const [selectedChannel, setSelectedChannel] = useState<YouTubeChannel | null>(null);
   const [channelVideos, setChannelVideos] = useState<YouTubeSearchResult[]>([]);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [addedVideoIds, setAddedVideoIds] = useState<Set<string>>(() => new Set());
@@ -100,7 +102,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
     const ticket = ++searchRef.current;
     setAddedVideoIds(new Set());
     setIsLoading(true);
-    setError(false);
+    setError(null);
     setHasSearched(true);
     setIsOpen(true);
     setSelectedChannel(null);
@@ -131,7 +133,12 @@ export const SongSearch: React.FC<SongSearchProps> = ({
       console.error('Search error:', err);
       setResults([]);
       setChannels([]);
-      setError(true);
+      const words = strings().songSearch;
+      const limit = await isSearchLimit(err);
+      if (searchRef.current !== ticket) return;
+      const text = limit ? words.limitHelp(searchLimitEnds(Date.now())) : words.failed;
+      setError(text);
+      if (limit) toast({ title: <span className="flex items-center gap-2"><YouTubeIcon />{words.limit}</span>, description: text });
     } finally {
       if (searchRef.current === ticket) setIsLoading(false);
     }
@@ -250,7 +257,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
     setQuery('');
     setResults([]);
     setChannels([]);
-    setError(false);
+    setError(null);
     setHasSearched(false);
     setAddedVideoIds(new Set());
   };
@@ -436,7 +443,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
               </div>
             )}
             {!isLoading && error && (
-              <div className="px-3 py-6 text-center text-sm text-destructive">{t.songSearch.failed}</div>
+              <div className="px-3 py-6 text-center text-sm text-destructive">{error}</div>
             )}
             {!isLoading && !error && hasSearched && !hasResults && (
               <div className="px-3 py-6 text-center text-sm text-muted-foreground">{t.songSearch.noMatches}</div>
