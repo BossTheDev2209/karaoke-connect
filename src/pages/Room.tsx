@@ -31,7 +31,7 @@ import { RoomCodeDisplay } from '@/components/RoomCodeDisplay';
 import { RoomSettings } from '@/components/RoomSettings';
 import { StageCover } from '@/components/StageCover';
 import { toast } from '@/hooks/use-toast';
-import { Captions, Ellipsis, Library, ListMusic, Loader2, LogOut, Maximize2, Minimize2, Monitor, Plus, QrCode, RefreshCw, Settings, Smartphone, Subtitles, Volume2, VolumeX, X } from 'lucide-react';
+import { Captions, Ellipsis, Library, ListMusic, Loader2, LogOut, Maximize2, Minimize2, Monitor, Plus, QrCode, RefreshCw, Settings, SkipForward, Smartphone, Subtitles, Volume2, VolumeX, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { expectedPosition, shouldCorrect } from '@/lib/playbackClock';
@@ -49,7 +49,7 @@ import {
   upcomingCount,
 } from '@/lib/queuePlayback';
 import { hasOnScreenLyrics } from '@/lib/karaokeVideo';
-import { lineCountdown, lyricPhase } from '@/lib/lyricBreak';
+import { introSkip, lineCountdown, lyricPhase } from '@/lib/lyricBreak';
 import { queuePopupsOn } from '@/lib/queuePopups';
 import { HandCount } from '@/components/HandCount';
 import { Mascot } from '@/components/Mascot';
@@ -904,6 +904,7 @@ const Room = () => {
   const lineCount = (stageMode === 'sing' || showStageLyrics) && lyricsSynced
     ? lineCountdown(lyrics, currentLineIndex, lyricTime)
     : null;
+  const skipTo = currentSong && lyricsSynced ? introSkip(lyrics, currentLineIndex, lyricTime) : null;
   const handCount = currentSong && effectiveIsPlaying ? songCount ?? lineCount : null;
 
   if (!user || !code) return null;
@@ -1374,6 +1375,18 @@ const Room = () => {
                 </Button>
                 <SingLyrics lyrics={lyrics} synced={lyricsSynced} currentLineIndex={currentLineIndex} currentTime={lyricTime} playing={effectiveIsPlaying} />
               </div>
+            )}
+
+            {skipTo !== null && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="kh-pop absolute bottom-3 left-3 z-30 rounded-full bg-stage-scrim text-stage-text hover:bg-wash-strong"
+                onClick={() => handleSeek(skipTo + lyricsOffset)}
+              >
+                <SkipForward className="h-4 w-4" />
+                {t.skipIntro}
+              </Button>
             )}
 
             <HandCount count={handCount} kind={songCount !== null ? 'song' : 'line'} />
