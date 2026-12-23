@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
-import { ArrowLeft, Mic2 } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { StageBackground } from '@/components/StageBackground';
+import { Mascot } from '@/components/Mascot';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { SiteFooter } from '@/components/SiteFooter';
 import { PRIVACY } from '@/lib/privacyText';
@@ -24,11 +25,11 @@ const Privacy = () => {
       <div className="mx-auto w-full max-w-3xl px-5 sm:px-10">
         <header className="flex items-center justify-between py-5 sm:py-8">
           <Link to="/" className="flex min-h-11 items-center gap-2 text-base font-semibold text-foreground">
-            <Mic2 className="h-4 w-4 text-primary" />
+            <Mascot className="h-8 w-8" />
             KodHard
           </Link>
           <div className="flex items-center gap-1">
-            <Button asChild variant="ghost" size="sm" className="rounded-full">
+            <Button asChild variant="ghost" size="sm" >
               <Link to="/">
                 <ArrowLeft className="h-4 w-4" />
                 <span className="max-sm:sr-only">{t.back}</span>
@@ -44,7 +45,7 @@ const Privacy = () => {
             {policy.summary.map((line) => <li key={line}>{line}</li>)}
           </ul>
           {policy.sections.map((section) => (
-            <section key={section.title} className="mt-10 border-t border-white/10 pt-8">
+            <section key={section.title} className="mt-10 border-t border-line pt-8">
               <h2 className="text-2xl font-semibold leading-snug md:text-2xl">{section.title}</h2>
               {section.body.map((text) => <p key={text} className="mt-4 leading-7 text-foreground/80">{text}</p>)}
               {section.list && (

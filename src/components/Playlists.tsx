@@ -49,11 +49,11 @@ const BlockRow = React.memo(function BlockRow({ playlistId, item, mode, status, 
   const busy = status === 'busy';
 
   return (
-    <li className="flex items-center gap-2 rounded-lg px-1 py-1.5 hover:bg-white/[0.04]">
+    <li className="flex items-center gap-2 rounded-control px-1 py-1.5 hover:bg-surface-raised">
       {song ? (
-        <img src={song.thumbnail} alt="" className="h-10 w-14 shrink-0 rounded-md object-cover" loading="lazy" decoding="async" />
+        <img src={song.thumbnail} alt="" className="h-10 w-14 shrink-0 rounded-media object-cover" loading="lazy" decoding="async" />
       ) : (
-        <span className="flex h-10 w-14 shrink-0 items-center justify-center rounded-md bg-white/[0.05] text-muted-foreground">
+        <span className="flex h-10 w-14 shrink-0 items-center justify-center rounded-media bg-surface-raised text-muted-foreground">
           <Music className="h-4 w-4" aria-hidden="true" />
         </span>
       )}
@@ -199,11 +199,11 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, importer }) => {
               }}
               placeholder={t.playlist.linkPlaceholder}
               inputMode="url"
-              className="h-11 min-w-0 rounded-xl border-border bg-background/55 text-base md:text-sm"
+              className="h-11 min-w-0 rounded-control border-border bg-background/55 text-base md:text-sm"
               aria-invalid={linkError}
               aria-describedby={linkError ? 'playlist-link-error' : 'playlist-link-hint'}
             />
-            <Button type="submit" variant="secondary" disabled={importing || !link.trim()} className="h-11 shrink-0 rounded-xl">
+            <Button type="submit" variant="secondary" disabled={importing || !link.trim()} className="h-11 shrink-0 rounded-control">
               {t.playlist.addSongs}
             </Button>
           </div>
@@ -223,7 +223,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, importer }) => {
               onChange={(event) => setQuery(event.target.value)}
               placeholder={t.playlist.searchPlaceholder}
               aria-label={t.playlist.searchPlaceholder}
-              className="rounded-xl border-border bg-background/55 pl-10 text-base md:text-sm"
+              className="rounded-control border-border bg-background/55 pl-10 text-base md:text-sm"
               inputMode="search"
               enterKeyHint="search"
             />
@@ -269,13 +269,13 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, importer }) => {
                                 if (event.key === 'Enter') handleRename(playlist.id);
                                 if (event.key === 'Escape') setRenamingId(null);
                               }}
-                              className="h-11 min-w-0 rounded-lg border-border bg-background/55"
+                              className="h-11 min-w-0 rounded-control border-border bg-background/55"
                               autoFocus
                             />
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-11 w-11 shrink-0 rounded-full text-[hsl(var(--success))]"
+                              className="h-11 w-11 shrink-0 rounded-full text-success"
                               onClick={() => handleRename(playlist.id)}
                               aria-label={t.playlist.saveName}
                             >
@@ -361,7 +361,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, importer }) => {
 
                     {expanded && (
                       playlist.songs.length === 0 ? (
-                        <p className="mt-3 rounded-lg bg-white/[0.03] px-3 py-4 text-sm text-muted-foreground">{t.playlist.empty}</p>
+                        <p className="mt-3 rounded-control bg-surface-raised px-3 py-4 text-sm text-muted-foreground">{t.playlist.empty}</p>
                       ) : (
                         // no indent: title and two buttons need the whole width on a phone
                         <ul className="mt-3 space-y-1">
@@ -388,7 +388,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, importer }) => {
       </div>
 
       {queue.length > 0 && (
-        <div className="flex gap-2 border-t border-white/10 pt-3">
+        <div className="flex gap-2 border-t border-line pt-3">
           <Input
             value={newName}
             onChange={(event) => setNewName(event.target.value)}
@@ -397,9 +397,9 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, importer }) => {
             }}
             placeholder={t.playlist.namePlaceholder}
             aria-label={t.playlist.nameLabel}
-            className="h-11 min-w-0 rounded-xl border-border bg-background/55 text-base md:text-sm"
+            className="h-11 min-w-0 rounded-control border-border bg-background/55 text-base md:text-sm"
           />
-          <Button variant="secondary" onClick={handleCreate} className="h-11 shrink-0 rounded-xl">
+          <Button variant="secondary" onClick={handleCreate} className="h-11 shrink-0 rounded-control">
             <Save className="h-4 w-4" />
             {t.playlist.saveQueue}
           </Button>

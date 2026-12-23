@@ -33,11 +33,10 @@ export const RoomCodeDisplay: React.FC<RoomCodeDisplayProps> = ({ code }) => {
         variant="ghost"
         size="icon"
         onClick={handleCopy}
-        className="h-11 w-11"
         aria-label={t.room.copyCode}
       >
         {copied ? (
-          <Check className="w-4 h-4 text-[hsl(var(--success))]" />
+          <Check className="w-4 h-4 text-success" />
         ) : (
           <Copy className="w-4 h-4" />
         )}

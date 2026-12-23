@@ -5,21 +5,21 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium ring-offset-background [transition-property:color,background-color,border-color,transform] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap kh-press rounded-control text-sm font-medium ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "bg-[hsl(var(--primary-action))] text-primary-foreground hover:bg-[hsl(var(--primary-action-hover))]",
+        default: "bg-action text-primary-foreground hover:bg-action-hover",
         destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
-        outline: "border border-[hsl(var(--border))] bg-transparent text-foreground hover:bg-[hsl(var(--surface)/0.6)]",
-        secondary: "border border-[hsl(var(--border))] bg-transparent text-foreground hover:bg-[hsl(var(--surface)/0.6)]",
-        ghost: "text-foreground/70 hover:bg-[hsl(var(--surface)/0.6)] hover:text-foreground",
+        outline: "border border-line bg-transparent text-foreground hover:bg-wash",
+        secondary: "bg-wash text-foreground hover:bg-wash-strong",
+        ghost: "text-foreground/70 hover:bg-wash hover:text-foreground",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
         default: "h-11 px-4 py-2",
-        sm: "h-11 rounded-md px-3",
-        lg: "h-12 rounded-md px-8",
+        sm: "h-11 px-3",
+        lg: "h-12 px-8",
         icon: "h-11 w-11",
       },
     },

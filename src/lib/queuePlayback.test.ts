@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { queueSingerName, removeSongFromQueue, removeSongsFromQueue, singerName } from './queuePlayback';
+import { nextPlayback, queueSingerName, removeSongFromQueue, removeSongsFromQueue, singerName, songCountdown } from './queuePlayback';
 import type { Song } from '@/types/karaoke';
 
 const song = (id: string): Song => ({
@@ -10,6 +10,24 @@ const song = (id: string): Song => ({
   thumbnail: '',
   duration: '3:00',
   addedBy: 'user',
+});
+
+describe('autoplay', () => {
+  const stopped = { isPlaying: true, currentTime: 0, currentSongIndex: 0, lastUpdate: 0, autoNext: false };
+
+  it('stays off through playback changes that do not mention it', () => {
+    expect(nextPlayback([song('a'), song('b')], stopped, { currentSongIndex: 1 }, 1).autoNext).toBe(false);
+  });
+
+  it('counts only the last five seconds before a song that follows by itself', () => {
+    expect(songCountdown(true, true, 94, 100)).toBeNull();
+    expect(songCountdown(true, true, 95, 100)).toBe(5);
+    expect(songCountdown(true, true, 99.5, 100)).toBe(1);
+    expect(songCountdown(true, true, 100, 100)).toBeNull();
+    expect(songCountdown(true, false, 97, 100)).toBeNull();
+    expect(songCountdown(false, true, 97, 100)).toBeNull();
+    expect(songCountdown(true, true, 0, 0)).toBeNull();
+  });
 });
 
 describe('singer names', () => {

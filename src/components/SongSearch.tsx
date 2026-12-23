@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, Plus, X, Loader2, Music, User, ArrowLeft, Mic2, Check, Mic } from 'lucide-react';
+import { Search, Plus, X, Loader2, Music, User, ArrowLeft, Guitar, Check, Mic } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { Button } from '@/components/ui/button';
@@ -318,7 +318,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
       data-search-open={ownsPanel ? '' : undefined}
       data-results-open={showResults ? '' : undefined}
     >
-      <div className={cn(fill && 'sticky top-0 z-10 shrink-0 bg-[hsl(var(--surface))] pb-2')}>
+      <div className={cn(fill && 'sticky top-0 z-10 shrink-0 bg-surface pb-2')}>
         {/* on a phone the field keeps most of the row and the Karaoke switch goes below */}
         <div className={cn('flex gap-2', fill && 'flex-wrap')}>
           <div className={cn('relative min-w-0 flex-1', fill && 'basis-[70%]')}>
@@ -331,7 +331,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
               placeholder={activeTab === 'songs' ? t.songSearch.songsPlaceholder : t.songSearch.artistsPlaceholder}
               enterKeyHint="search"
               inputMode="search"
-              className="h-12 rounded-xl border-border bg-background/60 pl-4 pr-14 text-base md:text-base"
+              className="h-12 rounded-control border-border bg-background/60 pl-4 pr-14 text-base md:text-base"
             />
             <Button
               size="icon"
@@ -350,7 +350,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
               variant={isListening ? 'secondary' : 'outline'}
               size="icon"
               onClick={handleVoiceSearch}
-              className="h-12 w-12 shrink-0 rounded-xl"
+              className="h-12 w-12 shrink-0 rounded-control"
               aria-label={isListening ? t.songSearch.stopVoice : t.songSearch.startVoice}
               aria-pressed={isListening}
               title={isListening ? t.songSearch.stopVoice : t.songSearch.startVoice}
@@ -362,16 +362,16 @@ export const SongSearch: React.FC<SongSearchProps> = ({
             type="button"
             onClick={() => setKaraokeFilter(filterMode, !karaokeOn)}
             aria-pressed={karaokeOn}
-            title={t.songSearch.karaokeHint}
+            title={t.songSearch.instrumentalHint}
             className={cn(
-              'flex h-12 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'flex h-12 shrink-0 items-center gap-1.5 rounded-control border px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               karaokeOn
-                ? 'border-foreground/60 bg-white/10 text-foreground'
+                ? 'border-foreground/60 bg-wash text-foreground'
                 : 'border-border bg-transparent text-muted-foreground hover:text-foreground'
             )}
           >
-            {karaokeOn ? <Check className="h-3.5 w-3.5" /> : <Mic2 className="h-3.5 w-3.5" />}
-            {t.songSearch.karaoke}
+            {karaokeOn ? <Check className="h-3.5 w-3.5" /> : <Guitar className="h-3.5 w-3.5" />}
+            {t.songSearch.instrumental}
           </button>
         </div>
       </div>
@@ -379,7 +379,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
       {showResults && (
         <div className={cn(
           'scrollbar-karaoke z-50 mt-2 overflow-x-hidden overflow-y-auto pr-1',
-          !ownsPanel && 'rounded-xl border border-white/10 bg-[hsl(var(--surface))] shadow-2xl',
+          !ownsPanel && 'rounded-card border border-line bg-surface shadow-float',
           fill || ownsPanel ? 'min-h-0 flex-1' : 'max-h-96',
           resultsPlacement === 'popover' && !fill && 'absolute left-0 right-0 top-full'
         )}>
@@ -447,7 +447,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
                 key={channel.channelId}
                 onClick={() => handleSelectChannel(channel)}
                 className={cn(
-                  'w-full flex items-center gap-3 p-2 rounded-lg transition-colors',
+                  'w-full flex items-center gap-3 p-2 rounded-control transition-colors',
                   'hover:bg-muted/50 text-left group'
                 )}
               >
@@ -483,7 +483,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
                   onClick={() => handleAddSong(result)}
                   aria-label={isAdded ? t.songSearch.addedAgain(result.title) : t.songSearch.add(result.title)}
                   className={cn(
-                    'w-full flex items-center gap-3 p-2 rounded-lg transition-colors',
+                    'w-full flex items-center gap-3 p-2 rounded-control transition-colors',
                     'hover:bg-muted/50 text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring'
                   )}
                 >
@@ -505,12 +505,12 @@ export const SongSearch: React.FC<SongSearchProps> = ({
                       {result.duration}
                     </span>
                     {isAdded ? (
-                      <span className="flex items-center gap-1 text-xs font-semibold text-[hsl(var(--success))]">
+                      <span className="flex items-center gap-1 text-xs font-semibold text-success">
                         <Check className="w-5 h-5" />
                         {t.songSearch.added}
                       </span>
                     ) : (
-                      <Plus className="w-5 h-5 text-[hsl(var(--success))] opacity-60 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none" />
+                      <Plus className="w-5 h-5 text-success opacity-60 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none" />
                     )}
                   </div>
                 </button>

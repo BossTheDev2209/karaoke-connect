@@ -99,7 +99,7 @@ export const UserAvatars = ({
             transition={{ type: "spring", stiffness: 200, damping: 20 }}
           >
             <div
-              className="shrink-0 rounded-full overflow-hidden border-2 border-background bg-muted flex items-center justify-center group-focus-visible:border-[hsl(var(--ring))] group-focus-visible:ring-2 group-focus-visible:ring-[hsl(var(--ring))]"
+              className="shrink-0 rounded-full overflow-hidden border-2 border-background bg-muted flex items-center justify-center group-focus-visible:border-ring group-focus-visible:ring-2 group-focus-visible:ring-ring"
               style={{ width: size, height: size }}
             >
               {isLengthBubble ? (
@@ -129,7 +129,7 @@ export const UserAvatars = ({
                   )}
                   style={{ zIndex: 1000 }}
                 >
-                  <div className="px-2 py-1 rounded-md bg-popover text-popover-foreground text-xs shadow-md border border-border">
+                  <div className="px-2 py-1 rounded-control bg-popover text-popover-foreground text-xs shadow-float border border-border">
                     {user.name}
                   </div>
                 </motion.div>

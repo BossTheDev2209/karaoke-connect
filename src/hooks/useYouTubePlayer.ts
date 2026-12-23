@@ -244,6 +244,7 @@ export const useYouTubePlayer = (
 
             if (playing) {
               setDuration(newPlayer.getDuration());
+              endedHandledRef.current = false; // the same song can end again after a replay
             }
 
             if (ended && !endedHandledRef.current) {

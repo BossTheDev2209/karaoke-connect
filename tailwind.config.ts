@@ -64,14 +64,6 @@ export default {
         /* the video stage: black whatever the theme, with its own text */
         stage: { DEFAULT: "#000", scrim: "rgb(0 0 0 / 0.75)", text: "#fff", dim: "rgb(255 255 255 / 0.7)", faint: "rgb(255 255 255 / 0.45)" },
         sticker: { ink: "hsl(var(--sticker-ink))", edge: "hsl(var(--sticker-edge))", fill: "hsl(var(--sticker-fill))" },
-        neon: {
-          pink: "hsl(var(--neon-pink))",
-          blue: "hsl(var(--neon-blue))",
-          purple: "hsl(var(--neon-purple))",
-          green: "hsl(var(--success))",
-          yellow: "hsl(var(--neon-yellow))",
-          orange: "hsl(var(--neon-orange))",
-        },
       },
       borderRadius: {
         lg: "var(--radius)",
@@ -91,20 +83,10 @@ export default {
           from: { height: "var(--radix-accordion-content-height)" },
           to: { height: "0" },
         },
-        "bounce-speak": {
-          "0%, 100%": { transform: "scale(1)" },
-          "50%": { transform: "scale(1.15)" },
-        },
-        shimmer: {
-          "0%": { backgroundPosition: "-200% 0" },
-          "100%": { backgroundPosition: "200% 0" },
-        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
-        "bounce-speak": "bounce-speak 0.3s ease-in-out infinite",
-        shimmer: "shimmer 2s linear infinite",
       },
     },
   },

@@ -14,11 +14,11 @@ export const StageAnnouncement = ({ announcement, users }: Props & { announcemen
     // as wide as the stage, so the card's text can follow its size (read from a sofa in fullscreen)
     <div role="status" className="pointer-events-none absolute inset-x-0 top-0 z-30 p-2 [container-type:inline-size] sm:p-4">
       {announcement && (
-        <div className="w-fit max-w-[60%] rounded-xl bg-black/75 px-[clamp(0.75rem,1.4cqw,2rem)] py-[clamp(0.375rem,0.7cqw,1rem)] text-white animate-in fade-in motion-reduce:animate-none">
+        <div className="kh-rise w-fit max-w-[60%] rounded-card bg-stage-scrim px-[clamp(0.75rem,1.4cqw,2rem)] py-[clamp(0.375rem,0.7cqw,1rem)] text-stage-text">
           <p className="truncate text-[clamp(0.875rem,2.4cqw,3.5rem)] font-semibold leading-normal">
             {announcement.kind === 'next' ? t.stage.nextUp(name) : t.stage.nowSinging(name)}
           </p>
-          <p className="truncate text-[clamp(0.75rem,1.5cqw,2.25rem)] leading-normal text-white/75">{announcement.song.title}</p>
+          <p className="truncate text-[clamp(0.75rem,1.5cqw,2.25rem)] leading-normal text-stage-dim">{announcement.song.title}</p>
         </div>
       )}
     </div>
@@ -34,7 +34,7 @@ export const UpNextList = ({ songs, users }: Props & { songs: Song[] }) => {
       <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t.queue.next}</h3>
       <ol>
         {songs.map((song) => (
-          <li key={song.id} className="border-b border-white/10 py-2">
+          <li key={song.id} className="border-b border-line py-2">
             <p className="truncate text-sm font-semibold leading-normal">{singerName(song, users)}</p>
             <p className="truncate text-sm leading-normal text-muted-foreground">{song.title}</p>
           </li>
@@ -49,7 +49,7 @@ export const NextSinger = ({ song, users }: Props & { song?: Song }) => {
   const t = useT();
   const name = song && singerName(song, users);
   return (
-    <div className="w-full shrink-0 border-t border-white/10 pt-2 text-center">
+    <div className="w-full shrink-0 border-t border-line pt-2 text-center">
       <p className="truncate text-base font-semibold leading-normal">
         {song ? t.stage.nextUp(name) : t.stage.noneWaiting}
       </p>

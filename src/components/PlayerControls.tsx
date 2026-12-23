@@ -6,7 +6,8 @@ import {
   SkipBack,
   Volume2, 
   VolumeX,
-  RefreshCw
+  RefreshCw,
+  ListEnd
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
@@ -21,6 +22,8 @@ interface PlayerControlsProps {
   duration: number;
   canGoPrevious: boolean;
   canGoNext: boolean;
+  autoNext: boolean;
+  onAutoNextToggle: () => void;
   onPlayPause: () => void;
   onNext: () => void;
   onPrevious: () => void;
@@ -44,6 +47,8 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
   duration,
   canGoPrevious,
   canGoNext,
+  autoNext,
+  onAutoNextToggle,
   onPlayPause,
   onNext,
   onPrevious,
@@ -123,7 +128,9 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
         </div>
 
         {/* center: primary transport, always optically centered */}
-        <div className="flex items-center justify-center gap-2 sm:gap-3">
+        <div className="flex items-center justify-center gap-1 sm:gap-3">
+          {/* as wide as the autoplay button, so play stays in the middle */}
+          <span className="w-11 shrink-0" aria-hidden="true" />
           <Button
             variant="ghost"
             size="icon"
@@ -141,7 +148,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
             disabled={disabled}
             className={cn(
               // quiet, but still the clearest thing among the transport buttons
-              quietPlay ? 'border-white/30 bg-white/15 hover:bg-white/25' : 'shadow-lg shadow-primary/30',
+              quietPlay ? 'border-line-strong bg-wash-strong hover:bg-wash-strong' : 'shadow-float',
               'flex items-center justify-center rounded-full p-0 transition-transform duration-150 ease-out hover:scale-105 active:scale-90 motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100',
               'h-14 w-14',
             )}
@@ -168,6 +175,18 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
             aria-label={t.player.next}
           >
             <SkipForward className="h-5 w-5" />
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onAutoNextToggle}
+            className={cn('h-11 w-11 rounded-full', autoNext ? 'bg-wash text-primary hover:text-primary' : 'text-muted-foreground')}
+            aria-pressed={autoNext}
+            aria-label={t.player.autoNext}
+            title={t.player.autoNext}
+          >
+            <ListEnd className="h-5 w-5" />
           </Button>
         </div>
 

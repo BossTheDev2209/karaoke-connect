@@ -35,25 +35,11 @@
     --destructive-foreground: 0 0% 100%;
     --success: 150 55% 48%;
     --warning: 42 100% 60%;
-    --ambient: 347 100% 61%;
-
-    --divider: 255 255 255;
     --border: 345 8% 17%;
     --input: 345 7% 16%;
     --ring: 347 92% 60%;
 
     --radius: 0.75rem;
-
-    /* Legacy aliases stay mapped for older surfaces. */
-    --neon-pink: 347 100% 61%;
-    --neon-blue: 347 100% 61%;
-    --neon-purple: 347 100% 61%;
-    --neon-green: 150 55% 48%;
-    --neon-yellow: 42 100% 60%;
-    --neon-orange: 347 100% 61%;
-
-    --gradient-neon: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--primary-hover)));
-    --gradient-glow: none;
 
     --font-display: 'Anuphan Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     --font-sans: 'Anuphan Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -126,37 +112,9 @@
   :lang(th):not(html, html[lang='th'] *) {
     line-height: 1.8;
   }
-
-  /* Theme color transitions */
-  :root {
-    transition: 
-      --neon-pink var(--theme-transition),
-      --neon-blue var(--theme-transition),
-      --neon-purple var(--theme-transition);
-  }
 }
 
 @layer utilities {
-  .text-gradient {
-    color: hsl(var(--foreground));
-  }
-
-  .glow-text {
-    color: hsl(var(--primary));
-  }
-
-  .neon-border {
-    border: 1px solid hsl(var(--primary) / 0.65);
-    transition: border-color 150ms ease-out;
-  }
-
-  .glass {
-    background: hsl(var(--surface) / 0.6);
-    backdrop-filter: blur(24px);
-    border: 1px solid hsl(var(--border) / 0.6);
-    transition: background-color 150ms ease-out, border-color 150ms ease-out;
-  }
-
   .font-mono {
     font-family: var(--font-mono);
   }
@@ -178,14 +136,6 @@
     animation: lyric-enter 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
-  .animate-slide-up {
-    animation: slide-up 0.4s ease-out forwards;
-  }
-
-  .animate-slide-up-delayed {
-    animation: slide-up 0.4s ease-out 0.1s forwards;
-  }
-
   /* The next line moves up to be sung. Never fully hidden, it may be sung already. No scale: the sweep measures the letters. */
   @keyframes lyric-enter {
     from {
@@ -193,42 +143,9 @@
       transform: translateY(0.55em);
     }
   }
-
-  @keyframes slide-up {
-    0% {
-      opacity: 0;
-      transform: translateY(10px);
-    }
-    100% {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
 }
 
 @layer components {
-  .btn-neon {
-    @apply relative overflow-hidden px-6 py-3 rounded-xl font-semibold text-primary-foreground tracking-wide;
-    background: hsl(var(--primary-action));
-    transition: background-color 150ms ease-out, transform 150ms ease-out;
-  }
-
-  .btn-neon:hover {
-    background: hsl(var(--primary-action-hover));
-  }
-
-  .btn-neon:focus-visible {
-    outline: 2px solid hsl(var(--ring));
-    outline-offset: 2px;
-  }
-
-  .card-karaoke {
-    @apply rounded-lg p-6 backdrop-blur-xl;
-    background: hsl(var(--surface) / 0.6);
-    border: 1px solid hsl(var(--border) / 0.6);
-    transition: background-color 150ms ease-out, border-color 150ms ease-out;
-  }
-
   /* Same size and weight in every state, so the list never jumps when the line changes. */
   .lyric-line {
     @apply py-2 text-lg font-semibold ease-out;
@@ -275,80 +192,6 @@
     .kl-ring { display: none; }
   }
 
-  .avatar-speaking {
-    animation: pulse-glow 0.5s ease-in-out infinite alternate;
-  }
-
-  @keyframes pulse-glow {
-    from {
-      transform: scale(1);
-      box-shadow: 0 0 10px hsl(var(--neon-green) / 0.5);
-    }
-    to {
-      transform: scale(1.1);
-      box-shadow: 0 0 25px hsl(var(--neon-green) / 0.8), 0 0 50px hsl(var(--neon-green) / 0.4);
-    }
-  }
-
-  @keyframes float {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-10px); }
-  }
-
-  .animate-float {
-    animation: float 3s ease-in-out infinite;
-  }
-
-  /* Confetti animation */
-  @keyframes confetti-fall {
-    0% {
-      transform: translateY(-100vh) rotate(0deg);
-      opacity: 1;
-    }
-    100% {
-      transform: translateY(100vh) rotate(720deg);
-      opacity: 0;
-    }
-  }
-
-  .animate-confetti-fall {
-    animation: confetti-fall linear infinite;
-  }
-
-  /* Firework animations */
-  @keyframes firework-explode {
-    0% {
-      transform: scale(0);
-      opacity: 0;
-    }
-    50% {
-      opacity: 1;
-    }
-    100% {
-      transform: scale(1);
-      opacity: 0;
-    }
-  }
-
-  @keyframes firework-particle {
-    0% {
-      opacity: 1;
-      transform: rotate(var(--rotation)) translateY(0);
-    }
-    100% {
-      opacity: 0;
-      transform: rotate(var(--rotation)) translateY(-80px);
-    }
-  }
-
-  .animate-firework-explode {
-    animation: firework-explode 1.5s ease-out forwards;
-  }
-
-  .animate-firework-particle {
-    animation: firework-particle 1.2s ease-out forwards;
-  }
-
   /* Scrollbar hide utility */
   .scrollbar-hide {
     -ms-overflow-style: none;
@@ -388,107 +231,6 @@
 
   .scrollbar-karaoke::-webkit-scrollbar-thumb:hover {
     background: hsl(var(--foreground) / 0.8);
-  }
-
-  /* Light stick wave animation */
-  @keyframes lightstick-wave {
-    0%, 100% {
-      transform: rotate(-15deg);
-    }
-    50% {
-      transform: rotate(15deg);
-    }
-  }
-
-  .animate-lightstick-wave {
-    animation: lightstick-wave 0.4s ease-in-out infinite;
-  }
-
-  /* Subtle bounce for waving users */
-  @keyframes bounce-subtle {
-    0%, 100% {
-      transform: translateY(0);
-    }
-    50% {
-      transform: translateY(-4px);
-    }
-  }
-
-  .animate-bounce-subtle {
-    animation: bounce-subtle 0.6s ease-in-out infinite;
-  }
-
-  /* Music notes floating up */
-  @keyframes float-up {
-    0% {
-      opacity: 0;
-      transform: translateY(0) scale(0.5) rotate(var(--rotation, 0deg));
-    }
-    20% {
-      opacity: 1;
-      transform: translateY(-20px) scale(1) rotate(var(--rotation, 0deg));
-    }
-    100% {
-      opacity: 0;
-      transform: translateY(-120px) scale(0.6) rotate(calc(var(--rotation, 0deg) + 30deg));
-    }
-  }
-
-  .animate-float-up {
-    animation: float-up 2s ease-out forwards;
-  }
-
-  /* Dust falling effect */
-  @keyframes dust-fall {
-    0% {
-      opacity: 0;
-      transform: translateY(0) translateX(0);
-    }
-    10% {
-      opacity: 0.6;
-    }
-    100% {
-      opacity: 0;
-      transform: translateY(100vh) translateX(20px);
-    }
-  }
-
-  .animate-dust-fall {
-    animation: dust-fall linear infinite;
-  }
-
-  /* Screen shake effect */
-  @keyframes screen-shake {
-    0%, 100% { transform: translate(0, 0); }
-    10% { transform: translate(-2px, -1px); }
-    20% { transform: translate(2px, 1px); }
-    30% { transform: translate(-1px, 2px); }
-    40% { transform: translate(1px, -1px); }
-    50% { transform: translate(-2px, 1px); }
-    60% { transform: translate(2px, -1px); }
-    70% { transform: translate(-1px, -2px); }
-    80% { transform: translate(1px, 2px); }
-    90% { transform: translate(-2px, -1px); }
-  }
-
-  .animate-screen-shake {
-    animation: screen-shake 0.3s linear;
-  }
-
-  /* Main singer scale effect */
-  .main-singer-spotlight {
-    animation: main-singer-glow 1.5s ease-in-out infinite alternate;
-  }
-
-  @keyframes main-singer-glow {
-    0% {
-      filter: drop-shadow(0 0 15px hsl(var(--primary) / 0.6));
-      transform: scale(1.15);
-    }
-    100% {
-      filter: drop-shadow(0 0 30px hsl(var(--primary) / 0.9)) drop-shadow(0 0 60px hsl(var(--accent) / 0.4));
-      transform: scale(1.2);
-    }
   }
 }
 
@@ -592,4 +334,11 @@ html[lang='th'] .display-title { letter-spacing: 0; line-height: 1.25; }
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Sheets, dialogs, popovers and menus come and go on the kh-rise timing. Not in a layer: it has to come after
+   the durations of the animation classes. */
+.kh-layer[data-state] {
+  animation-duration: 240ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
 }

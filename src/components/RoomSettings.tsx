@@ -19,13 +19,37 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { useTheme } from '@/contexts/ThemeContext';
 import { desktopApp } from '@/lib/audioBridge';
-import { useLyricPrefs } from '@/hooks/useLyricPrefs';
+import { useLyricPrefs, type LyricGroup } from '@/hooks/useLyricPrefs';
+import { useQueuePopups } from '@/lib/queuePopups';
 import { LYRIC_VIEWS, type LyricView } from '@/lib/lyricViews';
 import { useT } from '@/lib/i18n';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { CopyLog, type LogSource } from '@/components/CopyLog';
 
 const QUALITIES: VocalQuality[] = ['fast', 'high', 'best'];
+
+const radio = 'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-line-strong data-[state=checked]:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
+
+/** How this device shows the lyrics of one language group. */
+const LyricViewChoice = ({ group, title }: { group: LyricGroup; title: string }) => {
+  const t = useT();
+  const { view, setView } = useLyricPrefs(group);
+  return (
+    <div className="space-y-2 border-t border-line py-4">
+      <div id={`lyric-view-${group}`} className="text-sm font-medium leading-normal">{title}</div>
+      <RadioGroupPrimitive.Root aria-labelledby={`lyric-view-${group}`} value={view} onValueChange={(v) => setView(v as LyricView)}>
+        {LYRIC_VIEWS.map((o) => (
+          <label key={o} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+            <RadioGroupPrimitive.Item value={o} className={radio}>
+              <RadioGroupPrimitive.Indicator className="block h-2 w-2 rounded-full bg-primary" />
+            </RadioGroupPrimitive.Item>
+            {t.lyricsPanel.view[o]}
+          </label>
+        ))}
+      </RadioGroupPrimitive.Root>
+    </div>
+  );
+};
 
 interface RoomSettingsProps {
   open?: boolean;
@@ -55,7 +79,7 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
   const [copied, setCopied] = useState(false);
   const engine = vocalRemoval?.engine;
   const qualities = audioBridge?.features.vocalQualities ?? [];
-  const lyricPrefs = useLyricPrefs();
+  const popups = useQueuePopups();
   const account = youtube?.status;
   const accountRef = useRef<HTMLDivElement>(null);
   const accountProblem = account?.error ? t.youtube.problem(account.error) : youtube?.actionFailed ? t.youtube.problemPlain : null;
@@ -81,7 +105,7 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
           </Button>
         </SheetTrigger>
       )}
-      <SheetContent className="w-[340px] overflow-y-auto border-white/10 bg-[hsl(var(--surface))] shadow-2xl sm:w-[400px]"
+      <SheetContent className="w-[340px] overflow-y-auto sm:w-[400px]"
         onOpenAutoFocus={(e) => {
           if (!focusYouTube || !accountRef.current) return;
           e.preventDefault();
@@ -99,12 +123,12 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
         </SheetHeader>
 
         <div className="mt-6 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
             <span className="text-sm font-medium">{t.language}</span>
             <LanguageSwitch />
           </div>
 
-          <div className="flex items-center justify-between gap-4 border-t border-white/10 py-4">
+          <div className="flex items-center justify-between gap-4 border-t border-line py-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-sm font-medium">
                 <Search className="w-4 h-4 text-primary" />
@@ -123,43 +147,28 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
             />
           </div>
 
-          <div className="space-y-2 border-t border-white/10 py-4">
-            <div id="lyric-view-label" className="text-sm font-medium">{t.settings.lyricsHere}</div>
-            <RadioGroupPrimitive.Root
-              aria-labelledby="lyric-view-label"
-              value={lyricPrefs.view ?? ''}
-              onValueChange={(v) => lyricPrefs.setView(v as LyricView)}
-            >
-              {LYRIC_VIEWS.map((o) => (
-                <label key={o} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
-                  <RadioGroupPrimitive.Item
-                    value={o}
-                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-white/30 data-[state=checked]:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                  >
-                    <RadioGroupPrimitive.Indicator className="block h-2 w-2 rounded-full bg-primary" />
-                  </RadioGroupPrimitive.Item>
-                  {t.lyricsPanel.view[o]}
-                </label>
-              ))}
-            </RadioGroupPrimitive.Root>
-            {!lyricPrefs.view && (
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                {t.settings.lyricsDefault}
-              </p>
-            )}
+          <LyricViewChoice group="thai" title={t.settings.lyricsThai} />
+          <LyricViewChoice group="foreign" title={t.settings.lyricsForeign} />
+
+          <div className="flex items-center justify-between gap-4 border-t border-line py-4">
+            <div className="space-y-1">
+              <div className="text-sm font-medium">{t.settings.queuePopups}</div>
+              <p className="text-xs leading-relaxed text-muted-foreground">{t.settings.queuePopupsHint}</p>
+            </div>
+            <Switch checked={popups.on} onCheckedChange={popups.setOn} aria-label={t.settings.queuePopups} />
           </div>
 
           {audioBridge && (
-            <div className="space-y-3 border-t border-white/10 py-4">
+            <div className="space-y-3 border-t border-line py-4">
               <div className="flex items-center justify-between gap-4">
                 <div className="space-y-1">
                   <div className="text-sm font-medium">{t.settings.bitPerfect}</div>
                   {desktopApp() ? (
                     <p
-                      className={cn('flex items-center gap-2 text-xs', audioBridge.exclusive && audioBridge.connected ? 'text-neon-green' : 'text-muted-foreground')}
+                      className={cn('flex items-center gap-2 text-xs', audioBridge.exclusive && audioBridge.connected ? 'text-success' : 'text-muted-foreground')}
                       role="status"
                     >
-                      <span className={cn('h-2 w-2 shrink-0 rounded-full', audioBridge.exclusive && audioBridge.connected ? 'bg-neon-green' : 'bg-muted-foreground/50')} />
+                      <span className={cn('h-2 w-2 shrink-0 rounded-full', audioBridge.exclusive && audioBridge.connected ? 'bg-success' : 'bg-muted-foreground/50')} />
                       {!audioBridge.connected ? t.settings.starting : audioBridge.exclusive ? t.settings.connected : t.settings.off}
                     </p>
                   ) : (
@@ -193,7 +202,7 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
           )}
 
           {vocalRemoval && (vocalRemoval.supported || vocalRemoval.needsUpdate) && (
-            <div className="space-y-3 border-t border-white/10 py-4">
+            <div className="space-y-3 border-t border-line py-4">
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-1">
                   <div className="text-sm font-medium">{t.settings.removeVocals}</div>
@@ -202,6 +211,7 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                     <p className="invisible col-start-1 row-start-1" aria-hidden="true">{t.vocals.about}</p>
                     <p className="col-start-1 row-start-1" role="status">{vocalsText}</p>
                   </div>
+                  {!vocalRemoval.needsUpdate && <p className="text-xs leading-relaxed text-muted-foreground">{t.settings.vocalsWhere}</p>}
                   <p className="min-h-4 text-xs text-muted-foreground">
                     {vocalRemoval.enabled && engine?.state === 'ready' && engine.device && t.settings.using(engine.device)}
                   </p>
@@ -211,12 +221,6 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                     </Button>
                   )}
                 </div>
-                <Switch
-                  checked={vocalRemoval.enabled}
-                  onCheckedChange={vocalRemoval.setEnabled}
-                  disabled={vocalRemoval.needsUpdate}
-                  aria-label={t.settings.toggleVocals}
-                />
               </div>
               {vocalRemoval.enabled && song && onHasVocals && (
                 <Button variant="outline" size="sm" className="h-auto min-h-9 whitespace-normal py-2 text-left" onClick={() => onHasVocals(isBackingTrack(song))}>
@@ -224,12 +228,11 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                 </Button>
               )}
               {qualities.length > 0 && (
-                <div className={cn('space-y-2', !vocalRemoval.enabled && 'opacity-50')}>
+                <div className="space-y-2">
                   <div id="vocals-quality-label" className="text-xs text-muted-foreground">{t.settings.quality}</div>
                   <RadioGroupPrimitive.Root
                     aria-labelledby="vocals-quality-label"
                     value={vocalRemoval.quality}
-                    disabled={!vocalRemoval.enabled}
                     onValueChange={(v) => vocalRemoval.setQuality(v as VocalQuality)}
                     className="space-y-2"
                   >
@@ -238,11 +241,11 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                         <RadioGroupPrimitive.Item
                           id={`vocals-quality-${q}`}
                           value={q}
-                          className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-white/30 data-[state=checked]:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                          className={cn(radio, 'mt-0.5')}
                         >
                           <RadioGroupPrimitive.Indicator className="block h-2 w-2 rounded-full bg-primary" />
                         </RadioGroupPrimitive.Item>
-                        <label htmlFor={`vocals-quality-${q}`} className={cn('space-y-0.5', vocalRemoval.enabled && 'cursor-pointer')}>
+                        <label htmlFor={`vocals-quality-${q}`} className="cursor-pointer space-y-0.5">
                           <span className="block text-sm font-medium">{t.settings.qualities[q].name}</span>
                           <span className="block text-xs text-muted-foreground">{t.settings.qualities[q].hint}</span>
                         </label>
@@ -255,7 +258,7 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
           )}
 
           {youtube && account && (
-            <div ref={accountRef} tabIndex={-1} className="space-y-3 border-t border-white/10 py-4 focus:outline-none">
+            <div ref={accountRef} tabIndex={-1} className="space-y-3 border-t border-line py-4 focus:outline-none">
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-1">
                   <div className="text-sm font-medium">{t.youtube.title}</div>
@@ -274,7 +277,7 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
           )}
 
           {audioBridge?.active && onPitchChange && (
-            <div className="flex items-center justify-between gap-4 border-t border-white/10 py-4">
+            <div className="flex items-center justify-between gap-4 border-t border-line py-4">
               <span className="text-xs text-muted-foreground">{t.settings.pitch}</span>
               <div className="flex items-center gap-2">
                 <Button variant="outline" size="icon" className="h-7 w-7" aria-label={t.settings.lowerPitch} disabled={pitch <= -6} onClick={() => onPitchChange(pitch - 1)}>
