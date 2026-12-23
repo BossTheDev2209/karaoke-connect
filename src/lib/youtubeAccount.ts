@@ -18,11 +18,10 @@ export function parseYouTube(reply: unknown): YouTubeStatus | null {
   };
 }
 
-/** Time to the next status ask, or null to stay quiet. */
-export function youtubePollMs(s: { supported: boolean; rowOpen: boolean; vocalsOn: boolean; signingIn: boolean }): number | null {
+/** Time to the next status ask, or null without the app: a refusal can come with any song. */
+export function youtubePollMs(s: { supported: boolean; signingIn: boolean }): number | null {
   if (!s.supported) return null;
-  if (s.signingIn) return YOUTUBE_FAST_MS;
-  return s.rowOpen || s.vocalsOn ? YOUTUBE_SLOW_MS : null;
+  return s.signingIn ? YOUTUBE_FAST_MS : YOUTUBE_SLOW_MS;
 }
 
 /** The "YouTube is limiting requests" notice: once per refusal period, only while nobody is signed in. */

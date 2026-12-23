@@ -45,7 +45,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         title: 'Search, lyrics and playlists',
         body: [
           'What you type in song search goes to our server and from there to the YouTube API. The words also appear in our server logs, without your nickname or room code.',
-          'To find lyrics, we send the song title, channel name, length and video ID to our server, which asks LyricsPlus, Paxsenix (Apple Music), lrcmux and LRCLIB. If you search for lyrics yourself, your browser asks LRCLIB directly, and our server is also asked for word timing with the song and artist names of what LRCLIB found.',
+          'To find lyrics, we send the song title, channel name, length and video ID to our server, which asks LyricsPlus, Paxsenix (Apple Music), lrcmux and LRCLIB. If you search for lyrics yourself, your browser asks LRCLIB directly, and our server asks the other sources with the song and artist names of what LRCLIB found, or the ones you typed.',
           'If you paste a playlist link, our server reads that public playlist from Spotify, Apple Music or YouTube, and searches YouTube for the songs you add.',
           'Voice search uses the speech recognition of your browser. Depending on the browser, its maker may receive the recording. We only get the words.',
         ],
@@ -73,6 +73,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
           'Finished instrumentals (up to about 4 GB), settings and a short technical log are kept in the app’s folder on your PC.',
           'The app downloads its updates and vocal models from GitHub, and checks YouTube’s download tool for updates. GitHub receives your IP address.',
           'Signing in to YouTube is optional. You type your password on Google’s own page, the sign-in stays on your PC, and it is used only when YouTube refuses a song. You can sign out in Room settings.',
+          'Showing the song on Discord is off until you turn it on. Then Discord gets the song title, channel, picture address and playing time, and your Discord settings decide who sees them. The room code is not sent.',
           '“Copy log” only copies text for you to paste. It leaves out nicknames, room codes and web addresses, and nothing is sent by itself.',
         ],
       },
@@ -120,7 +121,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         title: 'การค้นหา เนื้อเพลง และเพลย์ลิสต์',
         body: [
           'คำที่พิมพ์ค้นหาเพลงจะส่งไปที่เซิร์ฟเวอร์ของเรา แล้วส่งต่อไปที่ YouTube API คำค้นจะอยู่ในบันทึกของเซิร์ฟเวอร์ด้วย แต่ไม่มีชื่อเล่นหรือรหัสห้อง',
-          'ตอนหาเนื้อเพลง เราส่งชื่อเพลง ชื่อช่อง ความยาว และรหัสวิดีโอไปที่เซิร์ฟเวอร์ของเรา แล้วเซิร์ฟเวอร์ไปถาม LyricsPlus, Paxsenix (Apple Music), lrcmux และ LRCLIB ถ้าคุณค้นเนื้อเพลงเอง เบราว์เซอร์จะถาม LRCLIB โดยตรง และเซิร์ฟเวอร์ของเราจะถูกถามหาจังหวะรายคำด้วย โดยใช้ชื่อเพลงและชื่อศิลปินจากผลที่ LRCLIB พบ',
+          'ตอนหาเนื้อเพลง เราส่งชื่อเพลง ชื่อช่อง ความยาว และรหัสวิดีโอไปที่เซิร์ฟเวอร์ของเรา แล้วเซิร์ฟเวอร์ไปถาม LyricsPlus, Paxsenix (Apple Music), lrcmux และ LRCLIB ถ้าคุณค้นเนื้อเพลงเอง เบราว์เซอร์จะถาม LRCLIB โดยตรง และเซิร์ฟเวอร์ของเราจะถามแหล่งอื่นด้วย โดยใช้ชื่อเพลงและชื่อศิลปินจากผลที่ LRCLIB พบ หรือที่คุณพิมพ์',
           'ถ้าคุณวางลิงก์เพลย์ลิสต์ เซิร์ฟเวอร์ของเราจะอ่านเพลย์ลิสต์สาธารณะนั้นจาก Spotify, Apple Music หรือ YouTube แล้วค้นหาเพลงที่คุณเพิ่มใน YouTube',
           'การค้นหาด้วยเสียงใช้ระบบฟังเสียงของเบราว์เซอร์ ผู้พัฒนาเบราว์เซอร์บางรายอาจได้รับเสียงที่บันทึก เราได้เฉพาะข้อความ',
         ],
@@ -148,6 +149,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
           'เพลงที่ตัดเสียงร้องแล้ว (สูงสุดประมาณ 4 GB) การตั้งค่า และบันทึกทางเทคนิคสั้น ๆ เก็บอยู่ในโฟลเดอร์ของแอปในเครื่อง',
           'แอปดาวน์โหลดอัปเดตและโมเดลตัดเสียงร้องจาก GitHub และตรวจอัปเดตของเครื่องมือโหลด YouTube ดังนั้น GitHub จะได้รับ IP address ของคุณ',
           'การเข้าสู่ระบบ YouTube ไม่บังคับ คุณพิมพ์รหัสผ่านในหน้าของ Google เอง การเข้าสู่ระบบเก็บอยู่ในเครื่องของคุณ และใช้เฉพาะตอนที่ YouTube ไม่ยอมให้โหลดเพลง ออกจากระบบได้ในการตั้งค่าห้อง',
+          'การแสดงเพลงใน Discord ปิดไว้จนกว่าคุณจะเปิดเอง เมื่อเปิดแล้ว Discord จะได้รับชื่อเพลง ชื่อช่อง ที่อยู่รูปปก และเวลาที่เล่น ใครเห็นบ้างขึ้นอยู่กับการตั้งค่า Discord ของคุณ เราไม่ส่งรหัสห้อง',
           'ปุ่มคัดลอกบันทึกแค่คัดลอกข้อความให้คุณนำไปวางเอง ในนั้นไม่มีชื่อเล่น รหัสห้อง หรือที่อยู่เว็บ และไม่มีการส่งออกไปเอง',
         ],
       },

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dedupePresence } from './presence';
+import { dedupePresence, formatElapsed } from './presence';
 import type { User } from '@/types/karaoke';
 
 const u = (id: string, nickname = id): User => ({ id, nickname } as User);
@@ -24,5 +24,11 @@ describe('dedupePresence', () => {
 
   it('returns empty for empty state', () => {
     expect(dedupePresence({})).toEqual([]);
+  });
+});
+
+describe('formatElapsed', () => {
+  it.each([[-5000, '0:00'], [0, '0:00'], [245_900, '4:05'], [3_599_999, '59:59'], [3_845_000, '1:04:05']])('%i ms is %s', (ms, text) => {
+    expect(formatElapsed(ms)).toBe(text);
   });
 });

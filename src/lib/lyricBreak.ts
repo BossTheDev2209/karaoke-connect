@@ -28,6 +28,17 @@ export function lyricPhase(lyrics: LyricLine[], index: number, time: number): Ly
   return next.time - end >= BREAK_MIN_SEC && time >= end ? brk(end, next.time, time) : { kind: 'line' };
 }
 
+// The count-in needs 5 s, and a skip that saves less than 3 s is not worth a button.
+const SKIP_LEAD_SEC = 5;
+const SKIP_MIN_SEC = 3;
+
+/** Where "Skip intro" goes, in lyric time: just before the first line. Null when there is nothing worth skipping. */
+export function introSkip(lyrics: LyricLine[], index: number, time: number): number | null {
+  if (index >= 0 || !lyrics.length) return null;
+  const to = lyrics[0].time - SKIP_LEAD_SEC;
+  return to - time >= SKIP_MIN_SEC ? to : null;
+}
+
 // Shorter silences are over before a count could be read.
 const COUNT_MIN_SILENCE_SEC = 3;
 

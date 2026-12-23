@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { lineCountdown, lyricPhase } from './lyricBreak';
+import { introSkip, lineCountdown, lyricPhase } from './lyricBreak';
 import { parseSyncedLyrics } from './lrc';
 
 const at = (lrc: string, time: number) => {
@@ -67,4 +67,18 @@ describe('lineCountdown', () => {
     expect(count('[00:02.00]aa', 1)).toBeNull();
   });
   it('says nothing after the last line', () => expect(count('[00:01.00]aa\n[00:02.00]', 3)).toBeNull());
+});
+
+describe('introSkip', () => {
+  const lines = parseSyncedLyrics('[00:20.00]aa\n[00:25.00]bb');
+  it('goes to 5 s before the first line', () => {
+    expect(introSkip(lines, -1, 0)).toBe(15);
+    expect(introSkip(lines, -1, -4)).toBe(15); // lyrics set later than the video
+  });
+  it('is gone when it would save under 3 s, once singing starts, and without lyrics', () => {
+    expect(introSkip(lines, -1, 12)).toBe(15);
+    expect(introSkip(lines, -1, 12.1)).toBeNull();
+    expect(introSkip(lines, 0, 20)).toBeNull();
+    expect(introSkip([], -1, 0)).toBeNull();
+  });
 });

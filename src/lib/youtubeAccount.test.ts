@@ -18,16 +18,11 @@ describe('parseYouTube', () => {
 });
 
 describe('youtubePollMs', () => {
-  const base = { supported: true, rowOpen: false, vocalsOn: false, signingIn: false };
-  it('stays quiet without the app flag, whatever else is on', () =>
-    expect(youtubePollMs({ supported: false, rowOpen: true, vocalsOn: true, signingIn: true })).toBeNull());
-  it('stays quiet with the row closed and vocals off', () => expect(youtubePollMs(base)).toBeNull());
-  it('asks slowly while the row is open or vocals are on', () => {
-    expect(youtubePollMs({ ...base, rowOpen: true })).toBe(YOUTUBE_SLOW_MS);
-    expect(youtubePollMs({ ...base, vocalsOn: true })).toBe(YOUTUBE_SLOW_MS);
+  it('stays quiet without the app flag', () => expect(youtubePollMs({ supported: false, signingIn: true })).toBeNull());
+  it('asks slowly, and fast while signing in', () => {
+    expect(youtubePollMs({ supported: true, signingIn: false })).toBe(YOUTUBE_SLOW_MS);
+    expect(youtubePollMs({ supported: true, signingIn: true })).toBe(YOUTUBE_FAST_MS);
   });
-  it('asks fast while signing in, also with the row closed', () =>
-    expect(youtubePollMs({ ...base, signingIn: true })).toBe(YOUTUBE_FAST_MS));
 });
 
 describe('notice', () => {

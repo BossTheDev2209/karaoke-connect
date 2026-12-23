@@ -14,7 +14,7 @@ export interface UseYouTubeAccount {
   dismissNotice: () => void;
 }
 
-export function useYouTubeAccount({ connected, features }: UseAudioBridge, rowOpen: boolean, vocalsOn: boolean): UseYouTubeAccount {
+export function useYouTubeAccount({ connected, features }: UseAudioBridge, rowOpen: boolean): UseYouTubeAccount {
   const supported = connected && features.youtubeSignIn;
   const [status, setStatus] = useState<YouTubeStatus | null>(null);
   const [dismissed, setDismissed] = useState(false);
@@ -28,7 +28,7 @@ export function useYouTubeAccount({ connected, features }: UseAudioBridge, rowOp
     setDismissed((d) => keepDismissed(d, next));
   }, []);
 
-  const pollMs = youtubePollMs({ supported, rowOpen, vocalsOn, signingIn: !!status?.signingIn });
+  const pollMs = youtubePollMs({ supported, signingIn: !!status?.signingIn });
 
   useEffect(() => {
     if (pollMs === null) return;

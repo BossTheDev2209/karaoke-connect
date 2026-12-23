@@ -44,6 +44,7 @@ const RoomEntry = ({ mode }: RoomEntryProps) => {
       nickname: nickname.trim(),
       avatarId: '',
       isSpeaking: false,
+      joinedAt: Date.now(),
     }));
     navigate(`/room/${mode === 'create' ? generateRoomCode() : roomCode.toUpperCase()}${asRemote ? '?role=remote' : ''}`);
   };

@@ -1,6 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { applyPlayableVideoFilters, filterEmbeddableVideoDetails, formatDuration } from "./videoSearchParams.ts";
 import { rankForKaraoke } from "./karaokeRank.ts";
+import { mixMvs, MV_WORDS } from "./mvRank.ts";
+import { searchVideos as searchPublic } from "../playlist-import/innertube.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -36,7 +38,7 @@ serve(async (req) => {
   }
 
   try {
-    const { query, type = 'video', channelId, karaoke = false } = await req.json();
+    const { query, type = 'video', channelId, karaoke = false, mv = false } = await req.json();
     
     if (!query && !channelId) {
       return new Response(
@@ -66,6 +68,11 @@ serve(async (req) => {
       return await searchChannels(apiKey, query);
     }
 
+    if (mv) {
+      console.log('Searching YouTube MVs for:', query);
+      return await searchMvs(apiKey, query);
+    }
+
     // Default: search for videos
     console.log('Searching YouTube videos for:', query, karaoke ? '(karaoke mode)' : '');
     return await searchVideos(apiKey, query, karaoke);
@@ -79,6 +86,38 @@ serve(async (req) => {
     );
   }
 });
+
+const MAX_MVS = 30;
+
+// YouTube's own web search: search.list would cost 100 quota units for each of these words, and its
+// music category leaves out most AMVs and fan videos.
+async function searchMvs(apiKey: string, query: string) {
+  const found = await Promise.allSettled(MV_WORDS.map((word) => searchPublic(`${query} ${word}`)));
+  const lists = found.flatMap((f) => (f.status === 'fulfilled' ? [f.value] : []));
+  if (!lists.length) {
+    console.error('MV search got no answer:', (found[0] as PromiseRejectedResult).reason);
+    return await searchVideos(apiKey, `${query} MV`);
+  }
+  const videos = mixMvs(lists, MAX_MVS);
+
+  // 1 unit for all of them. Without an answer (quota used up) they are shown unchecked.
+  const url = new URL('https://www.googleapis.com/youtube/v3/videos');
+  url.searchParams.set('part', 'status');
+  url.searchParams.set('id', videos.map((v) => v.videoId).join(','));
+  url.searchParams.set('key', apiKey);
+  const checked = videos.length ? await fetch(url.toString()).then((r) => r.json()).catch(() => null) : null;
+  const playable = checked?.items && new Set((filterEmbeddableVideoDetails(checked.items) as { id: string }[]).map((v) => v.id));
+
+  const results = videos.filter((v) => !playable || playable.has(v.videoId)).map((v) => ({
+    videoId: v.videoId,
+    title: v.title,
+    channelTitle: v.channelTitle,
+    thumbnail: `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg`,
+    duration: `${Math.floor(v.durationSec / 60)}:${String(v.durationSec % 60).padStart(2, '0')}`,
+  }));
+  console.log(`Found ${results.length} MVs in ${lists.length} of ${MV_WORDS.length} searches`);
+  return new Response(JSON.stringify({ results }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+}
 
 async function searchVideos(apiKey: string, query: string, karaoke = false) {
   // In karaoke mode bias the query so YouTube surfaces karaoke/instrumental cuts.

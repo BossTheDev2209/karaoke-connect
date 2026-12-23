@@ -17,6 +17,7 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
+import { YouTubeIcon } from '@/components/YouTubeIcon';
 import { useTheme } from '@/contexts/ThemeContext';
 import { appReason, desktopApp, type SpeakerMode } from '@/lib/audioBridge';
 import { useLyricPrefs, type LyricGroup } from '@/hooks/useLyricPrefs';
@@ -118,11 +119,12 @@ interface RoomSettingsProps {
   onPitchChange?: (n: number) => void;
   /** The room's player removes vocals, so searches look for originals unless told otherwise. */
   originals?: boolean;
+  discord?: { offered: boolean; on: boolean; setOn: (v: boolean) => void };
   /** Feeds "Copy log"; given on every device. */
   log: LogSource;
 }
 
-export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, showTrigger = true, audioBridge, vocalRemoval, song, onHasVocals, youtube, focusYouTube = false, pitch = 0, onPitchChange, originals = false, log }) => {
+export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, showTrigger = true, audioBridge, vocalRemoval, song, onHasVocals, youtube, focusYouTube = false, pitch = 0, onPitchChange, originals = false, discord, log }) => {
   const t = useT();
   const { karaokeFilter, setKaraokeFilter } = useTheme();
   const filterMode = originals ? 'vocalsRemoved' : 'normal';
@@ -207,6 +209,16 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
             </div>
             <Switch checked={popups.on} onCheckedChange={popups.setOn} aria-label={t.settings.queuePopups} />
           </div>
+
+          {discord?.offered && (
+            <div className="flex items-center justify-between gap-4 border-t border-line py-4">
+              <div className="space-y-1">
+                <div className="text-sm font-medium">{t.settings.discord}</div>
+                <p className="text-xs leading-relaxed text-muted-foreground">{t.settings.discordHint}</p>
+              </div>
+              <Switch checked={discord.on} onCheckedChange={discord.setOn} aria-label={t.settings.discord} />
+            </div>
+          )}
 
           {audioBridge && (
             <div className="space-y-3 border-t border-line py-4">
@@ -313,7 +325,7 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
             <div ref={accountRef} tabIndex={-1} className="space-y-3 border-t border-line py-4 focus:outline-none">
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-1">
-                  <div className="text-sm font-medium">{t.youtube.title}</div>
+                  <div className="flex items-center gap-2 text-sm font-medium"><YouTubeIcon />{t.youtube.title}</div>
                   <p className="text-xs leading-relaxed text-muted-foreground" role="status">
                     {account.signingIn ? t.youtube.signingIn : account.signedIn ? t.youtube.signedIn : account.limited ? t.youtube.limited : null}
                   </p>

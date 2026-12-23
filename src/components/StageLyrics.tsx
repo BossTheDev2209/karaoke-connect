@@ -28,7 +28,7 @@ export const StageLyrics = ({ lyrics, currentLineIndex, time, playing }: StageLy
     <div className="karaoke-fullscreen-lyrics pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center bg-gradient-to-t from-black/85 via-black/55 via-60% to-transparent px-4 pb-5 pt-[min(4rem,8vh)]">
       <div className="w-full max-w-5xl text-center text-[clamp(1.15rem,3.6vw,3rem)] font-bold leading-[1.5]">
         {phase.kind === 'break' ? (
-          <BreakDots progress={phase.progress} className="py-3 text-stage-text [filter:drop-shadow(0_0_3px_black)_drop-shadow(0_0_1px_black)]" />
+          <BreakDots progress={phase.progress} playing={playing} className="py-3 text-stage-text [filter:drop-shadow(0_0_3px_black)_drop-shadow(0_0_1px_black)]" />
         ) : (
           // the key restarts the animation on every line
           <div key={currentLineIndex} className="animate-lyric-enter">

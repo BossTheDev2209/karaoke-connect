@@ -40,6 +40,17 @@ export function lrclibSearchText(title: string, channel?: string): string {
     .trim();
 }
 
+/**
+ * Song and artist out of typed text, for sources that need them apart and accept either order.
+ * Null when it is not clear where one ends: a guess could bring up another song.
+ */
+export function typedNames(text: string): { title: string; artist: string } | null {
+  const parts = text.split(/\s+[-–—]\s+/);
+  const [artist, title] = parts.length > 1 ? parts : text.trim().split(/\s+/);
+  const clear = parts.length === 2 || (parts.length === 1 && text.trim().split(/\s+/).length === 2);
+  return clear && artist.trim() && title.trim() ? { title: title.trim(), artist: artist.trim() } : null;
+}
+
 export async function lookupLrclib(input: LrclibInput, signal?: AbortSignal): Promise<LrclibTrack[]> {
   const url = 'id' in input ? `${API}/get/${input.id}` : `${API}/search?${new URLSearchParams({ q: input.q })}`;
   const res = await fetch(url, { signal });

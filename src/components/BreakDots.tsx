@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
-/** Three dots that fill as an instrumental break passes. Sized by the surrounding font size. */
-export const BreakDots = ({ progress, className }: { progress: number; className?: string }) => {
+/** Three dots that hop in turn and fill as an instrumental break passes. Sized by the surrounding font size. */
+export const BreakDots = ({ progress, playing, className }: { progress: number; playing: boolean; className?: string }) => {
   const stepped = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   // A seek back or a new break must jump: gliding there would run the fill backwards.
   const [seen, setSeen] = useState({ progress, back: false });
@@ -13,7 +13,11 @@ export const BreakDots = ({ progress, className }: { progress: number; className
       {[0, 1, 2].map((i) => {
         const fill = Math.min(1, Math.max(0, progress * 3 - i));
         return (
-          <span key={i} className="relative h-[0.5em] w-[0.5em] overflow-hidden rounded-full">
+          <span
+            key={i}
+            className="kh-hop relative h-[0.5em] w-[0.5em] overflow-hidden rounded-full"
+            style={{ animationDelay: `${i * 140}ms`, animationPlayState: playing ? 'running' : 'paused' }}
+          >
             <span className="absolute inset-0 bg-current opacity-25" />
             <span
               className={cn(
