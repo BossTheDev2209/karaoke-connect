@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RoomRole } from '@/types/karaoke';
-import { bridge, bridgeActive, BRIDGE_POLL_MS, desktopApp, type BridgeStatus } from '@/lib/audioBridge';
+import { bridge, bridgeActive, BRIDGE_POLL_MS, desktopApp, parseSpeakerMode, soundArgs, SPEAKER_MODES, type BridgeStatus, type SpeakerMode } from '@/lib/audioBridge';
 import type { VocalQuality } from '@/lib/vocals';
 import { noteBridgeLost } from '@/lib/debugLog';
 
 const ENABLED_KEY = 'kc:bridge:enabled';
 const VOCALS_KEY = 'kc:vocals:enabled';
+const SPEAKERS_KEY = 'kc:bridge:speakers';
+const DOLBY_KEY = 'kc:bridge:dolby';
 const HEALTH_RETRY_MS = 15000;
 const MAX_FAILURES = 3;
 
 /** What the connected app can do. Everything is off (and the defaults apply) until it answers. */
-export interface BridgeFeatures { vocals: boolean; exclusiveToggle: boolean; video: boolean; vocalsMax: number; vocalQualities: VocalQuality[]; youtubeSignIn: boolean }
-const NO_FEATURES: BridgeFeatures = { vocals: false, exclusiveToggle: false, video: false, vocalsMax: 5, vocalQualities: [], youtubeSignIn: false };
+export interface BridgeFeatures { vocals: boolean; exclusiveToggle: boolean; video: boolean; vocalsMax: number; vocalQualities: VocalQuality[]; youtubeSignIn: boolean; speakers: SpeakerMode[]; dolby: boolean; speakerTest: boolean }
+const NO_FEATURES: BridgeFeatures = { vocals: false, exclusiveToggle: false, video: false, vocalsMax: 5, vocalQualities: [], youtubeSignIn: false, speakers: [], dolby: false, speakerTest: false };
 
 export interface UseAudioBridge {
   /** The player role and the app answered /health. */
@@ -24,6 +26,12 @@ export interface UseAudioBridge {
   /** The Remove-vocals switch. */
   vocalsEnabled: boolean;
   setVocalsEnabled: (v: boolean) => void;
+  /** Speaker settings of this device; sent only to an app that offers them. */
+  speakers: SpeakerMode;
+  setSpeakers: (v: SpeakerMode) => void;
+  dolby: boolean;
+  setDolby: (v: boolean) => void;
+  testSpeakers: () => Promise<unknown>;
   features: BridgeFeatures;
   /** mpv plays the sound now. */
   active: boolean;
@@ -41,6 +49,10 @@ function writeFlag(key: string, v: boolean) {
   try { localStorage.setItem(key, String(v)); } catch { /* private mode */ }
 }
 
+function readSpeakers(): SpeakerMode {
+  try { return parseSpeakerMode(localStorage.getItem(SPEAKERS_KEY)); } catch { return 'stereo'; }
+}
+
 export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioBridge {
   const isPlayer = role === 'player';
   const [connected, setConnected] = useState(false);
@@ -48,6 +60,8 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
   const [features, setFeatures] = useState<BridgeFeatures>(NO_FEATURES);
   const [exclusive, setExclusiveState] = useState(() => readFlag(ENABLED_KEY, true));
   const [vocalsEnabled, setVocalsState] = useState(() => readFlag(VOCALS_KEY, false));
+  const [speakers, setSpeakersState] = useState(() => readSpeakers());
+  const [dolby, setDolbyState] = useState(() => readFlag(DOLBY_KEY, false));
   const [status, setStatus] = useState<BridgeStatus | null>(null);
   const [polledAt, setPolledAt] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -63,6 +77,21 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
     writeFlag(VOCALS_KEY, v);
   }, []);
 
+  const setSpeakers = useCallback((v: SpeakerMode) => {
+    setSpeakersState(v);
+    try { localStorage.setItem(SPEAKERS_KEY, v); } catch { /* private mode */ }
+  }, []);
+  const setDolby = useCallback((v: boolean) => {
+    setDolbyState(v);
+    writeFlag(DOLBY_KEY, v);
+  }, []);
+  const testSpeakers = useCallback(() => {
+    // Stereo asks for every speaker too: the test is how people find out what the device has
+    const stereo = speakers === 'stereo';
+    const sound = soundArgs(features, stereo ? 'fill' : speakers, dolby && !stereo);
+    return bridge.speakerTest(sound.speakers ?? 'stereo', sound.dolby ?? false, exclusive);
+  }, [features, speakers, dolby, exclusive]);
+
   // Health: once on mount, then every 15 s while not connected. Only the desktop app has a bridge.
   useEffect(() => {
     if (!isPlayer || connected || !desktopApp()) return;
@@ -75,6 +104,8 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
             vocals: h.vocals === true, exclusiveToggle: h.exclusiveToggle === true, video: h.video === true,
             vocalsMax: h.vocalsMax ?? NO_FEATURES.vocalsMax, vocalQualities: h.vocalQualities ?? [],
             youtubeSignIn: h.youtubeSignIn === true,
+            speakers: Array.isArray(h.speakers) ? SPEAKER_MODES.filter((m) => h.speakers.includes(m)) : [],
+            dolby: h.dolby === true, speakerTest: h.speakerTest === true,
           });
           setError(null);
         }
@@ -121,6 +152,6 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
 
   return {
     connected: isPlayer && connected, checked, exclusive, setExclusive, vocalsEnabled, setVocalsEnabled,
-    features, active, status, polledAt, error,
+    speakers, setSpeakers, dolby, setDolby, testSpeakers, features, active, status, polledAt, error,
   };
 }

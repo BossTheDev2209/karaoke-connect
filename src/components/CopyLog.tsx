@@ -45,7 +45,7 @@ async function collect({ role, audioBridge: b, vocalRemoval: v, videoId, songOnB
     screen: { ...readDeviceEnv(), height: window.innerHeight },
     userAgent: navigator.userAgent,
     health,
-    bridge: { connected: b.connected, checked: b.checked, active: b.active, exclusive: b.exclusive, vocalsEnabled: b.vocalsEnabled, features: b.features, pitch },
+    bridge: { connected: b.connected, checked: b.checked, active: b.active, exclusive: b.exclusive, vocalsEnabled: b.vocalsEnabled, features: b.features, pitch, speakers: b.speakers, dolby: b.dolby, outputChannels: b.status?.outputChannels ?? null },
     vocals: { supported: v.supported, needsUpdate: v.needsUpdate, enabled: v.enabled, quality: v.quality, engine: v.engine, videoId, song: v.songState, songOnBrowserAudio },
     appReport: hasReport ? await ask(bridge.log) : null,
   });

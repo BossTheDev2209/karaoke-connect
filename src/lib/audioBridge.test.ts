@@ -11,6 +11,8 @@ import {
   bridgeActive,
   type BridgeStatus,
   appReason,
+  parseSpeakerMode,
+  soundArgs,
 } from './audioBridge';
 
 afterEach(() => {
@@ -182,6 +184,31 @@ describe('bridge request bodies', () => {
     expect((invoke.mock.calls[0][1] as { body: object }).body).toHaveProperty('exclusive', false);
     await bridge.play('abc', 0, false, 100, false, false, true);
     expect((invoke.mock.calls[1][1] as { body: object }).body).toHaveProperty('exclusive', true);
+  });
+
+  it('gives an app without speaker support the old /play body', async () => {
+    const invoke = calls();
+    const sound = soundArgs({ speakers: [], dolby: false }, 'surround', true);
+    await bridge.play('abc', 0, false, 100, false, false, true, sound);
+    expect((invoke.mock.calls[0][1] as { body: object }).body).toEqual({ videoId: 'abc', start: 0, paused: false, volume: 100, muted: false, instrumental: false, exclusive: true });
+  });
+
+  it('sends speakers and dolby when offered, and leaves dolby out of the retry and of stereo', async () => {
+    const offered = { speakers: ['stereo', 'fill', 'surround'] as const, dolby: true };
+    const f = { ...offered, speakers: [...offered.speakers] };
+    expect(soundArgs(f, 'fill', true)).toEqual({ speakers: 'fill', dolby: true });
+    expect(soundArgs(f, 'fill', true, true)).toEqual({ speakers: 'fill' });
+    expect(soundArgs(f, 'stereo', true)).toEqual({ speakers: 'stereo' });
+    const invoke = calls();
+    await bridge.play('abc', 0, false, 100, false, false, false, soundArgs(f, 'surround', true));
+    expect((invoke.mock.calls[0][1] as { body: object }).body).toMatchObject({ speakers: 'surround', dolby: true });
+    await bridge.speakerTest('fill', false, true);
+    expect(invoke).toHaveBeenLastCalledWith('bridge', { path: '/speakertest', body: { speakers: 'fill', dolby: false, exclusive: true } });
+  });
+
+  it('reads a stored speaker mode it does not know as stereo', () => {
+    expect(parseSpeakerMode('surround')).toBe('surround');
+    for (const junk of [null, '', '7.1', 'true', 'Fill']) expect(parseSpeakerMode(junk)).toBe('stereo');
   });
 
   it('sends /vocals exactly as before when no options are given', async () => {

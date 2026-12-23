@@ -10,7 +10,7 @@ import { useLyricsPreload } from '@/hooks/useLyricsPreload';
 import { useAudioBridge } from '@/hooks/useAudioBridge';
 import { useVocalRemoval } from '@/hooks/useVocalRemoval';
 import { useYouTubeAccount } from '@/hooks/useYouTubeAccount';
-import { appReason, bridge as bridgeApi, clampSemitones, interpolateBridgeTime, isTrackFinished, isTrackLoaded, isTrackStalled, videoNeedsCorrection, desktopApp } from '@/lib/audioBridge';
+import { appReason, bridge as bridgeApi, clampSemitones, interpolateBridgeTime, isTrackFinished, isTrackLoaded, isTrackStalled, videoNeedsCorrection, desktopApp, soundArgs } from '@/lib/audioBridge';
 import { lrclibSearchText } from '@/lib/lrclib';
 import { initRomanization, containsJapanese } from '@/lib/romanization';
 import { usePlaylistImport } from '@/hooks/usePlaylistImport';
@@ -185,8 +185,10 @@ const Room = () => {
   );
   
 
+  // While the app tests the speakers the picture waits, and that pause is not the room's.
+  const testingRef = useRef(false);
   const handleStateChange = useCallback((playing: boolean) => {
-    if (isClock) updatePlayback({ isPlaying: playing });
+    if (isClock && !testingRef.current) updatePlayback({ isPlaying: playing });
   }, [isClock, updatePlayback]);
 
   const handleVideoEnded = useCallback(() => {
@@ -226,7 +228,9 @@ const Room = () => {
   const [failedSongId, setFailedSongId] = useState<string | null>(null);
   const bridgeOn = audioBridge.active && !(currentSong && currentSong.id === failedSongId);
   bridgeActiveRef.current = bridgeOn;
-  useEffect(() => { setFailedSongId(null); }, [currentSong?.id, audioBridge.exclusive]);
+  useEffect(() => { setFailedSongId(null); }, [currentSong?.id, audioBridge.exclusive, audioBridge.speakers, audioBridge.dolby]);
+  const testing = bridgeOn && !!audioBridge.status?.speakerTest;
+  testingRef.current = testing;
   // In the desktop app mpv plays the sound and the stage is a plain video; a song mpv cannot play gets the YouTube player.
   const playerMode: PlayerMode = !audioBridge.checked ? 'wait' : bridgeOn && audioBridge.features.video ? 'clip' : 'iframe';
   const { player, isReady, currentTime, duration, isPlaying, play, pause, seekTo, setVolume: setPlayerVolume, mute, unmute, enableCaptions, disableCaptions, areCaptionsEnabled, hasCaptionsAvailable } = useYouTubePlayer('youtube-player', playerVideoId, handleStateChange, handleYtEnded, handleUnplayable, playerMode, queue[playbackState.currentSongIndex + 1]?.videoId);
@@ -247,6 +251,7 @@ const Room = () => {
   // A song whose device refused bit-perfect mode gets one more try in shared mode before browser audio.
   const [sharedSongId, setSharedSongId] = useState<string | null>(null);
   const bridgeModeRef = useRef<boolean | undefined>(undefined); // the `exclusive` last sent with /play
+  const bridgeSoundRef = useRef<ReturnType<typeof soundArgs>>({}); // and the speaker fields
   // One toast per song: a second failure of the same song rewrites it.
   const failToastRef = useRef<{ songId: string; reason?: string; toast: ReturnType<typeof toast> } | null>(null);
   const failBridgeSong = useCallback((songId: string, error?: unknown) => {
@@ -258,15 +263,16 @@ const Room = () => {
         shown.toast.update({ id: shown.toast.id, title, description });
       } else failToastRef.current = { songId, reason, toast: toast({ title, description }) };
     };
-    if (bridgeModeRef.current === true && sharedSongId !== songId) {
+    const dolby = bridgeSoundRef.current.dolby;
+    if ((bridgeModeRef.current === true || dolby) && sharedSongId !== songId) {
       setSharedSongId(songId);
-      show(reason ?? strings().toast.bitPerfectFailed);
+      show(reason ?? (dolby ? strings().toast.dolbyFailed : strings().toast.bitPerfectFailed));
       return;
     }
     setFailedSongId(songId);
     show(reason ?? strings().toast.bridgeCouldNotPlay, strings().toast.browserAudio);
   }, [sharedSongId]);
-  useEffect(() => { failToastRef.current = null; }, [currentSong?.id, audioBridge.exclusive]);
+  useEffect(() => { failToastRef.current = null; }, [currentSong?.id, audioBridge.exclusive, audioBridge.speakers, audioBridge.dolby]);
   // A song left on browser audio goes back to the app once its instrumental is ready. Only the change
   // to ready counts, so a /play that fails again stays on browser audio.
   useEffect(() => {
@@ -295,6 +301,7 @@ const Room = () => {
 
   const [replay, setReplay] = useState(0);
   const audioPlay = useCallback(() => {
+    if (testingRef.current) return; // resumed when the test is over
     // mpv unloads a song it finished, so playing it again means asking for it again.
     if (bridgeActiveRef.current && bridgeEndedRef.current && bridgeEndedRef.current === bridgeVideoIdRef.current && bridgeSongIdRef.current) {
       const at = currentTimeRef.current;
@@ -334,11 +341,14 @@ const Room = () => {
     // Same song again: only the source can have changed (vocals on/off), so carry on from here in the same key.
     const sameSong = !!currentSong && bridgeSongIdRef.current === currentSong.id;
     const swap = sameSong && bridgeVideoIdRef.current === vid;
-    // Asked again for the same song when the source (vocals) or the output (bit-perfect) changed: it restarts where it is.
-    const exclusiveArg = audioBridge.features.exclusiveToggle ? audioBridge.exclusive && sharedSongId !== currentSong?.id : undefined;
-    if (swap && (bridgeEndedRef.current || (bridgeInstrumentalRef.current === vocalRemoval.ready && (!vocalRemoval.ready || bridgeQualityRef.current === vocalRemoval.quality) && bridgeModeRef.current === exclusiveArg))) return;
+    // Asked again for the same song when the source (vocals) or the output (bit-perfect, speakers) changed: it restarts where it is.
+    const retry = sharedSongId === currentSong?.id;
+    const exclusiveArg = audioBridge.features.exclusiveToggle ? audioBridge.exclusive && !retry : undefined;
+    const sound = soundArgs(audioBridge.features, audioBridge.speakers, audioBridge.dolby, retry);
+    const sameOutput = bridgeModeRef.current === exclusiveArg && bridgeSoundRef.current.speakers === sound.speakers && bridgeSoundRef.current.dolby === sound.dolby;
+    if (swap && (bridgeEndedRef.current || (bridgeInstrumentalRef.current === vocalRemoval.ready && (!vocalRemoval.ready || bridgeQualityRef.current === vocalRemoval.quality) && sameOutput))) return;
     // Another quality is being made: the version playing now stays until the new one can take over.
-    if (swap && bridgeInstrumentalRef.current && vocalRemoval.enabled && !vocalRemoval.ready && currentSong.hasVocals !== false && bridgeModeRef.current === exclusiveArg) return;
+    if (swap && bridgeInstrumentalRef.current && vocalRemoval.enabled && !vocalRemoval.ready && currentSong.hasVocals !== false && sameOutput) return;
     const start = sameSong ? bridgeStartRef.current?.time ?? currentTimeRef.current : expectedPosition(playbackState, Date.now());
     bridgeSongIdRef.current = currentSong?.id ?? null;
     if (currentSong) bridgeStartRef.current = { songId: currentSong.id, time: start };
@@ -352,13 +362,14 @@ const Room = () => {
     bridgeInstrumentalRef.current = vocalRemoval.ready;
     bridgeQualityRef.current = vocalRemoval.quality;
     bridgeModeRef.current = exclusiveArg;
+    bridgeSoundRef.current = sound;
     bridgeEndedRef.current = null;
     if (!vid) {
       bridgeApi.stop().catch(() => {});
       return;
     }
     const songId = currentSong.id;
-    bridgeApi.play(vid, start, !playbackState.isPlaying, volume, userMuted, vocalRemoval.ready, exclusiveArg).then(() => {
+    bridgeApi.play(vid, start, !playbackState.isPlaying, volume, userMuted, vocalRemoval.ready, exclusiveArg, sound).then(() => {
       // /play always starts in the original key
       if (sameSong && pitchRef.current !== 0) return bridgeApi.pitch(pitchRef.current);
     }).catch((error) => {
@@ -369,7 +380,7 @@ const Room = () => {
       setPitch(0);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bridgeOn, isReady, currentSong?.id, vocalRemoval.ready, vocalRemoval.hold, vocalRemoval.quality, audioBridge.exclusive, sharedSongId, currentSong?.hasVocals, replay]);
+  }, [bridgeOn, isReady, currentSong?.id, vocalRemoval.ready, vocalRemoval.hold, vocalRemoval.quality, audioBridge.exclusive, audioBridge.speakers, audioBridge.dolby, sharedSongId, currentSong?.hasVocals, replay]);
 
   // Removal is on but this song is heard with its vocals: the stage says why, without opening settings.
   const silentHold = bridgeOn && vocalRemoval.hold && !(bridgeStatus?.videoId === currentSong?.videoId && bridgeStatus?.timePos != null);
@@ -399,6 +410,11 @@ const Room = () => {
   useEffect(() => {
     const s = audioBridge.status;
     if (!bridgeOn || !s) return;
+    if (s.speakerTest) { // the song is away, not stalled: hold its place until the app brings it back
+      if (currentSong && bridgeStartRef.current?.songId !== currentSong.id) bridgeStartRef.current = { songId: currentSong.id, time: currentTimeRef.current };
+      bridgeStalledSinceRef.current = null;
+      return;
+    }
     if (bridgeVideoIdRef.current && isTrackLoaded(s, bridgeVideoIdRef.current)) bridgeStartRef.current = null;
     if (s.videoId === bridgeVideoIdRef.current && player) {
       if (player.follow) { // the clip: it paces itself, because a seek takes seconds and the sound must not wait
@@ -452,7 +468,7 @@ const Room = () => {
   const effectiveTime = role === 'remote'
     ? expectedPosition(playbackState, Date.now())
     : audioTime;
-  const effectiveIsPlaying = role === 'remote' ? playbackState.isPlaying : isPlaying;
+  const effectiveIsPlaying = role === 'remote' || testing ? playbackState.isPlaying : isPlaying; // a test only holds the picture
   latestQueueRef.current = { queue, playbackState, time: effectiveTime };
 
   // A song can become current part-way through (Undo, a reload): the player starts it at
@@ -475,16 +491,25 @@ const Room = () => {
     return () => window.clearInterval(id);
   }, [isReady, player, audioSeek]);
 
+  const wasTestingRef = useRef(false);
+  useEffect(() => {
+    if (testing) pause();
+    // a pause pressed during the test must outlast the state the app brings back
+    else if (wasTestingRef.current && !playbackState.isPlaying) bridgeApi.pause(true).catch(() => {});
+    wasTestingRef.current = testing;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [testing]);
+
   // Players follow shared play/pause, including clock commands sent by remotes.
   useEffect(() => {
-    if (role === 'remote' || !isReady) return;
+    if (role === 'remote' || !isReady || testing) return;
     if (playbackState.isPlaying && !isPlaying) audioPlay();
     if (!playbackState.isPlaying && isPlaying) audioPause();
-  }, [role, isReady, playbackState.isPlaying, isPlaying, audioPlay, audioPause]);
+  }, [role, isReady, testing, playbackState.isPlaying, isPlaying, audioPlay, audioPause]);
 
   // Followers: seek back onto the shared timeline when drift is audible.
   useEffect(() => {
-    if (isClock || role === 'remote' || !isReady || !playbackState.isPlaying) return;
+    if (isClock || role === 'remote' || !isReady || testing || !playbackState.isPlaying) return;
     const id = window.setInterval(() => {
       const expected = expectedPosition(playbackState, Date.now());
       const local = bridgeActiveRef.current ? currentTimeRef.current : (player?.getCurrentTime?.() ?? currentTimeRef.current);
@@ -494,7 +519,7 @@ const Room = () => {
       }
     }, 1000);
     return () => clearInterval(id);
-  }, [isClock, role, isReady, playbackState, player, audioSeek]);
+  }, [isClock, role, isReady, testing, playbackState, player, audioSeek]);
 
   const announcement = stageAnnouncement(queue, playbackState.currentSongIndex, audioTime, songDuration, isPlaying);
 

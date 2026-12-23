@@ -6,7 +6,7 @@ const info: LogInfo = {
   screen: { width: 1280, height: 800, hasTouch: false, coarsePointer: false },
   userAgent: 'Mozilla/5.0 (Windows NT 10.0) Edg/140',
   health: { reply: { ok: true, mpv: false } },
-  bridge: { connected: false, checked: true, active: false, exclusive: true, vocalsEnabled: true, features: { video: false }, pitch: 0 },
+  bridge: { connected: false, checked: true, active: false, exclusive: true, vocalsEnabled: true, features: { video: false }, pitch: 0, speakers: 'stereo', dolby: false, outputChannels: null },
   vocals: { supported: false, needsUpdate: false, enabled: false, quality: 'high', engine: null, videoId: null, song: null, songOnBrowserAudio: false },
   appReport: null,
 };

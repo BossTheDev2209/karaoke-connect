@@ -7,9 +7,14 @@ export const BRIDGE_DRIFT_SEC = 0.15;
 export const BRIDGE_IDLE_STALL_MS = 5000;
 export const BRIDGE_LOAD_STALL_MS = 20000;
 
-export interface BridgeStatus { videoId: string | null; timePos: number | null; duration: number | null; paused: boolean; idle: boolean; ended: boolean }
+export const SPEAKER_MODES = ['stereo', 'fill', 'surround'] as const;
+export type SpeakerMode = typeof SPEAKER_MODES[number];
+/** The speaker a test is playing now. */
+export interface SpeakerTest { speaker: 'FL' | 'FR' | 'FC' | 'LFE' | 'SL' | 'SR' | 'BL' | 'BR'; index: number; total: number }
+/** `outputChannels` (what the device really got) and `speakerTest` are missing on an older app. */
+export interface BridgeStatus { videoId: string | null; timePos: number | null; duration: number | null; paused: boolean; idle: boolean; ended: boolean; outputChannels?: number | null; speakerTest?: SpeakerTest | null }
 /** Reply of `/health`. Every field after `ok` is missing on an older app. */
-export interface BridgeHealth { ok: boolean; vocals?: boolean; exclusiveToggle?: true; video?: true; vocalsMax?: number; vocalQualities?: VocalQuality[]; youtubeSignIn?: boolean; log?: boolean }
+export interface BridgeHealth { ok: boolean; vocals?: boolean; exclusiveToggle?: true; video?: true; vocalsMax?: number; vocalQualities?: VocalQuality[]; youtubeSignIn?: boolean; log?: boolean; speakers?: SpeakerMode[]; dolby?: true; speakerTest?: true }
 /** Direct stream address for the stage's `<video>`; yt-dlp resolved it. */
 export interface ClipAddress { url: string; width: number; height: number }
 
@@ -44,13 +49,25 @@ function definedOnly<T extends object>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
+/** What this device saved; anything unknown is stereo. */
+export const parseSpeakerMode = (v: unknown): SpeakerMode => SPEAKER_MODES.find((m) => m === v) ?? 'stereo';
+
+/** The speaker fields of `/play`. Empty for an app that does not offer them; `retry` (normal sound) leaves Dolby out. */
+export function soundArgs(f: { speakers: SpeakerMode[]; dolby: boolean }, mode: SpeakerMode, dolby: boolean, retry = false): { speakers?: SpeakerMode; dolby?: true } {
+  if (!f.speakers.length) return {};
+  const speakers = f.speakers.includes(mode) ? mode : 'stereo';
+  return f.dolby && dolby && speakers !== 'stereo' && !retry ? { speakers, dolby: true } : { speakers };
+}
+
 export const bridge = {
   health: () => bridgeFetch<BridgeHealth>('/health'),
   /** Versions and the end of vocals.log; only for apps whose `/health` offers it. */
   log: () => bridgeFetch<unknown>('/log'),
   /** `exclusive` = bit-perfect (WASAPI exclusive); omitted means true, as before. */
-  play: (videoId: string, start = 0, paused = false, volume = 100, muted = false, instrumental = false, exclusive?: boolean) =>
-    bridgeFetch('/play', { videoId, start, paused, volume, muted, instrumental, ...definedOnly({ exclusive }) }),
+  play: (videoId: string, start = 0, paused = false, volume = 100, muted = false, instrumental = false, exclusive?: boolean, sound?: ReturnType<typeof soundArgs>) =>
+    bridgeFetch('/play', { videoId, start, paused, volume, muted, instrumental, ...definedOnly({ exclusive }), ...sound }),
+  /** Plays each speaker in turn; `/status` names it. Only for apps whose `/health` offers it. */
+  speakerTest: (speakers: SpeakerMode, dolby: boolean, exclusive: boolean) => bridgeFetch('/speakertest', { speakers, dolby, exclusive }),
   /** Songs wanted without vocals, most urgent first (`at` = playhead of the first); also returns their progress. `enabled` persists the switch. */
   vocals: (videoIds: string[], at = 0, opts?: { enabled?: boolean; quality?: VocalQuality }) => bridgeFetch<VocalsReply>('/vocals', {
     videoIds, at: Number.isFinite(at) ? Math.max(0, at) : 0, ...definedOnly(opts ?? {}),

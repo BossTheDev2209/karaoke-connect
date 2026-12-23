@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
 import { useTheme } from '@/contexts/ThemeContext';
-import { desktopApp } from '@/lib/audioBridge';
+import { appReason, desktopApp, type SpeakerMode } from '@/lib/audioBridge';
 import { useLyricPrefs, type LyricGroup } from '@/hooks/useLyricPrefs';
 import { useQueuePopups } from '@/lib/queuePopups';
 import { LYRIC_VIEWS, type LyricView } from '@/lib/lyricViews';
@@ -47,6 +47,56 @@ const LyricViewChoice = ({ group, title }: { group: LyricGroup; title: string })
           </label>
         ))}
       </RadioGroupPrimitive.Root>
+    </div>
+  );
+};
+
+/** Speaker mode, Dolby Digital and the speaker test, for an app that offers them. */
+const Speakers = ({ audioBridge: b }: { audioBridge: UseAudioBridge }) => {
+  const t = useT();
+  const [failed, setFailed] = useState<string | null>(null);
+  const test = b.status?.speakerTest;
+  const startTest = () => {
+    setFailed(null);
+    b.testSpeakers().catch((e) => setFailed(appReason(e) ?? t.settings.speakerTestFailed));
+  };
+  return (
+    <div className="space-y-3 border-t border-line py-4">
+      <div id="speakers-label" className="text-sm font-medium">{t.settings.speakers}</div>
+      <RadioGroupPrimitive.Root aria-labelledby="speakers-label" value={b.speakers} onValueChange={(v) => b.setSpeakers(v as SpeakerMode)} className="space-y-2">
+        {b.features.speakers.map((m) => (
+          <div key={m} className="flex items-start gap-3">
+            <RadioGroupPrimitive.Item id={`speakers-${m}`} value={m} className={cn(radio, 'mt-0.5')}>
+              <RadioGroupPrimitive.Indicator className="block h-2 w-2 rounded-full bg-primary" />
+            </RadioGroupPrimitive.Item>
+            <label htmlFor={`speakers-${m}`} className="cursor-pointer space-y-0.5">
+              <span className="block text-sm font-medium">{t.settings.speakerModes[m].name}</span>
+              <span className="block text-xs text-muted-foreground">{t.settings.speakerModes[m].hint}</span>
+            </label>
+          </div>
+        ))}
+      </RadioGroupPrimitive.Root>
+      {b.features.dolby && b.speakers !== 'stereo' && (
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-sm font-medium">Dolby Digital</div>
+            <p className="text-xs leading-relaxed text-muted-foreground">{t.settings.dolbyHint}</p>
+          </div>
+          <Switch checked={b.dolby} onCheckedChange={b.setDolby} aria-label="Dolby Digital" />
+        </div>
+      )}
+      {b.speakers !== 'stereo' && b.status?.outputChannels === 2 && !test && (
+        <p className="text-xs leading-relaxed text-warning" role="status">{t.settings.stereoOnly}</p>
+      )}
+      {b.features.speakerTest && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" size="sm" disabled={!!test} onClick={startTest}>{t.settings.testSpeakers}</Button>
+          <p className="text-sm font-medium" role="status">
+            {test && `${t.settings.speakerNames[test.speaker] ?? test.speaker} (${test.index + 1}/${test.total})`}
+          </p>
+          {failed && <p className="text-xs text-destructive" role="alert">{failed}</p>}
+        </div>
+      )}
     </div>
   );
 };
@@ -200,6 +250,8 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
               )}
             </div>
           )}
+
+          {audioBridge?.connected && audioBridge.features.speakers.length > 0 && <Speakers audioBridge={audioBridge} />}
 
           {vocalRemoval && (vocalRemoval.supported || vocalRemoval.needsUpdate) && (
             <div className="space-y-3 border-t border-line py-4">
