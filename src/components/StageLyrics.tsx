@@ -3,6 +3,8 @@ import { LyricPair } from '@/components/LyricPair';
 import { BreakDots } from '@/components/BreakDots';
 import { useLyricPrefs } from '@/hooks/useLyricPrefs';
 import { useRomanized } from '@/hooks/useRomanized';
+import { VoiceText } from '@/components/VoiceText';
+import { voiceKey } from '@/lib/lyricVoices';
 import { lyricPhase } from '@/lib/lyricBreak';
 import { lineViews, lyricGroup } from '@/lib/lyricViews';
 
@@ -31,11 +33,11 @@ export const StageLyrics = ({ lyrics, currentLineIndex, time, playing }: StageLy
           <BreakDots progress={phase.progress} playing={playing} className="py-3 text-stage-text [filter:drop-shadow(0_0_3px_black)_drop-shadow(0_0_1px_black)]" />
         ) : (
           // the key restarts the animation on every line
-          <div key={currentLineIndex} className="animate-lyric-enter">
+          <div key={currentLineIndex} data-voice={voiceKey(line.voice)} className="animate-lyric-enter">
             <LyricPair lines={lineViews(line, next?.time, romanized[line.text], view)} time={time} playing={playing} />
           </div>
         )}
-        <p key={`next-${currentLineIndex}`} className={`kl-next animate-lyric-enter mt-[0.35em] text-[0.46em] font-semibold opacity-55 ${nextText?.roman ? 'uppercase' : ''}`}>{nextText?.text ?? ' '}</p>
+        <p key={`next-${currentLineIndex}`} data-voice={voiceKey(next?.voice)} className={`kl-next animate-lyric-enter mt-[0.35em] text-[0.46em] font-semibold opacity-55 ${nextText?.roman ? 'uppercase' : ''}`}><VoiceText text={nextText?.text ?? ' '} /></p>
       </div>
     </div>
   );

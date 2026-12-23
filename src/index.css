@@ -196,11 +196,30 @@
   }
   .kl-base { color: var(--kl-unsung, #fff); -webkit-text-stroke: 0.24em #000; }
   .kl-ring { color: #000; -webkit-text-stroke: 0.36em #000; }
-  .kl-fill { color: #1627d9; -webkit-text-stroke: 0.17em #fff; }
+  .kl-fill { color: var(--kl-sung, #1627d9); -webkit-text-stroke: 0.17em #fff; }
   .kl-sub { --kl-unsung: #ff9a1f; }
-  .kl-next { color: #fff; -webkit-text-stroke: 0.2em #000; }
+  .kl-next { color: var(--kl-unsung, #fff); -webkit-text-stroke: 0.2em #000; }
+
+  /* One colour per singer: the light one before the words are sung, the deep one after. The first singer has none. */
+  [data-voice='2'] { --kl-unsung: #ffc2dd; --kl-sung: #d4006e; }
+  [data-voice='3'] { --kl-unsung: #b5f5c1; --kl-sung: #0a7a30; }
+  [data-voice='4'] { --kl-unsung: #dcc8ff; --kl-sung: #7a1fd1; }
+  [data-voice='5'] { --kl-unsung: #a5edff; --kl-sung: #00738a; }
+  [data-voice='all'] { --kl-unsung: #ffe45c; --kl-sung: #9a5b00; }
+  .kl-waiting[data-voice] { color: color-mix(in srgb, var(--kl-unsung) 80%, transparent); }
+  .lyric-line[data-voice] { color: color-mix(in srgb, var(--kl-unsung) 85%, transparent); --word-base: var(--kl-unsung); }
+  .lyric-line[data-voice].active { color: var(--kl-unsung); }
+  .lyric-line[data-voice].past { color: color-mix(in srgb, var(--kl-unsung) 60%, transparent); }
+
+  /* Backing vocals step back from the lead. */
+  .kl-base .kl-backing, .kl-next .kl-backing { color: #c3c5d0; }
+  .kl-fill .kl-backing { color: #5a5e74; }
+  .kl-waiting .kl-backing, .lyric-line .kl-backing:not(.karaoke-word) { opacity: 0.7; }
+  .karaoke-word.kl-backing { --word-base: hsl(var(--foreground) / 0.65); }
 
   @media (forced-colors: active) {
+    .kl-base .kl-backing, .kl-next .kl-backing { color: CanvasText; }
+    .kl-fill .kl-backing { color: Highlight; }
     .kl-base, .kl-next { color: CanvasText; -webkit-text-stroke: 0; }
     .kl-fill { color: Highlight; -webkit-text-stroke: 0; }
     .kl-ring { display: none; }

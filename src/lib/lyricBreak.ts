@@ -14,8 +14,25 @@ const singingEnd = (line: LyricLine) =>
     (line.words?.[line.words.length - 1]?.time ?? line.time) + EST_MIN_SEC,
   );
 
+// A singer reads ahead, so a line takes its place before it is sung. That also covers its 260 ms entrance.
+export const LINE_LEAD_SEC = 0.35;
+
+/** The line to show: the next one a moment early. `index` is the last line started, -1 before the first. */
+export function leadIndex(lyrics: LyricLine[], index: number, time: number): number {
+  const next = lyrics[index + 1];
+  if (!next || time < next.time - LINE_LEAD_SEC) return index;
+  // A very short line still gets half of its own time.
+  const line = lyrics[index];
+  if (line && time < (line.time + next.time) / 2) return index;
+  // Of lines that start together the last one is shown, as it is once they are sung.
+  let to = index + 1;
+  while (lyrics[to + 1]?.time === next.time) to++;
+  return to;
+}
+
+// The dots are full when the next line takes their place.
 const brk = (from: number, to: number, time: number): LyricPhase =>
-  ({ kind: 'break', progress: Math.min(1, Math.max(0, (time - from) / (to - from))) });
+  ({ kind: 'break', progress: Math.min(1, Math.max(0, (time - from) / (to - LINE_LEAD_SEC - from))) });
 
 /** What the screen shows at `time`; `index` is the last line started, -1 before the first. */
 export function lyricPhase(lyrics: LyricLine[], index: number, time: number): LyricPhase {

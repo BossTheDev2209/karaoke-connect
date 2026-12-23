@@ -582,7 +582,7 @@ const Room = () => {
     commitOffset(syncOffset(position, lineTime));
     toast({ description: strings().lyricsPanel.synced, duration: 3000 });
   };
-  const { lyrics, currentLineIndex, isLoading: lyricsLoading, error: lyricsError, isSynced: lyricsSynced, source: lyricsSource } = useLyrics(
+  const { lyrics, currentLineIndex, sungLineIndex, isLoading: lyricsLoading, error: lyricsError, isSynced: lyricsSynced, source: lyricsSource } = useLyrics(
     currentSong?.artist || null,
     currentSong?.title || null,
     effectiveTime,
@@ -919,7 +919,7 @@ const Room = () => {
   // The count at the top right of the stage: the next song wins over the next line.
   const songCount = songCountdown(playbackState.currentSongIndex < queue.length - 1, autoNext, effectiveTime, songDuration);
   const lineCount = (stageMode === 'sing' || showStageLyrics) && lyricsSynced
-    ? lineCountdown(lyrics, currentLineIndex, lyricTime)
+    ? lineCountdown(lyrics, sungLineIndex, lyricTime)
     : null;
   const skipTo = currentSong && lyricsSynced ? introSkip(lyrics, currentLineIndex, lyricTime) : null;
   const handCount = currentSong && effectiveIsPlaying ? songCount ?? lineCount : null;

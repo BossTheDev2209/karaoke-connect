@@ -20,10 +20,10 @@ const WORD_PAUSE_MS = 300;
 const LINE_PAUSE_MS = 2000;
 
 // Word tags, with an empty tag (it closes the word before) wherever singing stops and after the last word.
-function wordTags(words: { time: number; end?: number; text: string }[]): string {
+function wordTags(words: { time: number; end?: number; text: string; backing?: boolean }[]): string {
   return words.map((w, i) => {
     const next = words[i + 1];
-    const stops = w.end && (!next || next.time - w.end >= WORD_PAUSE_MS);
+    const stops = w.end && (!next || next.time - w.end >= WORD_PAUSE_MS || !next.backing !== !w.backing);
     return `${msToLrcTag(w.time, '<>')}${w.text}${stops ? msToLrcTag(w.end!, '<>') : ''}`;
   }).join('');
 }
@@ -37,23 +37,62 @@ function joinLines(lines: { start: number; end?: number; lrc: string }[]): strin
   }).join('\n');
 }
 
-interface LpSyl { time: number; duration?: number; text: string }
-interface LpLine { time: number; duration?: number; text: string; syllabus?: LpSyl[] }
-export interface LyricsPlusResponse { type?: string; metadata?: { title?: string; artist?: string }; lyrics?: LpLine[] }
+interface LpSyl { time: number; duration?: number; text: string; isBackground?: boolean }
+interface LpLine {
+  time: number; duration?: number; text: string; syllabus?: LpSyl[];
+  element?: { singer?: string; isBackground?: boolean };
+}
+export interface LyricsPlusResponse { type?: string; metadata?: { title?: string; artist?: string; agents?: Record<string, { type?: string; alias?: string }> }; lyrics?: LpLine[] }
+
+// Backing vocals go in brackets, as other sources write them. They may overlap the lead, so both keep their ends.
+function bracketBacking(words: LpSyl[]): LpSyl[] {
+  return words.map((w, i) => {
+    const before = words[i - 1];
+    const next = words[i + 1];
+    if (!w.isBackground) return next?.isBackground ? { ...w, text: `${w.text.trimEnd()} ` } : w;
+    let text = w.text.replace(/[()（）]/g, '');
+    if (!before?.isBackground) text = `(${text.trimStart()}`;
+    if (!next?.isBackground) text = `${text.trimEnd()})${next ? ' ' : ''}`;
+    return { ...w, text };
+  });
+}
+
+// Which singer each line belongs to: 1, 2, 3 as they come in, 'all' for a group. Empty for one singer.
+function lineVoices(r: LyricsPlusResponse, lines: LpLine[]): (string | undefined)[] {
+  const group = (id: string) =>
+    /^v\d000$/.test(id) || Object.entries(r.metadata?.agents ?? {}).some(([key, a]) => (a.alias ?? key) === id && (a.type === 'group' || a.type === 'other'));
+  const order: string[] = [];
+  const voices = lines.map(({ element }) => {
+    const id = element?.singer;
+    if (!id) return undefined;
+    if (group(id)) return 'all';
+    if (!order.includes(id)) order.push(id);
+    return String(order.indexOf(id) + 1);
+  });
+  return new Set(voices.filter(Boolean)).size > 1 ? voices : [];
+}
 
 // Shape verified live on 2026-12-22.
 export function lyricsPlusToLrc(r: LyricsPlusResponse | null | undefined): string | null {
   if (!r || !Array.isArray(r.lyrics) || r.lyrics.length === 0 || r.type === 'None') return null;
-  const lines = r.lyrics
-    .filter((l) => Number.isFinite(l.time) && (l.text ?? '').trim())
-    .map((l) => {
-      const tag = msToLrcTag(l.time);
-      if (r.type !== 'Word' || !l.syllabus?.length) {
-        return { start: l.time, end: l.duration ? l.time + l.duration : undefined, lrc: `${tag}${l.text.trim()}` };
-      }
-      const words = l.syllabus.map((w) => ({ time: w.time, end: w.duration ? w.time + w.duration : undefined, text: w.text }));
-      return { start: l.time, lrc: `${tag}${wordTags(words)}` };
-    });
+  const sung = r.lyrics.filter((l) => Number.isFinite(l.time) && (l.text ?? '').trim());
+  const voices = lineVoices(r, sung);
+  let voice: string | undefined;
+  const lines = sung.map((l, i) => {
+    // On a line of its own, which readers that do not know it skip.
+    const who = voices[i] && voices[i] !== voice ? `[v:${voices[i]}]\n` : '';
+    voice = voices[i] ?? voice;
+    const tag = `${who}${msToLrcTag(l.time)}`;
+    if (r.type !== 'Word' || !l.syllabus?.length) {
+      const text = l.text.trim();
+      const backing = l.element?.isBackground ? `(${text.replace(/[()（）]/g, '')})` : text;
+      return { start: l.time, end: l.duration ? l.time + l.duration : undefined, lrc: `${tag}${backing}` };
+    }
+    const words = bracketBacking(l.syllabus).map((w) => ({
+      time: w.time, end: w.duration ? w.time + w.duration : undefined, text: w.text, backing: w.isBackground,
+    }));
+    return { start: l.time, lrc: `${tag}${wordTags(words)}` };
+  });
   return lines.length ? joinLines(lines) : null;
 }
 

@@ -6,6 +6,8 @@ import { useRomanized } from '@/hooks/useRomanized';
 import { lineViews, lyricGroup } from '@/lib/lyricViews';
 import { PlainLyrics } from '@/components/PlainLyrics';
 import { BreakDots } from '@/components/BreakDots';
+import { VoiceText } from '@/components/VoiceText';
+import { voiceKey } from '@/lib/lyricVoices';
 import { lyricPhase } from '@/lib/lyricBreak';
 import { useT } from '@/lib/i18n';
 
@@ -27,7 +29,7 @@ const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyric
   const phase = lyricPhase(lyrics, currentLineIndex, currentTime);
   const { view } = useLyricPrefs(lyricGroup(lyrics));
   const { romanized } = useRomanized(lyrics, view !== 'original');
-  const show = (line: LyricLine | undefined) => (line ? lineViews(line, undefined, romanized[line.text], view)[0].text : undefined);
+  const show = (line: LyricLine | undefined) => line && <VoiceText text={lineViews(line, undefined, romanized[line.text], view)[0].text} />;
 
   // Pre-roll: lyrics are loaded but playback hasn't reached the first timed
   // line yet (currentLineIndex === -1). Show the opening line as "coming up"
@@ -41,7 +43,7 @@ const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyric
           {t.lyricsPanel.getReady}
         </p>
         {phase.kind === 'break' && <BreakDots progress={phase.progress} playing={playing} className="text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] text-stage-text" />}
-        <p className="text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] font-semibold leading-[1.45] text-stage-dim [text-wrap:balance]">
+        <p data-voice={voiceKey(firstLine.voice)} className="kl-waiting text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] font-semibold leading-[1.45] text-stage-dim [text-wrap:balance]">
           {show(firstLine)}
         </p>
         <div className="min-h-14">
@@ -66,23 +68,23 @@ const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyric
   if (phase.kind === 'break') {
     return (
       <div className="mx-auto flex max-w-[min(94cqw,90rem)] flex-col items-center gap-[min(1.25rem,2.5cqh)] px-6 text-center">
-        <p className="text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-stage-faint">{show(activeLine)}</p>
+        <p data-voice={voiceKey(activeLine.voice)} className="kl-waiting text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-stage-faint">{show(activeLine)}</p>
         <BreakDots progress={phase.progress} playing={playing} className="py-4 text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] text-stage-text" />
-        <p className="min-h-14 text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-stage-faint">{show(nextLine)}</p>
+        <p data-voice={voiceKey(nextLine?.voice)} className="kl-waiting min-h-14 text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-stage-faint">{show(nextLine)}</p>
       </div>
     );
   }
 
   return (
     <div className="mx-auto flex max-w-[min(94cqw,90rem)] flex-col items-center gap-[min(1.25rem,2.5cqh)] px-6 text-center">
-      <p className="text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-stage-faint">
+      <p data-voice={voiceKey(previousLine?.voice)} className="kl-waiting text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-stage-faint">
         {show(previousLine) ?? ' '}
       </p>
-      <div key={currentLineIndex} className="animate-lyric-enter w-full text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] font-bold leading-[1.5]">
+      <div key={currentLineIndex} data-voice={voiceKey(activeLine.voice)} className="animate-lyric-enter w-full text-[clamp(1.5rem,min(5cqw,8.5cqh),6rem)] font-bold leading-[1.5]">
         <LyricPair lines={lineViews(activeLine, nextLine?.time, romanized[activeLine.text], view)} time={currentTime} playing={playing} />
       </div>
       <div className="min-h-14">
-        <p key={currentLineIndex} className="animate-lyric-enter text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-stage-faint">
+        <p key={currentLineIndex} data-voice={voiceKey(nextLine?.voice)} className="kl-waiting animate-lyric-enter text-[clamp(1rem,min(2.6cqw,4.5cqh),2rem)] font-medium leading-relaxed text-stage-faint">
           {show(nextLine) ?? ' '}
         </p>
         {nextLineStartsIn !== null && nextLineStartsIn > 0 && nextLineStartsIn <= 3 && (

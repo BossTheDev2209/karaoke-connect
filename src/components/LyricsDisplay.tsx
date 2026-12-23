@@ -5,6 +5,8 @@ import { ChevronDown, Crosshair, Languages, Minus, Music, Plus, SlidersHorizonta
 import { Button } from '@/components/ui/button';
 import { KaraokeLine } from '@/components/KaraokeLine';
 import { BreakDots } from '@/components/BreakDots';
+import { VoiceText } from '@/components/VoiceText';
+import { voiceKey } from '@/lib/lyricVoices';
 import { lyricPhase } from '@/lib/lyricBreak';
 import { MAX_LYRIC_OFFSET } from '@/lib/lyricTiming';
 import { Slider } from '@/components/ui/slider';
@@ -350,6 +352,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                   key={index}
                   ref={index === currentLineIndex ? activeLineRef : null}
                   role="option"
+                  data-voice={voiceKey(line.voice)}
                   aria-selected={index === currentLineIndex}
                   tabIndex={index === tabStop ? 0 : -1}
                   onClick={() => jumpTo(index)}
@@ -363,10 +366,13 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                 >
                   {currentLineIndex < 0 && index === 0 && dots}
                   <div>
+                    {line.voice !== undefined && line.voice !== lyrics[index - 1]?.voice && (
+                      <span className="sr-only">{line.voice === 'all' ? t.lyricsPanel.everyone : t.lyricsPanel.singer(line.voice)}: </span>
+                    )}
                     {isActive && !syncing ? (
                       <KaraokeLine text={main.text} words={main.words} time={currentTime} playing={playing} />
                     ) : (
-                      <span>{main.text}</span>
+                      <span><VoiceText text={main.text} /></span>
                     )}
                   </div>
                   {isActive && !syncing && isSynced && nextLineStartsInSec !== null && nextLineStartsInSec <= 3 && nextLineStartsInSec > 0 && (

@@ -30,19 +30,44 @@ export function clipRects(words: { boxes: Box[]; p: number }[], rows: Box[], ori
 
 export interface LineGeometry { boxes: Box[][]; rows: Box[]; origin: { left: number; top: number }; lineHeight: number; pad: number }
 
+/** One box per row: a line of several spans reports several boxes for the same row. */
+export function mergeRows(rects: Box[]): Box[] {
+  const rows: Box[] = [];
+  for (const { left, right, top, bottom } of rects) {
+    const middle = (top + bottom) / 2;
+    const row = rows.find((r) => middle >= r.top && middle <= r.bottom);
+    if (!row) rows.push({ left, right, top, bottom });
+    else Object.assign(row, { left: Math.min(row.left, left), right: Math.max(row.right, right), top: Math.min(row.top, top), bottom: Math.max(row.bottom, bottom) });
+  }
+  return rows;
+}
+
 /** Measures a line once; the sweep then only does arithmetic, until the layout changes. */
-export function measureLine(node: Text, sung: HTMLElement, lengths: number[]): LineGeometry {
+export function measureLine(base: HTMLElement, sung: HTMLElement, lengths: number[]): LineGeometry {
   const range = document.createRange();
-  range.selectNodeContents(node);
-  const rows = Array.from(range.getClientRects());
+  range.selectNodeContents(base);
+  const rows = mergeRows(Array.from(range.getClientRects()));
+  const nodes: Text[] = [];
+  const walker = document.createTreeWalker(base, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+  // At a border between two nodes a start belongs to the later one and an end to the earlier one.
+  const place = (offset: number, ending: boolean): [Text, number] => {
+    let left = offset;
+    for (const node of nodes) {
+      if (ending ? left <= node.length : left < node.length) return [node, left];
+      left -= node.length;
+    }
+    const last = nodes[nodes.length - 1];
+    return [last, last.length];
+  };
   const style = getComputedStyle(sung);
   const size = parseFloat(style.fontSize);
   let at = 0;
   const boxes = lengths.map((length) => {
-    range.setStart(node, Math.min(at, node.length));
+    range.setStart(...place(at, false));
     at += length;
-    range.setEnd(node, Math.min(at, node.length));
-    return Array.from(range.getClientRects());
+    range.setEnd(...place(at, true));
+    return mergeRows(Array.from(range.getClientRects()));
   });
   return { boxes, rows, origin: sung.getBoundingClientRect(), lineHeight: parseFloat(style.lineHeight) || size * 1.45, pad: size * 0.25 };
 }

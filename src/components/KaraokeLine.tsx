@@ -1,5 +1,8 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { wordProgress, type TimedWord } from '@/lib/karaokeWords';
+import { backingWords } from '@/lib/lyricVoices';
+import { VoiceText } from '@/components/VoiceText';
+import { cn } from '@/lib/utils';
 import { measureLine, sweepPath, type LineGeometry } from '@/lib/sweepPath';
 
 // The player reports its position about 10 times a second; between reports the sweep runs on this clock.
@@ -78,10 +81,11 @@ export const KaraokeLine = ({ text, words, time, playing }: KaraokeLineProps) =>
     });
   });
 
-  if (!words.length) return <span>{text}</span>;
+  if (!words.length) return <span><VoiceText text={text} /></span>;
+  const backing = backingWords(words);
   return (
     <span ref={rootRef}>
-      {words.map((word, i) => <span key={i} className="karaoke-word">{word.text}</span>)}
+      {words.map((word, i) => <span key={i} className={cn('karaoke-word', backing[i] && 'kl-backing')}>{word.text}</span>)}
     </span>
   );
 };
@@ -96,11 +100,11 @@ export const OutlineLine = ({ text, words, time, playing }: KaraokeLineProps) =>
   const measured = useRef<LineGeometry | null>(null);
   useSweep(words, time, playing, (now, stepped) => {
     const sung = sungRef.current;
-    const node = baseRef.current?.firstChild;
-    if (!sung || !node) return;
+    const base = baseRef.current;
+    if (!sung || !base?.firstChild) return;
     let line = measured.current;
     if (!line) {
-      line = measureLine(node as Text, sung, words.map((w) => w.text.length));
+      line = measureLine(base, sung, words.map((w) => w.text.length));
       // Inside a scaling animation the boxes are off, so they are not kept.
       if (Math.abs((line.origin as DOMRect).width - sung.offsetWidth) <= 1) measured.current = line;
     }
@@ -109,11 +113,11 @@ export const OutlineLine = ({ text, words, time, playing }: KaraokeLineProps) =>
 
   return (
     <span className="kl">
-      <span ref={baseRef} className="kl-base">{text}</span>
+      <span ref={baseRef} className="kl-base"><VoiceText text={text} /></span>
       {words.length > 0 && (
         <span ref={sungRef} className="kl-sung" style={{ clipPath: 'inset(0 100% 0 0)' }} aria-hidden="true">
           <span className="kl-ring">{text}</span>
-          <span className="kl-fill">{text}</span>
+          <span className="kl-fill"><VoiceText text={text} /></span>
         </span>
       )}
     </span>

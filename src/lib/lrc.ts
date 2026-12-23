@@ -1,7 +1,10 @@
-import type { LyricLine, LyricWord } from "@/types/karaoke";
+import type { LyricLine, LyricWord, Voice } from "@/types/karaoke";
+import { readVoiceLabels } from "@/lib/lyricVoices";
 
 const LINE_TAG = /\[(\d{2}):(\d{2})\.(\d{2})\]/;
 const WORD_TAG = /<(\d{2}):(\d{2})\.(\d{2})>/g;
+// Our own tag from fetch-lyrics: who sings from here on.
+const VOICE_TAG = /^\[v:(\d+|all)\]$/;
 // Empty, or only music notes: the source marking that nobody is singing.
 const BLANK = /^[\s♩♪♫♬]*$/;
 
@@ -11,12 +14,16 @@ function toSeconds(m: number, s: number, cs: number): number {
 
 export function parseSyncedLyrics(lrc: string): LyricLine[] {
   const out: LyricLine[] = [];
+  let voice: Voice | undefined;
+  const add = (line: LyricLine) => out.push(voice === undefined ? line : { ...line, voice });
   const stop = (time: number) => {
     const prev = out[out.length - 1];
     if (prev && prev.end === undefined && time > prev.time) prev.end = time;
   };
   for (const raw of lrc.split("\n")) {
     const line = raw.trimEnd();
+    const who = line.match(VOICE_TAG);
+    if (who) voice = who[1] === "all" ? "all" : +who[1];
     const tag = line.match(LINE_TAG);
     if (!tag) continue; // skip [ar:]/[ti:]/blank metadata
     const time = toSeconds(+tag[1], +tag[2], +tag[3]);
@@ -39,15 +46,15 @@ export function parseSyncedLyrics(lrc: string): LyricLine[] {
       }
       const text = words.map((w) => w.text).join("").trim();
       if (BLANK.test(text)) stop(time);
-      else if (words[words.length - 1].end === undefined) out.push({ time, text, words });
-      else out.push({ time, text, words, end: Math.max(...words.map((w) => w.end ?? w.time)) });
+      else if (words[words.length - 1].end === undefined) add({ time, text, words });
+      else add({ time, text, words, end: Math.max(...words.map((w) => w.end ?? w.time)) });
     } else {
       const text = rest.trim();
       if (BLANK.test(text)) stop(time);
-      else out.push({ time, text });
+      else add({ time, text });
     }
   }
-  return out;
+  return readVoiceLabels(out);
 }
 
 export function parsePlainLyrics(plain: string): LyricLine[] {

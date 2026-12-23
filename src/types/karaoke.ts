@@ -65,6 +65,9 @@ export interface LyricWord {
   end?: number;
 }
 
+/** Singers are numbered in the order they come in; 'all' is everyone together. */
+export type Voice = number | 'all';
+
 export interface LyricLine {
   time: number;
   text: string;
@@ -72,6 +75,8 @@ export interface LyricLine {
   words?: LyricWord[];
   /** Where singing stops, when the source says. */
   end?: number;
+  /** Only set when the song has more than one singer. */
+  voice?: Voice;
 }
 
 export interface PlaybackState {

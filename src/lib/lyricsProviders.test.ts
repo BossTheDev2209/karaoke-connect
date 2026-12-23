@@ -323,3 +323,37 @@ describe('second look for word timing', () => {
     expect(await onlyWords(async () => word, () => true)(signal)).toBe(word);
   });
 });
+
+describe('singers and backing vocals from LyricsPlus', () => {
+  const word = (time: number, duration: number, text: string, isBackground?: boolean) => ({ time, duration, text, isBackground });
+  const line = (time: number, singer: string, ...syllabus: ReturnType<typeof word>[]) =>
+    ({ time, text: syllabus.map((s) => s.text).join(''), syllabus, element: { singer } });
+
+  it('numbers singers as they come in, with groups as everyone', () => {
+    const lrc = lyricsPlusToLrc({
+      type: 'Word',
+      metadata: { agents: { voice9: { type: 'group', alias: 'v9' } } },
+      lyrics: [line(1000, 'v2', word(1000, 100, 'a')), line(2000, 'v2', word(2000, 100, 'b')), line(3000, 'v1', word(3000, 100, 'c')),
+        line(4000, 'v2000', word(4000, 100, 'd')), line(5000, 'v9', word(5000, 100, 'e'))],
+    })!;
+    expect(parseSyncedLyrics(lrc).map((l) => l.voice)).toEqual([1, 1, 2, 'all', 'all']);
+    // Pages opened before this release read only timed lines, so every other line must stay as it was.
+    expect(lrc.split('\n').filter((l) => !/^\[\d/.test(l))).toEqual(['[v:1]', '[v:2]', '[v:all]']);
+  });
+  it('says nothing about a song with one singer', () => {
+    expect(lyricsPlusToLrc({ type: 'Word', lyrics: [line(1000, 'v1', word(1000, 100, 'a'))] })).not.toContain('[v:');
+  });
+  it('puts backing vocals in brackets and keeps both timings when they overlap', () => {
+    const lrc = lyricsPlusToLrc({
+      type: 'Word',
+      lyrics: [line(1000, 'v1', word(1000, 900, 'stay'), word(1500, 300, 'oh ', true), word(1800, 400, 'yeah', true), word(2400, 300, 'now'))],
+    })!;
+    const [l] = parseSyncedLyrics(lrc);
+    expect(l.text).toBe('stay (oh yeah) now');
+    expect(l.words?.map((w) => [w.time, w.end])).toEqual([[1, 1.9], [1.5, undefined], [1.8, 2.2], [2.4, 2.7]]);
+  });
+  it('does not double brackets that are there already', () => {
+    const lrc = lyricsPlusToLrc({ type: 'Word', lyrics: [line(1000, 'v1', word(1000, 100, 'a '), word(1200, 100, '(b)', true))] })!;
+    expect(parseSyncedLyrics(lrc)[0].text).toBe('a (b)');
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipRects } from './sweepPath';
+import { clipRects, mergeRows } from './sweepPath';
 
 const row = { left: 0, right: 100, top: 0, bottom: 20 };
 const second = { left: 0, right: 100, top: 20, bottom: 40 };
@@ -19,5 +19,11 @@ describe('clipRects', () => {
   it('never reaches into the next row, and fills a wrapped word row by row', () => {
     const d = clipRects([{ boxes: [box(60, 100), box(0, 40, second)], p: 0.75 }], [row, second], origin, 20, 5);
     expect(d).toBe('path("M60.0 -5.0H105.0V20.0H60.0ZM-5.0 20.0H20.0V45.0H-5.0Z")');
+  });
+});
+
+describe('mergeRows', () => {
+  it('joins the spans of one row and keeps rows apart', () => {
+    expect(mergeRows([box(0, 40), box(40, 100), box(0, 60, second)])).toEqual([row, { ...second, right: 60 }]);
   });
 });

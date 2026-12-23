@@ -1,10 +1,14 @@
 import { useState, useEffect, useMemo } from 'react';
 import { LyricLine } from '@/types/karaoke';
+import { leadIndex } from '@/lib/lyricBreak';
 import { PreloadedLyrics } from './useLyricsPreload';
 
 interface UseLyricsReturn {
   lyrics: LyricLine[];
+  /** The line on screen. It changes a moment before the line is sung. */
   currentLineIndex: number;
+  /** The last line whose time has come. */
+  sungLineIndex: number;
   isLoading: boolean;
   /** A key of the dictionary's `lyricsPanel` words. */
   error: 'notFound' | 'loadFailed' | null;
@@ -74,7 +78,7 @@ export const useLyrics = (
     setIsLoading(true);
   }, [title, preloadedData]);
 
-  const currentLineIndex = useMemo(() => {
+  const sungLineIndex = useMemo(() => {
     if (lyrics.length === 0) return -1;
     
     // Apply offset: if lyrics are ahead, we need to delay them (subtract offset from currentTime)
@@ -97,5 +101,7 @@ export const useLyrics = (
     return currentIndex;
   }, [lyrics, currentTime, offset]);
 
-  return { lyrics, currentLineIndex, isLoading, error, isSynced, source };
+  const currentLineIndex = leadIndex(lyrics, sungLineIndex, currentTime - offset);
+
+  return { lyrics, currentLineIndex, sungLineIndex, isLoading, error, isSynced, source };
 };

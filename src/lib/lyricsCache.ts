@@ -5,7 +5,7 @@ export interface CachedLyrics {
   override?: { provider?: string; query?: { title: string; artist?: string } };
   savedAt: number;
   /** Written since the second look for word timing exists: line-only entries from before are asked for once more. */
-  v?: 2 | 3;
+  v?: 2 | 3 | 4;
   /** A better source was down, so look again tomorrow. */
   provisional?: boolean;
   /** `at` of the hand-made choice this answers. */
@@ -52,7 +52,9 @@ const isExpired = (value: CachedLyrics, now: number) => {
   const age = now - value.savedAt;
   if (age > LYRICS_CACHE_TTL_MS) return true;
   const lineOnly = !!value.syncedLyrics && !value.syncedLyrics.includes('<');
-  if (value.v !== 3 && lineOnly && !value.override) return true;
+  if ((value.v ?? 1) < 3 && lineOnly && !value.override) return true;
+  // Version 4 may name the singers, and only this source knows them.
+  if (value.v !== 4 && value.source === 'lyricsplus' && !value.override) return true;
   const notFound = value.syncedLyrics === null && value.plainLyrics === null;
   return (notFound || !!value.provisional) && age > LYRICS_NOT_FOUND_TTL_MS;
 };
@@ -125,7 +127,7 @@ export function writeLyricsCache(videoId: string, value: CachedLyrics, store?: S
   const target = resolveStore(store);
   if (!target) return;
 
-  const payload = JSON.stringify({ ...value, v: 3 });
+  const payload = JSON.stringify({ ...value, v: 4 });
   try {
     try {
       target.setItem(entryKey(videoId), payload);

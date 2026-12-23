@@ -68,7 +68,7 @@ describe('lyricsCache', () => {
 
     writeLyricsCache('vid1', value, store);
 
-    expect(readLyricsCache('vid1', NOW, store)).toEqual({ ...value, v: 3 });
+    expect(readLyricsCache('vid1', NOW, store)).toEqual({ ...value, v: 4 });
   });
 
   it('expires an entry older than the TTL and removes it', () => {
@@ -220,5 +220,20 @@ describe('answers', () => {
     expect(answers(lyrics(NOW), 5)).toBe(false);
     expect(answers(lyrics(NOW, { pick: 4 }), 5)).toBe(false);
     expect(answers(lyrics(NOW, { pick: 5 }), 5)).toBe(true);
+  });
+});
+
+describe('entries from before singers were named', () => {
+  it('asks LyricsPlus again once, and leaves other sources and hand-made choices alone', () => {
+    const storage = createStorage();
+    const store = asStorage(storage);
+    const old = (id: string, over: object) => {
+      storage.setItem(entryKey(id), JSON.stringify({ ...lyrics(NOW, { syncedLyrics: '[00:01.00]<00:01.00>a' }), v: 3, ...over }));
+      return readLyricsCache(id, NOW, store);
+    };
+    expect(old('a', { source: 'lyricsplus' })).toBeNull();
+    expect(old('b', { source: 'lyricsplus', v: 4 })).not.toBeNull();
+    expect(old('c', { source: 'lrcmux' })).not.toBeNull();
+    expect(old('d', { source: 'lyricsplus', override: { provider: 'lyricsplus' } })).not.toBeNull();
   });
 });
