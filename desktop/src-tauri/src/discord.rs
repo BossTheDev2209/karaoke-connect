@@ -6,7 +6,7 @@ use tokio::sync::watch;
 use tokio::time::{sleep, timeout};
 
 /// Public id of the Discord application; its name is what the profile shows. Empty: the feature is not offered.
-const APP_ID: &str = "";
+const APP_ID: &str = "1585397226379681864";
 /// Discord takes 5 updates in 20 s and drops the rest.
 const PACE: Duration = Duration::from_secs(4);
 /// How often to look for Discord while there is a song to show.
@@ -136,6 +136,21 @@ mod tests {
         assert_eq!(paused["details"].as_str().unwrap().chars().count(), 128);
         assert!(song(json!({ "videoId": "../../etc", "title": "ab" })).is_err());
         assert!(song(json!({ "videoId": "dQw4w9WgXcQ" })).is_err());
+    }
+
+    /// Shows a song on the real profile for a moment. Discord must be running: cargo test real_discord -- --ignored
+    #[tokio::test]
+    #[ignore]
+    async fn real_discord_accepts_a_song() {
+        let mut io = connect().await.expect("no Discord app answered");
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+        let a = activity(&json!({ "song": { "videoId": "ZRtdQ81jPUQ", "title": "YOASOBI「アイドル」 Official Music Video", "artist": "YOASOBI", "start": now - 30_000, "end": now + 196_000 } })).unwrap();
+        write(&mut io, FRAME, &json!({ "cmd": "SET_ACTIVITY", "nonce": "1", "args": { "pid": std::process::id(), "activity": a } })).await.unwrap();
+        let (_, v) = timeout(ANSWER, read(&mut io)).await.unwrap().unwrap();
+        println!("{v}");
+        assert!(v["evt"].is_null() && v["data"]["details"] == a["details"], "{v}");
+        sleep(PACE).await;
+        show(&mut io, &Value::Null, 2).await.unwrap();
     }
 
     #[tokio::test]
