@@ -148,8 +148,8 @@ fn main() {
         }
     }
     if let [_, flag, model, rest @ ..] = &args[..] {
-        if flag == "--separate-serve" && rest.len() <= 1 {
-            std::process::exit(vocals::serve_cli(model, rest.first().map(String::as_str)));
+        if flag == "--separate-serve" && rest.len() <= 3 {
+            std::process::exit(vocals::serve_cli(model, rest));
         }
     }
     // the sign-in browser: a process of its own that never reaches the app below

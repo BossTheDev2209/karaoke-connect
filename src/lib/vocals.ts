@@ -3,6 +3,10 @@ import type { Song } from '@/types/karaoke';
 import { strings } from '@/lib/i18n';
 
 export const VOCALS_POLL_MS = 1000;
+/** While the song on stage waits for its first seconds without vocals: the app needs well under a second for them. */
+export const VOCALS_URGENT_POLL_MS = 200;
+/** Once nothing is busy, so the engine state in the panel stays current. */
+export const VOCALS_IDLE_POLL_MS = 5000;
 /** A cold song that takes longer than this starts with its vocals and loses them once they are removed. */
 export const VOCALS_HOLD_MS = 25000;
 
@@ -45,6 +49,14 @@ export function isVocalsPending(song: Song | undefined, reply: VocalsReply | nul
   if (!song || isBackingTrack(song) || (reply && reply.modelProgress !== null)) return false;
   const state = reply?.songs[song.videoId]?.state;
   return !state || state === 'queued' || state === 'working';
+}
+
+/** How long to wait before asking again; `first` is the song on stage. No reply means the ask failed. */
+export function vocalsPollDelay(first: string | undefined, reply: VocalsReply | null): number {
+  if (!reply) return VOCALS_POLL_MS;
+  const state = first && reply.songs[first]?.state;
+  if ((state === 'queued' || state === 'working') && reply.modelProgress === null) return VOCALS_URGENT_POLL_MS;
+  return Object.values(reply.songs).some((s) => s.state !== 'ready' && s.state !== 'failed') ? VOCALS_POLL_MS : VOCALS_IDLE_POLL_MS;
 }
 
 /**

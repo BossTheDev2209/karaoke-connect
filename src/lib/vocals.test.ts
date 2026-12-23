@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Song } from '@/types/karaoke';
-import { replyFor, isBackingTrack, isVocalsPending, isVocalsReady, vocalsLabel, vocalsNotice, wantedVideoIds, type VocalsReply } from './vocals';
+import { replyFor, isBackingTrack, isVocalsPending, isVocalsReady, vocalsLabel, vocalsNotice, vocalsPollDelay, wantedVideoIds, type VocalsReply } from './vocals';
 
 const song = (videoId: string, title = 'Yellow', artist = 'Coldplay'): Song =>
   ({ id: `q-${videoId}`, videoId, title, artist, thumbnail: '', duration: '4:00', addedBy: 'u' });
@@ -105,5 +105,18 @@ describe('vocalsNotice', () => {
     expect(vocalsNotice(a, reply({ state: 'working' }), { silent: true })).toBeNull();
     expect(vocalsNotice(song('a', 'Yellow (Karaoke)'), null, { lost: true })).toBeNull();
     expect(vocalsNotice(undefined, null, { lost: true })).toBeNull();
+  });
+});
+
+describe('vocalsPollDelay', () => {
+  const reply = (songs: VocalsReply['songs'], modelProgress: number | null = null): VocalsReply => ({ songs, modelProgress });
+  it('asks often only while the song on stage is about to become playable', () => {
+    expect(vocalsPollDelay('a', reply({ a: { state: 'working' } }))).toBe(200);
+    expect(vocalsPollDelay('a', reply({ a: { state: 'working' } }, 0.4))).toBe(1000); // a download takes minutes
+    expect(vocalsPollDelay('a', reply({ a: { state: 'live' }, b: { state: 'queued' } }))).toBe(1000);
+    expect(vocalsPollDelay('a', reply({ a: { state: 'ready' }, b: { state: 'queued' } }))).toBe(1000);
+    expect(vocalsPollDelay('a', reply({ a: { state: 'ready' }, b: { state: 'failed' } }))).toBe(5000);
+    expect(vocalsPollDelay(undefined, reply({}))).toBe(5000);
+    expect(vocalsPollDelay('a', null)).toBe(1000); // the ask failed
   });
 });

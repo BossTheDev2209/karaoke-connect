@@ -3,7 +3,8 @@
 //!
 //! The child writes `<id>.wav` at full length holding the original mix, then overwrites finished 4 s segments with
 //! the instrumental. mpv plays that file while it is being filled, so a song becomes playable ("live") after its
-//! first segments. `<id>.ok` is created once every segment is done ("ready"). Fast and Best songs live in
+//! first segments. With the scout model (see dsp.rs) that is a fraction of a second after the song is opened, and the main
+//! model improves the file ahead of the playhead; Fast is the scout alone. `<id>.ok` is created once every segment is done ("ready"). Fast and Best songs live in
 //! `<id>.fast.wav` and `<id>.best.wav`; High keeps `<id>.wav`.
 //!
 //! Lines on the child's stdin (JSON, one per line):
@@ -15,10 +16,11 @@
 //!   {"run":n,"id":"..","done":d,"of":c,"end":secs,"from":secs,"to":secs}   progress; from/to = finished span around the playhead
 //!   {"run":n,"id":"..","ready":true}    all done, `.ok` written
 //!   {"run":n,"id":"..","error":".."}    this song failed; the child stays up
-//!   {"hello":true}                      the model is loaded and has answered a test chunk: the device works
+//!   {"hello":true}                      the models are loaded and have answered a test chunk: the device works. On a
+//!                                       device that worked last time it comes before the main model is loaded
 //!   {"fatal":"..","runtime":bool}       the child cannot start on this device (runtime: nothing could load the runtime); it exits
 //! Closing its stdin makes the child exit, so a crashed app cannot leave it running.
-use crate::{dsp::{self, Quality, Separator}, gpu::{self, Device}, mpv::valid_video_id, video::{Clips, Failure}};
+use crate::{dsp::{self, Job, Net, Quality, Separator}, gpu::{self, Device}, mpv::valid_video_id, video::{Clips, Failure}};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -34,11 +36,26 @@ use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot, Notify};
 use tokio::time::{timeout, Instant};
 
-const MODEL_URL: &str =
-    "https://github.com/BossTheDev2209/karaoke-connect/releases/download/vocal-model-v1/mel-inst-dml-v1.onnx";
-const MODEL_SHA256: &str = "80fdec17282ec1b0293642e12b4aba18aee184dd39c69ce8c3c5388390d60f08";
-const MODEL_BYTES: u64 = 459_796_456;
+/// A model file, downloaded on first use.
+struct ModelFile { name: &'static str, url: &'static str, sha256: &'static str, bytes: u64 }
+
+const MAIN_MODEL: ModelFile = ModelFile {
+    name: MODEL_FILE,
+    url: "https://github.com/BossTheDev2209/karaoke-connect/releases/download/vocal-model-v1/mel-inst-dml-v1.onnx",
+    sha256: "80fdec17282ec1b0293642e12b4aba18aee184dd39c69ce8c3c5388390d60f08",
+    bytes: 459_796_456,
+};
 const MODEL_FILE: &str = "mel-inst-dml-v1.onnx";
+/// Kim_Vocal_2 from UVR's public release, not a copy of ours: its author allows any use but does not name redistribution
+/// (licenses/vocal-model-SOURCE.txt). Without it everything works as before, only slower.
+const SCOUT_MODEL: ModelFile = ModelFile {
+    name: "kim-vocal-2.onnx",
+    url: "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Vocal_2.onnx",
+    sha256: "ce74ef3b6a6024ce44211a07be9cf8bc6d87728cc852a68ab34eb8e58cde9c8b",
+    bytes: 66_759_214,
+};
+/// Both models take 6.0 GB of graphics memory, the main one 4.3, the scout 1.9: a card below this gets one of them.
+const BOTH_MODELS_VRAM: u64 = 7_500 << 20;
 /// Songs the site may ask for at once; an app that predates this accepted 5.
 pub const MAX_IDS: usize = 20;
 const MAX_SECONDS: u64 = 15 * 60;
@@ -55,37 +72,52 @@ type Fut<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
 // ---- child side: the song being separated and the loop that serves the parent ----
 
+/// The models of the child. A plain function is the main model alone.
+pub trait Models {
+    fn run(&mut self, net: Net, spec: Vec<f32>) -> Result<Vec<f32>, String>;
+    fn scout(&self) -> bool { false }
+    /// False while the main model is still loading; an error when it cannot be loaded.
+    fn main_ready(&mut self) -> Result<bool, String> { Ok(true) }
+}
+
+impl<F: FnMut(Vec<f32>) -> Result<Vec<f32>, String>> Models for F {
+    fn run(&mut self, _: Net, spec: Vec<f32>) -> Result<Vec<f32>, String> { self(spec) }
+}
+
 /// One song in the child: the separator and the file the finished segments are written to.
 struct Run { id: String, run: u64, sep: Separator, file: fs::File, ok: PathBuf, at: f64 }
 
 impl Run {
-    fn open(id: String, run: u64, pcm: &Path, wav: &Path, at: f64) -> Result<Self, String> { Self::open_at(id, run, pcm, wav, at, Quality::High) }
+    fn open(id: String, run: u64, pcm: &Path, wav: &Path, at: f64) -> Result<Self, String> { Self::open_at(id, run, pcm, wav, at, Quality::High, false) }
 
-    fn open_at(id: String, run: u64, pcm: &Path, wav: &Path, at: f64, quality: Quality) -> Result<Self, String> {
+    fn open_at(id: String, run: u64, pcm: &Path, wav: &Path, at: f64, quality: Quality, scout: bool) -> Result<Self, String> {
         let bytes = fs::read(pcm).map_err(|e| e.to_string())?;
         let mix: Vec<f32> = bytes.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
         drop(bytes);
         if mix.len() < 2 { return Err("the song has no audio".into()); }
         let ok = wav.with_extension("ok");
         let _ = fs::remove_file(&ok); // a stale marker must not claim this file is finished
-        let sep = Separator::with_quality(mix, quality);
+        let sep = Separator::with_scout(mix, quality, scout);
         let file = open_wav(wav, sep.mix()).map_err(|e| e.to_string())?;
         Ok(Self { id, run, sep, file, ok, at })
     }
 
+    fn job(&self, main_ready: bool) -> Job { self.sep.next_job(self.sep.segment_at(self.at), main_ready) }
+
     /// Runs the chunk the playhead needs next and writes what it finished. True once the whole song is done.
-    fn step(&mut self, model: &mut impl FnMut(Vec<f32>) -> Result<Vec<f32>, String>) -> Result<bool, String> {
-        let Some(c) = self.sep.next_chunk(self.sep.segment_at(self.at)) else { return Ok(true) };
-        self.sep.run_chunk(c, &mut *model)?;
+    fn step(&mut self, models: &mut impl Models) -> Result<bool, String> {
+        let main_ready = models.main_ready()?;
+        let Job::Run(net, c) = self.job(main_ready) else { return Ok(self.job(main_ready) == Job::Done) };
+        self.sep.run_net(net, c, |spec| models.run(net, spec))?;
         // the finished segments, and their neighbours, whose edge no longer needs a fade
-        let touched: Vec<usize> = (0..self.sep.segments()).filter(|&k| self.sep.chunks_of(k).contains(&c)).collect();
+        let touched = self.sep.touched(net, c);
         if let (Some(first), Some(last)) = (touched.first(), touched.last()) {
             for k in first.saturating_sub(1)..=(last + 1).min(self.sep.segments() - 1) {
                 if self.sep.segment_done(k) { self.write(k).map_err(|e| e.to_string())?; }
             }
         }
         self.file.sync_data().map_err(|e| e.to_string())?; // before anyone is told the segment is finished
-        if self.sep.next_chunk(0).is_some() { return Ok(false); }
+        if self.job(main_ready) != Job::Done { return Ok(false); }
         fs::File::create(&self.ok).map_err(|e| e.to_string())?;
         Ok(true)
     }
@@ -112,23 +144,30 @@ impl Run {
 fn emit(out: &mut impl Write, v: Value) -> bool { writeln!(out, "{v}").and_then(|_| out.flush()).is_ok() }
 
 /// The child's main loop. Commands are read on a thread and looked at between chunks, so a seek or a new song is
-/// noticed within one chunk (about a second). Returns when stdin closes or stdout breaks.
-pub fn serve(input: impl BufRead + Send + 'static, out: &mut impl Write, mut model: impl FnMut(Vec<f32>) -> Result<Vec<f32>, String>) {
-    use std::sync::mpsc::TryRecvError::{Disconnected, Empty};
+/// noticed within one chunk (about a second). Returns when stdin closes, stdout breaks or the main model cannot be loaded.
+pub fn serve(input: impl BufRead + Send + 'static, out: &mut impl Write, mut models: impl Models) {
+    use std::sync::mpsc::{RecvTimeoutError, TryRecvError::{Disconnected, Empty}};
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for line in input.lines().map_while(Result::ok) { if tx.send(line).is_err() { break; } }
     });
     let mut cur: Option<Run> = None;
     loop {
+        let main_ready = match models.main_ready() {
+            Ok(r) => r,
+            Err(e) => { let _ = writeln!(out, "{}", e.replace(['\r', '\n'], " ")); return; } // not protocol: the reason of the exit
+        };
+        // nothing to compute until the main model is loaded
+        let waiting = !main_ready && cur.as_ref().map_or(true, |r| r.job(false) == Job::Wait);
         let line = match &cur {
+            _ if waiting => match rx.recv_timeout(Duration::from_millis(50)) { Ok(l) => Some(l), Err(RecvTimeoutError::Timeout) => continue, Err(_) => return },
             None => match rx.recv() { Ok(l) => Some(l), Err(_) => return },
             Some(_) => match rx.try_recv() { Ok(l) => Some(l), Err(Empty) => None, Err(Disconnected) => return },
         };
         let Some(line) = line else { // nothing new: one chunk of work
             let r = cur.as_mut().expect("working");
             let (run, id) = (r.run, r.id.clone());
-            let sent = match r.step(&mut model) {
+            let sent = match r.step(&mut models) {
                 Ok(false) => emit(out, r.progress()),
                 Ok(true) => { cur = None; emit(out, json!({ "run": run, "id": id, "ready": true })) }
                 Err(e) => { cur = None; emit(out, json!({ "run": run, "id": id, "error": e })) }
@@ -146,7 +185,7 @@ pub fn serve(input: impl BufRead + Send + 'static, out: &mut impl Write, mut mod
             let at = v["at"].as_f64().filter(|a| a.is_finite() && *a >= 0.0).unwrap_or(0.0);
             let quality = v["quality"].as_str().and_then(Quality::parse).unwrap_or_default();
             let opened = match (v["pcm"].as_str(), v["wav"].as_str()) {
-                (Some(p), Some(w)) => Run::open_at(id.into(), run, p.as_ref(), w.as_ref(), at, quality),
+                (Some(p), Some(w)) => Run::open_at(id.into(), run, p.as_ref(), w.as_ref(), at, quality, models.scout()),
                 _ => Err("open needs pcm and wav".into()),
             };
             match opened {
@@ -164,16 +203,22 @@ pub fn serve(input: impl BufRead + Send + 'static, out: &mut impl Write, mut mod
 /// What went wrong while loading, and whether nothing on this PC could load the runtime (every device would fail the same way).
 type LoadError = (String, bool);
 
-/// `device` None is the old behaviour: DirectML picks the card.
-fn load_model(model: &str, device: Option<&Device>) -> Result<impl FnMut(Vec<f32>) -> Result<Vec<f32>, String>, LoadError> {
-    use ort::{ep, session::Session, value::Tensor};
-    let err = |e: ort::Error| (e.to_string(), false);
+/// The ONNX Runtime, loaded once per process and never unloaded.
+fn runtime() -> Result<&'static ort::environment::Environment, LoadError> {
     // loaded here, not linked: a PC without the VC++ runtime loses vocal removal, not the whole app
     let dll = std::env::current_exe().map_err(|e| (e.to_string(), false))?.with_file_name("onnxruntime.dll");
     let env = ort::init_from(dll).map_err(|_| ("needs the Microsoft Visual C++ runtime (aka.ms/vc14/vc_redist.x64.exe)".to_string(), true))?
-        .with_telemetry(false).build().map_err(err)?;
+        .with_telemetry(false).build().map_err(|e| (e.to_string(), false))?;
+    Ok(Box::leak(Box::new(env)))
+}
+
+type Session = ort::session::Session;
+
+/// Loads a model and proves it. `device` None is the old behaviour: DirectML picks the card.
+fn load_model(env: &ort::environment::Environment, net: Net, model: &str, device: Option<&Device>) -> Result<Session, String> {
+    use ort::ep;
     let load = || -> ort::Result<Session> {
-        let mut b = Session::builder(&env)?
+        let mut b = Session::builder(env)?
             .with_memory_pattern(false)? // DirectML needs both of these
             .with_parallel_execution(false)?;
         if let Some(Device::Cpu) = device {
@@ -190,45 +235,85 @@ fn load_model(model: &str, device: Option<&Device>) -> Result<impl FnMut(Vec<f32
         }
         Ok(b.commit_from_file(model)?)
     };
-    let mut session = load().map_err(err)?;
-    Ok(move |spec: Vec<f32>| {
-        let _env = &env; // must outlive the session
-        let input = Tensor::from_array(([1usize, dsp::BINS * 2, dsp::FRAMES, 2], spec)).map_err(|e| e.to_string())?;
-        let r = session.run(ort::inputs!["spec" => input]).map_err(|e| e.to_string())?;
-        Ok(r[0].try_extract_tensor::<f32>().map_err(|e| e.to_string())?.1.to_vec())
-    })
+    let mut session = load().map_err(|e| e.to_string())?;
+    prove(net, &mut |spec| infer(&mut session, net, spec))?;
+    Ok(session)
+}
+
+fn infer(session: &mut Session, net: Net, spec: Vec<f32>) -> Result<Vec<f32>, String> {
+    let input = ort::value::Tensor::from_array((net.dims(), spec)).map_err(|e| e.to_string())?;
+    let r = session.run(ort::inputs![input]).map_err(|e| e.to_string())?;
+    Ok(r[0].try_extract_tensor::<f32>().map_err(|e| e.to_string())?.1.to_vec())
+}
+
+enum MainModel { Ready(Session), Loading(std::sync::mpsc::Receiver<Result<Session, String>>), Absent }
+
+/// The models as loaded in the child.
+struct Loaded { main: MainModel, scout: Option<Session> }
+
+impl Models for Loaded {
+    fn run(&mut self, net: Net, spec: Vec<f32>) -> Result<Vec<f32>, String> {
+        match (net, &mut self.main, &mut self.scout) {
+            (Net::Main, MainModel::Ready(s), _) | (Net::Scout, _, Some(s)) => infer(s, net, spec),
+            _ => Err("this model is not loaded".into()),
+        }
+    }
+
+    fn scout(&self) -> bool { self.scout.is_some() }
+
+    fn main_ready(&mut self) -> Result<bool, String> {
+        use std::sync::mpsc::TryRecvError;
+        if let MainModel::Loading(rx) = &self.main {
+            match rx.try_recv() {
+                Ok(r) => self.main = MainModel::Ready(r?),
+                Err(TryRecvError::Empty) => return Ok(false),
+                Err(TryRecvError::Disconnected) => return Err("the vocal model could not be loaded".into()),
+            }
+        }
+        Ok(true) // Absent only when nothing but Fast is asked for, which never needs it
+    }
 }
 
 /// One chunk of quiet noise through the model: a driver that loads it but computes garbage or crashes is found here, not mid-song.
-fn prove(model: &mut impl FnMut(Vec<f32>) -> Result<Vec<f32>, String>) -> Result<(), String> {
+fn prove(net: Net, model: &mut impl FnMut(Vec<f32>) -> Result<Vec<f32>, String>) -> Result<(), String> {
     let mut x = 12345u32;
-    let noise = (0..dsp::SPEC_LEN).map(|_| { x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); ((x >> 8) as f32 / 16_777_216.0 - 0.5) * 0.02 }).collect();
+    let noise = (0..net.spec_len()).map(|_| { x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); ((x >> 8) as f32 / 16_777_216.0 - 0.5) * 0.02 }).collect();
     let out = model(noise)?;
-    if out.len() != dsp::SPEC_LEN || !out.iter().all(|v| v.is_finite()) { return Err("the device returned garbage instead of a result".into()); }
+    if out.len() != net.spec_len() || !out.iter().all(|v| v.is_finite()) { return Err("the device returned garbage instead of a result".into()); }
     Ok(())
 }
 
-/// Child entry point: `--separate-serve <model> [gpu:<index>[:safe] | cpu]`.
-pub fn serve_cli(model: &str, device: Option<&str>) -> i32 {
+/// Child entry point: `--separate-serve <model> [gpu:<index>[:safe] | cpu [<scout> [early]]]`; `-` is a model that is left
+/// out. `early`: say hello once the scout works and load the main model meanwhile.
+pub fn serve_cli(model: &str, rest: &[String]) -> i32 {
     let mut out = std::io::stdout();
-    let fatal = |out: &mut std::io::Stdout, (e, runtime): LoadError| { emit(out, json!({ "fatal": e, "runtime": runtime })); 1 };
-    let device = match device {
-        None => None,
-        Some(d) => match Device::parse(d) { Some(d) => Some(d), None => return fatal(&mut out, (format!("unknown device {d}"), false)) },
-    };
-    let mut m = match load_model(model, device.as_ref()) { Ok(m) => m, Err(e) => return fatal(&mut out, e) };
-    if let Err(e) = prove(&mut m) { return fatal(&mut out, (e, false)); }
+    let word = |i: usize| rest.get(i).map(String::as_str).filter(|w| *w != "-");
+    let loaded = (|| -> Result<Loaded, LoadError> {
+        let device = word(0).map(|d| Device::parse(d).ok_or((format!("unknown device {d}"), false))).transpose()?;
+        let env = runtime()?;
+        let load = |net, path: &str| load_model(env, net, path, device.as_ref()).map_err(|e| (e, false));
+        let scout = word(1).map(|p| load(Net::Scout, p)).transpose()?;
+        let main = if model == "-" { MainModel::Absent } else if word(2) == Some("early") && scout.is_some() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let (path, device) = (model.to_string(), device.clone());
+            std::thread::spawn(move || { let _ = tx.send(load_model(env, Net::Main, &path, device.as_ref())); });
+            MainModel::Loading(rx)
+        } else { MainModel::Ready(load(Net::Main, model)?) };
+        Ok(Loaded { main, scout })
+    })();
+    let models = match loaded { Ok(m) => m, Err((e, runtime)) => { emit(&mut out, json!({ "fatal": e, "runtime": runtime })); return 1; } };
     if !emit(&mut out, json!({ "hello": true })) { return 1; }
-    serve(std::io::BufReader::new(std::io::stdin()), &mut out, m);
+    serve(std::io::BufReader::new(std::io::stdin()), &mut out, models);
     0
 }
 
 /// `--separate <model> <in.pcm> <out.wav>`: one whole song, no protocol (the quality benchmark uses it).
 pub fn separate_cli(model: &str, input: &str, output: &str) -> i32 {
     let result = (|| -> Result<(), String> {
-        let mut model = load_model(model, None).map_err(|e| e.0)?;
+        let main = load_model(runtime().map_err(|e| e.0)?, Net::Main, model, None)?;
+        let mut models = Loaded { main: MainModel::Ready(main), scout: None };
         let mut run = Run::open(String::new(), 0, Path::new(input), Path::new(output), 0.0)?;
-        while !run.step(&mut model)? {}
+        while !run.step(&mut models)? {}
         Ok(())
     })();
     match result {
@@ -336,8 +421,17 @@ fn link_process(mut child: tokio::process::Child) -> Link {
 #[derive(Clone, Debug, PartialEq)]
 struct Attempt { device: String, error: String }
 
-/// A child that answered `hello`, the device it runs on, and the devices tried before it.
-struct Spawned { link: Link, device: String, slow: bool, tried: Vec<Attempt> }
+/// The model files on disk. `main` is None when only Fast was asked for and it was never downloaded.
+#[derive(Clone)]
+struct ModelPaths { main: Option<PathBuf>, scout: Option<PathBuf> }
+
+/// Which models a child loads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Set { Main, Scout, Both, /** Both, but it is ready as soon as the scout is. */ Early }
+
+/// A child that answered `hello`, the device it runs on, and the devices tried before it. `only_for`: it
+/// has one model only, chosen for Fast (true) or for the other levels (false); None when it serves every level.
+struct Spawned { link: Link, device: String, slow: bool, tried: Vec<Attempt>, only_for: Option<bool> }
 struct SpawnError { error: String, tried: Vec<Attempt> }
 
 /// What the worker needs from the outside. Replaced by a fake in tests.
@@ -348,14 +442,14 @@ trait Backend: Send + Sync {
     fn wanted(&self, _first: Option<&str>) {}
     /// Changes when the person signs in to YouTube.
     fn sign_ins(&self) -> u64 { 0 }
-    /// Makes the model available (downloading it the first time).
-    fn model(&self) -> Fut<Result<PathBuf, String>>;
+    /// Makes the models for this level available (downloading them the first time).
+    fn models(&self, q: Quality) -> Fut<Result<ModelPaths, String>>;
     fn gpus(&self) -> Vec<gpu::Gpu>;
     /// How the strongest card worked last time: its name and whether safe mode was on.
     fn last_good(&self) -> Option<(String, bool)>;
     fn remember(&self, name: &str, safe: bool);
     /// Starts a child on `device`. It has not said anything yet.
-    fn launch(&self, model: &Path, device: &Device) -> Result<Link, String>;
+    fn launch(&self, models: &ModelPaths, set: Set, device: &Device) -> Result<Link, String>;
     /// One line in `vocals.log`.
     fn log(&self, line: &str);
 }
@@ -370,9 +464,9 @@ impl Backend for Real {
     fn wanted(&self, first: Option<&str>) { self.clips.head(first); }
     fn sign_ins(&self) -> u64 { self.clips.sign_ins() }
 
-    fn model(&self) -> Fut<Result<PathBuf, String>> {
+    fn models(&self, q: Quality) -> Fut<Result<ModelPaths, String>> {
         let dir = self.dir.clone();
-        Box::pin(async move { ensure_model(&dir).await })
+        Box::pin(async move { ensure_models(&dir, q).await })
     }
 
     fn gpus(&self) -> Vec<gpu::Gpu> { gpu::list() }
@@ -384,8 +478,12 @@ impl Backend for Real {
 
     fn remember(&self, name: &str, safe: bool) { let _ = fs::write(self.dir.join(ENGINE_FILE), json!({ "device": name, "safe": safe }).to_string()); }
 
-    fn launch(&self, model: &Path, device: &Device) -> Result<Link, String> {
-        let child = Command::new(exe()?).arg("--separate-serve").arg(model).arg(device.arg())
+    fn launch(&self, models: &ModelPaths, set: Set, device: &Device) -> Result<Link, String> {
+        let word = |p: &Option<PathBuf>, on: bool| p.clone().filter(|_| on).unwrap_or("-".into());
+        let mut c = Command::new(exe()?);
+        c.arg("--separate-serve").arg(word(&models.main, set != Set::Scout)).arg(device.arg()).arg(word(&models.scout, set != Set::Main));
+        if set == Set::Early { c.arg("early"); }
+        let child = c
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
             .creation_flags(HIDDEN_LOW_PRIORITY).kill_on_drop(true)
             .spawn().map_err(|e| e.to_string())?;
@@ -452,35 +550,47 @@ async fn hello(link: &mut Link, wait: Duration) -> Result<(), (String, bool)> {
 
 /// Starts the child on each candidate device in turn and keeps the first that answers. Stops at once when the runtime
 /// cannot load: every device would fail the same way.
-async fn find_engine(be: Arc<dyn Backend>, skip: Vec<String>, t: Timing) -> Result<Spawned, SpawnError> {
+/// `careful`: a child died, so nothing is taken from last time and every model is proved before the device counts as working.
+async fn find_engine(be: Arc<dyn Backend>, skip: Vec<String>, q: Quality, careful: bool, t: Timing) -> Result<Spawned, SpawnError> {
     let mut tried = vec![];
-    let model = be.model().await.map_err(|error| SpawnError { error, tried: vec![] })?;
+    let models = be.models(q).await.map_err(|error| SpawnError { error, tried: vec![] })?;
     let gpus = be.gpus();
-    let candidates: Vec<_> = gpu::candidates(&gpus, be.last_good().as_ref()).into_iter().filter(|(_, label)| !skip.contains(label)).collect();
+    let last_good = be.last_good();
+    let candidates: Vec<_> = gpu::candidates(&gpus, last_good.as_ref()).into_iter().filter(|(_, label)| !skip.contains(label)).collect();
     for (device, label) in candidates {
         let (slow, wait) = (device == Device::Cpu, if device == Device::Cpu { t.hello_cpu } else { t.hello });
-        let memory = match &device { Device::Gpu { index, .. } => gpus.iter().find(|g| g.index == *index).map_or(0, |g| g.vram >> 20), Device::Cpu => 0 };
-        let started = Instant::now();
-        let result = match be.launch(&model, &device) {
-            Ok(mut link) => match hello(&mut link, wait).await {
-                Ok(()) => Ok(link),
-                Err(e) => { link.kill().await; Err(e) }
-            },
-            Err(e) => Err((e, false)),
-        };
-        let outcome = match &result { Ok(_) => "works".to_string(), Err((e, _)) => e.replace(['\r', '\n'], " ") };
-        be.log(&format!("{} | {label} | {memory} MB | {:.1}s | {outcome}", stamp(), started.elapsed().as_secs_f32()));
-        match result {
-            Ok(link) => {
-                // only the strongest card: it can fail once because a game filled its memory, and a weaker stand-in must not stick
-                if let (Device::Gpu { index, safe }, Some(best)) = (&device, gpus.iter().rev().max_by_key(|g| g.vram)) {
-                    if *index == best.index { be.remember(&best.name, *safe); }
+        let card = match &device { Device::Gpu { index, .. } => gpus.iter().find(|g| g.index == *index), Device::Cpu => None };
+        let vram = card.map_or(0, |g| g.vram);
+        let proven = !careful && matches!((&device, card, &last_good), (Device::Gpu { safe, .. }, Some(g), Some((name, s))) if g.name == *name && s == safe);
+        let sets: &[Set] = if models.scout.is_none() { &[Set::Main] }
+            else if q == Quality::Fast || models.main.is_none() { &[Set::Scout] }
+            else if device != Device::Cpu && vram < BOTH_MODELS_VRAM { &[Set::Main] }
+            else if proven { &[Set::Early, Set::Main] }
+            else { &[Set::Both, Set::Main] };
+        for &set in sets {
+            let started = Instant::now();
+            let result = match be.launch(&models, set, &device) {
+                Ok(mut link) => match hello(&mut link, wait).await {
+                    Ok(()) => Ok(link),
+                    Err(e) => { link.kill().await; Err(e) }
+                },
+                Err(e) => Err((e, false)),
+            };
+            let outcome = match &result { Ok(_) => "works".to_string(), Err((e, _)) => e.replace(['\r', '\n'], " ") };
+            be.log(&format!("{} | {label} | {} MB | {set:?} | {:.1}s | {outcome}", stamp(), vram >> 20, started.elapsed().as_secs_f32()));
+            match result {
+                Ok(link) => {
+                    // only the strongest card: it can fail once because a game filled its memory, and a weaker stand-in must not stick
+                    if let (Device::Gpu { index, safe }, Some(best)) = (&device, gpus.iter().rev().max_by_key(|g| g.vram)) {
+                        if *index == best.index { be.remember(&best.name, *safe); }
+                    }
+                    let only_for = (models.scout.is_some() && matches!(set, Set::Main | Set::Scout)).then_some(q == Quality::Fast);
+                    return Ok(Spawned { link, device: label, slow, tried, only_for });
                 }
-                return Ok(Spawned { link, device: label, slow, tried });
-            }
-            Err((error, runtime)) => {
-                tried.push(Attempt { device: label, error: error.clone() });
-                if runtime { return Err(SpawnError { error, tried }); }
+                Err((error, runtime)) => {
+                    tried.push(Attempt { device: label.clone(), error: error.clone() });
+                    if runtime { return Err(SpawnError { error, tried }); }
+                }
             }
         }
     }
@@ -649,10 +759,11 @@ impl Vocals {
         let engine = s.engine.json();
         drop(s);
         self.shared.wake.notify_one(); // after the state is in place, so the worker cannot miss it
-        // null once the model is on disk
-        let model = if self.dir.join(MODEL_FILE).is_file() { Value::Null } else {
-            let got = fs::metadata(self.dir.join(MODEL_FILE).with_extension("part")).map_or(0, |m| m.len());
-            json!(got as f64 / MODEL_BYTES as f64)
+        // null once nothing is left to download, and when the engine runs without the scout because it could not be fetched
+        let need: &[&ModelFile] = if q == Quality::Fast { &[&SCOUT_MODEL] } else { &[&SCOUT_MODEL, &MAIN_MODEL] };
+        let model = if engine["state"] == "ready" || need.iter().all(|m| self.dir.join(m.name).is_file()) { Value::Null } else {
+            let got = |m: &ModelFile| if self.dir.join(m.name).is_file() { m.bytes } else { fs::metadata(self.dir.join(m.name).with_extension("part")).map_or(0, |f| f.len()) };
+            json!(need.iter().map(|m| got(m)).sum::<u64>() as f64 / need.iter().map(|m| m.bytes).sum::<u64>() as f64)
         };
         Ok(json!({ "songs": songs, "modelProgress": model, "quality": q.name(), "engine": engine }))
     }
@@ -725,6 +836,10 @@ struct Worker {
     /// The device `child` runs on, and whether it is the processor.
     device: Option<String>,
     slow: bool,
+    /// See `Spawned`.
+    only_for: Option<bool>,
+    /// A child died: the next start trusts nothing from last time.
+    careful: bool,
     /// Devices that died twice on one song: not tried again.
     bad: Vec<String>,
     /// The `epoch` for which starting with nothing to do failed: not retried until it is switched off and on.
@@ -733,7 +848,7 @@ struct Worker {
 
 impl Worker {
     fn new(sh: Arc<Shared>, be: Arc<dyn Backend>, dir: PathBuf, t: Timing) -> Self {
-        Self { sh, be, dir, t, child: None, spawning: None, cur: None, ahead: None, count: 0, idle_since: None, device: None, slow: false, bad: vec![], warm_failed: None }
+        Self { sh, be, dir, t, child: None, spawning: None, cur: None, ahead: None, count: 0, idle_since: None, device: None, slow: false, only_for: None, careful: false, bad: vec![], warm_failed: None }
     }
 
     async fn run(mut self) {
@@ -788,6 +903,11 @@ impl Worker {
         // the level was changed: what runs is for the old one
         if self.cur.as_ref().is_some_and(|c| c.q != q) { self.abandon().await; }
         if self.ahead.as_ref().is_some_and(|a| a.q != q) { self.drop_ahead().await; }
+        // a child with the one model the other levels do not use
+        if self.child.is_some() && self.only_for.is_some_and(|fast| fast != (q == Quality::Fast)) {
+            self.abandon().await;
+            if let Some(l) = self.child.take() { l.kill().await; }
+        }
         let want = self.target(q);
         if self.cur.as_ref().is_some_and(|c| Some(&c.id) != want.as_ref().map(|w| &w.0)) { self.abandon().await; }
         if let Some((id, at)) = &want {
@@ -803,7 +923,7 @@ impl Worker {
         if want.is_none() && release && self.spawning.take().is_some() { self.set_engine(|e| *e = Engine::default()); }
         if (want.is_some() || (enabled && self.warm_failed != Some(epoch))) && self.child.is_none() && self.spawning.is_none() {
             self.set_engine(|e| *e = Engine { state: EngineState::Starting, ..Default::default() });
-            self.spawning = Some(Box::pin(find_engine(self.be.clone(), self.bad.clone(), self.t)));
+            self.spawning = Some(Box::pin(find_engine(self.be.clone(), self.bad.clone(), q, self.careful, self.t)));
         }
         if let (Some((_, at)), Some(c), Some(l)) = (&want, self.cur.as_mut(), self.child.as_ref()) {
             if c.decoded && c.run == 0 {
@@ -868,7 +988,7 @@ impl Worker {
         match r {
             Ok(sp) => {
                 self.child = Some(sp.link);
-                (self.device, self.slow) = (Some(sp.device.clone()), sp.slow);
+                (self.device, self.slow, self.only_for, self.careful) = (Some(sp.device.clone()), sp.slow, sp.only_for, false);
                 self.set_engine(|e| *e = Engine { state: EngineState::Ready, device: Some(sp.device), slow: sp.slow, error: None, tried: sp.tried });
             }
             Err(e) => {
@@ -915,6 +1035,7 @@ impl Worker {
     /// it, the next device gets it.
     async fn child_lost(&mut self, msg: String) {
         if let Some(l) = self.child.take() { l.kill().await; }
+        self.careful = true;
         self.set_engine(|e| e.state = EngineState::Off);
         let Some(c) = self.cur.as_mut() else {
             self.warm_failed = Some(self.sh.st.lock().unwrap().epoch); // nothing to do for it: no restart loop
@@ -985,16 +1106,23 @@ impl Worker {
 
 async fn remove_file(p: PathBuf) { let _ = tokio::task::spawn_blocking(move || fs::remove_file(p)).await; }
 
+/// The scout is optional: when it cannot be fetched the main model does all the work, as it did before there was a scout.
+async fn ensure_models(dir: &Path, q: Quality) -> Result<ModelPaths, String> {
+    let scout = ensure_model(dir, &SCOUT_MODEL).await.map_err(|e| eprintln!("[vocals] scout: {e}")).ok();
+    let main = if q == Quality::Fast && scout.is_some() { Some(dir.join(MAIN_MODEL.name)).filter(|p| p.is_file()) } else { Some(ensure_model(dir, &MAIN_MODEL).await?) };
+    Ok(ModelPaths { main, scout })
+}
+
 /// Download once, resuming a partial file. Windows ships curl, so no HTTP client is added.
-async fn ensure_model(dir: &Path) -> Result<PathBuf, String> {
-    let model = dir.join(MODEL_FILE);
+async fn ensure_model(dir: &Path, m: &ModelFile) -> Result<PathBuf, String> {
+    let model = dir.join(m.name);
     if model.is_file() { return Ok(model); }
     let part = model.with_extension("part");
-    if fs::metadata(&part).map_or(0, |m| m.len()) != MODEL_BYTES {
+    if fs::metadata(&part).map_or(0, |m| m.len()) != m.bytes {
         let curl = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32\\curl.exe");
         let status = Command::new(curl)
-            .args(["--fail", "--location", "--silent", "--continue-at", "-", "--speed-limit", "1000", "--speed-time", "60", "--output"])
-            .arg(&part).arg(MODEL_URL)
+            .args(["--fail", "--location", "--silent", "--connect-timeout", "10", "--continue-at", "-", "--speed-limit", "1000", "--speed-time", "60", "--output"])
+            .arg(&part).arg(m.url)
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
             .creation_flags(HIDDEN_LOW_PRIORITY).kill_on_drop(true)
             .status().await.map_err(|e| format!("cannot start curl: {e}"))?;
@@ -1002,7 +1130,7 @@ async fn ensure_model(dir: &Path) -> Result<PathBuf, String> {
     }
     let p = part.clone();
     let hash = tokio::task::spawn_blocking(move || sha256(&p)).await.map_err(|e| e.to_string())??;
-    if hash != MODEL_SHA256 {
+    if hash != m.sha256 {
         let _ = fs::remove_file(&part);
         return Err("model download was corrupted".into());
     }
@@ -1335,6 +1463,9 @@ mod tests {
         script: Mutex<std::collections::VecDeque<First>>,
         /// The device argument of each child started.
         launched: Mutex<Vec<String>>,
+        /// The models each was started with, and whether there is a scout.
+        sets: Mutex<Vec<Set>>,
+        scout: AtomicBool,
         remembered: Mutex<Option<(String, bool)>>,
         log: Mutex<Vec<String>>,
     }
@@ -1344,7 +1475,7 @@ mod tests {
             Self {
                 decodes: Default::default(), gate: Arc::new(Semaphore::new(0)), ends: Default::default(), model_error: Default::default(),
                 decode_errors: Default::default(), flaky: Default::default(), gpus: Mutex::new(vec![gpu::Gpu { index: 0, name: "Test Card".into(), vram: 8 << 30 }]),
-                script: Default::default(), launched: Default::default(), remembered: Default::default(), log: Default::default(),
+                script: Default::default(), launched: Default::default(), sets: Default::default(), scout: AtomicBool::new(false), remembered: Default::default(), log: Default::default(),
             }
         }
     }
@@ -1369,14 +1500,15 @@ mod tests {
                 if i.decode_errors.lock().unwrap().contains(&id) { Err(Failure::fixed("no such video")) } else { Ok(()) }
             })
         }
-        fn model(&self) -> Fut<Result<PathBuf, String>> {
-            let e = self.0.model_error.lock().unwrap().clone();
-            Box::pin(async move { e.map_or(Ok(PathBuf::from("model.onnx")), Err) })
+        fn models(&self, _q: Quality) -> Fut<Result<ModelPaths, String>> {
+            let (e, scout) = (self.0.model_error.lock().unwrap().clone(), self.0.scout.load(SeqCst).then(|| PathBuf::from("scout.onnx")));
+            Box::pin(async move { e.map_or(Ok(ModelPaths { main: Some("model.onnx".into()), scout }), Err) })
         }
         fn gpus(&self) -> Vec<gpu::Gpu> { self.0.gpus.lock().unwrap().clone() }
         fn last_good(&self) -> Option<(String, bool)> { self.0.remembered.lock().unwrap().clone() }
         fn remember(&self, name: &str, safe: bool) { *self.0.remembered.lock().unwrap() = Some((name.into(), safe)); }
-        fn launch(&self, _model: &Path, device: &Device) -> Result<Link, String> {
+        fn launch(&self, _models: &ModelPaths, set: Set, device: &Device) -> Result<Link, String> {
+            self.0.sets.lock().unwrap().push(set);
             let (link, ends) = fake_link();
             match self.0.script.lock().unwrap().pop_front().unwrap_or(First::Hello) {
                 First::Hello => { let _ = ends.ev.send(Event::Line(json!({ "hello": true }))); }
@@ -1796,7 +1928,7 @@ mod tests {
             for c in 0..want.chunks_done().len() { want.run_chunk(c, half).unwrap(); }
             let want: Vec<f32> = (0..want.segments()).flat_map(|k| want.render(k)).collect();
             let wav = d.join("a.wav");
-            let mut run = Run::open_at("a".into(), 1, &write_pcm(&d, "a.pcm", &mix), &wav, 20.0, q).unwrap();
+            let mut run = Run::open_at("a".into(), 1, &write_pcm(&d, "a.pcm", &mix), &wav, 20.0, q, false).unwrap();
             loop {
                 let finished = run.step(&mut half).unwrap();
                 assert_eq!(finished, wav.with_extension("ok").exists(), "{q:?}"); // the marker comes with the last segment only
@@ -1823,12 +1955,12 @@ mod tests {
 
     #[test]
     fn a_device_is_proved_with_a_chunk_of_noise() {
-        assert!(prove(&mut |s: Vec<f32>| Ok(s)).is_ok());
-        assert!(prove(&mut |s: Vec<f32>| Ok(vec![f32::NAN; s.len()])).is_err());
-        assert!(prove(&mut |_: Vec<f32>| Ok(vec![0.0; 10])).is_err());
-        assert_eq!(prove(&mut |_: Vec<f32>| Err("device lost".into())), Err("device lost".into()));
+        assert!(prove(Net::Main, &mut |s: Vec<f32>| Ok(s)).is_ok());
+        assert!(prove(Net::Main, &mut |s: Vec<f32>| Ok(vec![f32::NAN; s.len()])).is_err());
+        assert!(prove(Net::Main, &mut |_: Vec<f32>| Ok(vec![0.0; 10])).is_err());
+        assert_eq!(prove(Net::Main, &mut |_: Vec<f32>| Err("device lost".into())), Err("device lost".into()));
         let mut seen = 0;
-        prove(&mut |s: Vec<f32>| { seen = s.len(); assert!(s.iter().any(|v| *v != 0.0)); Ok(s) }).unwrap();
+        prove(Net::Main, &mut |s: Vec<f32>| { seen = s.len(); assert!(s.iter().any(|v| *v != 0.0)); Ok(s) }).unwrap();
         assert_eq!(seen, dsp::SPEC_LEN);
     }
 
@@ -2110,6 +2242,116 @@ mod tests {
         assert_eq!(r["songs"][A]["state"], "working");
         h.finish(A, 0, a["run"].as_u64().unwrap());
         h.until(&[A, B], A, "ready").await;
+        h.v.shutdown().await;
+    }
+
+    // ---- the scout ----
+
+    /// Two models that find different amounts; the main one is loaded once `main` is set, or fails.
+    struct Pair { main: Arc<Mutex<Result<bool, String>>>, ran: Arc<Mutex<Vec<Net>>> }
+    impl Models for Pair {
+        fn run(&mut self, net: Net, spec: Vec<f32>) -> Result<Vec<f32>, String> {
+            self.ran.lock().unwrap().push(net);
+            std::thread::sleep(Duration::from_millis(5));
+            half(spec)
+        }
+        fn scout(&self) -> bool { true }
+        fn main_ready(&mut self) -> Result<bool, String> { self.main.lock().unwrap().clone() }
+    }
+
+    fn serve_pair(main: Result<bool, String>) -> (Served, Arc<Mutex<Result<bool, String>>>, Arc<Mutex<Vec<Net>>>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (out, main, ran) = (Sink::default(), Arc::new(Mutex::new(main)), Arc::new(Mutex::new(vec![])));
+        let (mut o, pair) = (out.clone(), Pair { main: main.clone(), ran: ran.clone() });
+        let thread = std::thread::spawn(move || serve(std::io::BufReader::new(Pipe(rx, vec![])), &mut o, pair));
+        (Served { stdin: Some(tx), out, thread }, main, ran)
+    }
+
+    #[test]
+    fn a_song_is_playable_from_the_scout_while_the_main_model_loads_and_finished_after() {
+        let (d, mix) = (tmp(), song(30.0));
+        let (c, main, ran) = serve_pair(Ok(false));
+        let wav = d.join("a.wav");
+        c.send(open(A, 1, &write_pcm(&d, "a.pcm", &mix), &wav, 0.0));
+        c.until("the whole song playable", |l| l.iter().any(|v| v["from"] == 0.0 && v["to"] == v["end"]));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!is(&c.lines(), 1, "ready") && !wav.with_extension("ok").exists()); // not final yet
+        assert!(ran.lock().unwrap().iter().all(|n| *n == Net::Scout));
+        c.send(json!({ "at": 12.0 })); // still answers while it waits
+        c.until("an answer", |l| l.last().unwrap()["to"] == 30.0);
+        *main.lock().unwrap() = Ok(true);
+        c.until("ready", |l| is(l, 1, "ready"));
+        assert!(ran.lock().unwrap().contains(&Net::Main) && wav.with_extension("ok").exists());
+        c.end();
+    }
+
+    #[test]
+    fn a_main_model_that_fails_to_load_ends_the_child_with_the_reason() {
+        let (c, main, _) = serve_pair(Ok(false));
+        *main.lock().unwrap() = Err("out of\nmemory".into());
+        for _ in 0..400 { if c.thread.is_finished() { break; } std::thread::sleep(Duration::from_millis(5)); }
+        assert!(c.thread.is_finished());
+        assert_eq!(String::from_utf8(c.out.0.lock().unwrap().clone()).unwrap(), "out of memory\n");
+    }
+
+    fn scouted(vram_mb: u64) -> H {
+        let h = harness();
+        h.f.scout.store(true, SeqCst);
+        h.f.gpus.lock().unwrap()[0].vram = vram_mb << 20;
+        h.permits(10);
+        h
+    }
+    fn sets(h: &H) -> Vec<Set> { h.f.sets.lock().unwrap().clone() }
+
+    #[tokio::test]
+    async fn a_card_loads_what_fits_and_starts_early_only_where_it_worked_before() {
+        for (vram, known, want) in [(12_000, false, Set::Both), (12_000, true, Set::Early), (6_000, true, Set::Main)] {
+            let h = scouted(vram);
+            if known { *h.f.remembered.lock().unwrap() = Some(("Test Card".into(), false)); }
+            h.poll(&[A], None);
+            engine_is(&h, &[A], "ready").await;
+            assert_eq!(sets(&h), [want], "{vram} {known}");
+            h.v.shutdown().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn both_models_that_do_not_work_give_way_to_the_main_one_on_the_same_card() {
+        let h = scouted(12_000);
+        h.f.script.lock().unwrap().push_back(First::Fatal("out of memory".into()));
+        h.poll(&[A], None);
+        engine_is(&h, &[A], "ready").await;
+        assert_eq!((sets(&h), h.f.launched.lock().unwrap().clone()), (vec![Set::Both, Set::Main], vec!["gpu:0".to_string(), "gpu:0".into()]));
+        h.v.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn after_a_crash_the_early_start_is_not_trusted() {
+        let h = scouted(12_000);
+        *h.f.remembered.lock().unwrap() = Some(("Test Card".into(), false));
+        h.poll(&[A], None);
+        h.cmd(0).await;
+        h.exit(0, "out of memory");
+        assert_eq!(h.cmd(1).await["open"], A);
+        assert_eq!(sets(&h), [Set::Early, Set::Both]);
+        h.v.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn changing_between_fast_and_the_rest_restarts_a_child_with_one_model_once() {
+        let h = scouted(4_000);
+        let ask = |q: &str| h.v.handle(&json!({ "videoIds": [A], "quality": q })).unwrap();
+        ask("fast");
+        assert_eq!(h.cmd(0).await["quality"], "fast");
+        ask("high");
+        assert_eq!(h.cmd(1).await["quality"], "high");
+        assert!(h.gone(0));
+        ask("best"); // the same models
+        assert_eq!(h.cmd(1).await, json!({ "stop": true }));
+        assert_eq!(h.cmd(1).await["quality"], "best");
+        ask("fast");
+        assert_eq!(h.cmd(2).await["quality"], "fast");
+        assert_eq!(sets(&h), [Set::Scout, Set::Main, Set::Scout]);
         h.v.shutdown().await;
     }
 

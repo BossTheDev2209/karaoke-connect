@@ -1,20 +1,70 @@
-//! STFT, inverse STFT and overlap-add around the vocal model. The model only maps one 8 s spectrogram
-//! to the vocal spectrogram; these constants are fixed by its export.
+//! STFT, inverse STFT and overlap-add around the vocal models. A model only maps the spectrogram of one chunk to the
+//! vocal spectrogram; the constants are fixed by its export.
+//!
+//! Two models can work on one song. The scout (small, a few hundredths of a second per chunk) makes the next seconds
+//! playable at once; the main model then replaces them, mixed with the scout's result: the two make different mistakes,
+//! so the mix is closer to the true instrumental than either (docs/superpowers/plans/2026-12-23-instant-vocals.md).
 use realfft::{num_complex::Complex32, ComplexToReal, RealFftPlanner, RealToComplex};
 use std::sync::Arc;
 
 pub const SAMPLE_RATE: u32 = 44_100;
-pub const N_FFT: usize = 2048;
-pub const HOP: usize = 441;
-pub const CHUNK: usize = 352_800;
-pub const FRAMES: usize = CHUNK / HOP + 1;
-pub const BINS: usize = N_FFT / 2 + 1;
-/// Length of one model input/output: [1, BINS * 2 channels, FRAMES, re/im].
+const N_FFT: usize = 2048;
+const HOP: usize = 441;
+const CHUNK: usize = 352_800;
+const FRAMES: usize = CHUNK / HOP + 1;
+const BINS: usize = N_FFT / 2 + 1;
+/// Length of the main model's input and output: [1, BINS * 2 channels, FRAMES, re/im].
+#[cfg(test)]
 pub const SPEC_LEN: usize = BINS * 2 * FRAMES * 2;
 /// One segment: half a chunk, 4 s.
 pub const STEP: usize = CHUNK / 2;
 /// 10 ms.
 pub const FADE: usize = 441;
+
+/// Share of the scout in a refined segment. Measured best between 0.35 and 0.5; the lower end has the milder worst case.
+const SCOUT_SHARE: f32 = 0.35;
+/// Segments from the playhead on that the scout finishes before the main model gets a turn.
+const LEAD: usize = 3;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Net { Scout, Main }
+
+/// How a model cuts and transforms the sound.
+#[derive(Debug, PartialEq)]
+pub struct Shape {
+    n_fft: usize,
+    hop: usize,
+    /// Samples it takes at once, and how many at each end are only context.
+    chunk: usize,
+    edge: usize,
+    frames: usize,
+    /// Frequency bins the model sees; those above hold no vocals.
+    bins: usize,
+    /// Correction of the model's level.
+    gain: f32,
+}
+
+const MAIN: Shape = Shape { n_fft: N_FFT, hop: HOP, chunk: CHUNK, edge: 0, frames: FRAMES, bins: BINS, gain: 1.0 };
+/// Kim_Vocal_2, an MDX-Net; the values are from UVR's model data.
+const SCOUT: Shape = Shape { n_fft: 7680, hop: 1024, chunk: 261_120, edge: 3840, frames: 256, bins: 3072, gain: 1.009 };
+
+impl Net {
+    pub fn shape(self) -> &'static Shape { match self { Self::Main => &MAIN, Self::Scout => &SCOUT } }
+    /// The model's input and output shape.
+    pub fn dims(self) -> [usize; 4] {
+        let s = self.shape();
+        match self { Self::Main => [1, s.bins * 2, s.frames, 2], Self::Scout => [1, 4, s.bins, s.frames] }
+    }
+    pub fn spec_len(self) -> usize { self.dims().iter().product() }
+    /// Where the real part of a value is in the spectrogram, and how far after it the imaginary part.
+    fn at(self, ch: usize, f: usize, t: usize) -> (usize, usize) {
+        let s = self.shape();
+        match self {
+            Self::Main => (((2 * f + ch) * s.frames + t) * 2, 1),
+            Self::Scout => ((ch * 2 * s.bins + f) * s.frames + t, s.bins * s.frames),
+        }
+    }
+}
 
 /// How much neighbouring chunks overlap. The model is the same; more overlap means more passes per sample.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -27,129 +77,119 @@ impl Quality {
     pub fn parse(s: &str) -> Option<Self> { [Self::Fast, Self::High, Self::Best].into_iter().find(|q| q.name() == s) }
 }
 
-struct Stft { fwd: Arc<dyn RealToComplex<f32>>, inv: Arc<dyn ComplexToReal<f32>>, win: Vec<f32> }
+struct Stft { net: Net, fwd: Arc<dyn RealToComplex<f32>>, inv: Arc<dyn ComplexToReal<f32>>, win: Vec<f32> }
 
 impl Stft {
-    fn new() -> Self {
+    fn new(net: Net) -> Self {
+        let n = net.shape().n_fft;
         let mut p = RealFftPlanner::new();
-        let win = (0..N_FFT).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N_FFT as f32).cos()).collect();
-        Self { fwd: p.plan_fft_forward(N_FFT), inv: p.plan_fft_inverse(N_FFT), win }
+        let win = (0..n).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / n as f32).cos()).collect();
+        Self { net, fwd: p.plan_fft_forward(n), inv: p.plan_fft_inverse(n), win }
     }
 
-    /// Writes channel `ch` of one chunk into the packed spectrogram (bin index = 2 * freq + channel).
-    fn forward(&self, x: &[f32], ch: usize, spec: &mut [f32]) {
-        let pad = N_FFT / 2;
+    /// The spectrum of one channel of one chunk, frame after frame.
+    fn forward(&self, x: &[f32]) -> Vec<Complex32> {
+        let s = self.net.shape();
+        let pad = s.n_fft / 2;
         let at = |i: isize| { // reflect padding, as torch.stft(center=True)
             let n = x.len() as isize;
             let i = if i < 0 { -i } else if i >= n { 2 * (n - 1) - i } else { i };
             x[i as usize]
         };
         let mut buf = self.fwd.make_input_vec();
-        let mut out = self.fwd.make_output_vec();
-        for t in 0..FRAMES {
-            let start = (t * HOP) as isize - pad as isize;
+        let mut spectrum = vec![Complex32::default(); s.frames * (pad + 1)];
+        for (t, out) in spectrum.chunks_exact_mut(pad + 1).enumerate() {
+            let start = (t * s.hop) as isize - pad as isize;
             for (i, b) in buf.iter_mut().enumerate() { *b = at(start + i as isize) * self.win[i]; }
-            self.fwd.process(&mut buf, &mut out).expect("fixed FFT sizes");
-            for (f, c) in out.iter().enumerate() {
-                let o = ((2 * f + ch) * FRAMES + t) * 2;
+            self.fwd.process(&mut buf, out).expect("fixed FFT sizes");
+        }
+        spectrum
+    }
+
+    /// Writes it into the model's input as channel `ch`.
+    fn pack(&self, spectrum: &[Complex32], ch: usize, spec: &mut [f32]) {
+        let s = self.net.shape();
+        // the scout was trained without its three lowest bins
+        let low = if self.net == Net::Scout { 3 } else { 0 };
+        for (t, frame) in spectrum.chunks_exact(s.n_fft / 2 + 1).enumerate() {
+            for (f, c) in frame.iter().enumerate().take(s.bins).skip(low) {
+                let (o, im) = self.net.at(ch, f, t);
                 spec[o] = c.re;
-                spec[o + 1] = c.im;
+                spec[o + im] = c.im;
             }
         }
     }
 
     fn inverse(&self, spec: &[f32], ch: usize) -> Vec<f32> {
-        let pad = N_FFT / 2;
-        let mut out = vec![0f32; CHUNK + N_FFT];
-        let mut norm = vec![0f32; CHUNK + N_FFT];
+        let s = self.net.shape();
+        let (n_fft, pad) = (s.n_fft, s.n_fft / 2);
+        let mut out = vec![0f32; s.chunk + n_fft];
+        let mut norm = vec![0f32; s.chunk + n_fft];
         let mut buf = self.inv.make_input_vec();
         let mut frame = self.inv.make_output_vec();
-        for t in 0..FRAMES {
+        for t in 0..s.frames {
             for (f, c) in buf.iter_mut().enumerate() {
-                let o = ((2 * f + ch) * FRAMES + t) * 2;
-                *c = Complex32::new(spec[o], spec[o + 1]);
+                *c = if f < s.bins { let (o, im) = self.net.at(ch, f, t); Complex32::new(spec[o], spec[o + im]) } else { Complex32::default() };
             }
-            buf[0] = Complex32::new(0.0, 0.0); // the model's DC bin is not trained
-            buf[BINS - 1].im = 0.0;
+            if self.net == Net::Main { buf[0].re = 0.0; } // its DC bin is not trained
+            buf[0].im = 0.0;
+            buf[pad].im = 0.0;
             self.inv.process(&mut buf, &mut frame).expect("fixed FFT sizes");
-            for i in 0..N_FFT {
-                out[t * HOP + i] += frame[i] * self.win[i] / N_FFT as f32;
-                norm[t * HOP + i] += self.win[i] * self.win[i];
+            for i in 0..n_fft {
+                out[t * s.hop + i] += frame[i] * self.win[i] / n_fft as f32;
+                norm[t * s.hop + i] += self.win[i] * self.win[i];
             }
         }
-        (0..CHUNK).map(|i| out[pad + i] / norm[pad + i].max(1e-8)).collect()
+        (0..s.chunk).map(|i| s.gain * out[pad + i] / norm[pad + i].max(1e-8)).collect()
     }
 }
 
-/// One song being separated chunk by chunk, in any order. A segment (one `STEP`) is final once every
-/// chunk that overlaps it is done, so playback can use the finished parts while the rest is still running.
-pub struct Separator {
-    mix: Vec<f32>,
-    n: usize,
-    hop: usize,
-    stft: Stft,
-    vocals: Vec<f32>,
-    weight: Vec<f32>,
-    done: Vec<bool>,
+/// The two channels at the same time.
+fn both<T: Send>(f: impl Fn(usize) -> T + Sync) -> [T; 2] {
+    std::thread::scope(|s| { let right = s.spawn(|| f(1)); [f(0), right.join().expect("no panic")] })
 }
 
-impl Separator {
-    /// `mix` is interleaved stereo. High quality.
-    #[cfg(test)]
-    pub fn new(mix: Vec<f32>) -> Self { Self::with_quality(mix, Quality::High) }
+/// What one model has found so far.
+struct Pass { net: Net, stft: Stft, len: usize, hop: usize, vocals: Vec<f32>, weight: Vec<f32>, done: Vec<bool> }
 
-    pub fn with_quality(mix: Vec<f32>, q: Quality) -> Self {
-        let n = mix.len() / 2;
-        let hop = q.hop();
-        // the first chunk starts CHUNK - hop early, so the first samples are covered by every chunk that overlaps them
-        let chunks = if n == 0 { 0 } else { (n + CHUNK - hop).div_ceil(hop) };
-        Self { vocals: vec![0f32; n * 2], weight: vec![0f32; n], done: vec![false; chunks], stft: Stft::new(), mix, n, hop }
+impl Pass {
+    fn new(net: Net, n: usize, hop: usize) -> Self {
+        let s = net.shape();
+        let len = s.chunk - 2 * s.edge;
+        // the first chunk starts len - hop early, so the first samples are covered by every chunk that overlaps them
+        let chunks = if n == 0 { 0 } else { (n + len - hop).div_ceil(hop) };
+        Self { net, stft: Stft::new(net), len, hop, vocals: vec![0f32; n * 2], weight: vec![0f32; n], done: vec![false; chunks] }
     }
 
-    /// Where chunk `c` starts in the song; it can begin before the song does.
-    pub fn chunk_start(&self, c: usize) -> isize { (c * self.hop) as isize - (CHUNK - self.hop) as isize }
+    fn start(&self, c: usize) -> isize { (c * self.hop) as isize - (self.len - self.hop) as isize }
 
-    /// The chunks that overlap segment `k`.
-    pub fn chunks_of(&self, k: usize) -> std::ops::Range<usize> {
-        let (a, b) = (k * STEP, ((k + 1) * STEP).min(self.n));
-        (a / self.hop)..(b + CHUNK - self.hop).div_ceil(self.hop)
+    fn chunks_of(&self, k: usize, n: usize) -> std::ops::Range<usize> {
+        let (a, b) = (k * STEP, ((k + 1) * STEP).min(n));
+        (a / self.hop)..(b + self.len - self.hop).div_ceil(self.hop)
     }
 
-    pub fn samples(&self) -> usize { self.n }
-    pub fn mix(&self) -> &[f32] { &self.mix[..self.n * 2] }
-    pub fn segments(&self) -> usize { self.n.div_ceil(STEP) }
-    pub fn chunks_done(&self) -> &[bool] { &self.done }
-
-    /// The segment holding second `at`; past the end it is the last one.
-    pub fn segment_at(&self, at: f64) -> usize {
-        ((at * SAMPLE_RATE as f64) as usize / STEP).min(self.segments().saturating_sub(1))
-    }
-
-    /// `model` maps a mix spectrogram to the vocal spectrogram, both `SPEC_LEN` long.
-    pub fn run_chunk(&mut self, c: usize, model: impl FnOnce(Vec<f32>) -> Result<Vec<f32>, String>) -> Result<(), String> {
+    fn run(&mut self, mix: &[f32], n: usize, c: usize, model: impl FnOnce(Vec<f32>) -> Result<Vec<f32>, String>) -> Result<(), String> {
         if self.done[c] { return Ok(()); }
-        let (n, start) = (self.n, self.chunk_start(c));
-        let mix = &self.mix;
+        let (s, start) = (self.net.shape(), self.start(c));
         let sample = |i: usize, ch: usize| {
-            let p = start + i as isize;
+            let p = start - s.edge as isize + i as isize;
             if p < 0 || p >= n as isize { 0.0 } else { mix[p as usize * 2 + ch] }
         };
-        let mut spec = vec![0f32; SPEC_LEN];
-        for ch in 0..2 {
-            let x: Vec<f32> = (0..CHUNK).map(|i| sample(i, ch)).collect();
-            self.stft.forward(&x, ch, &mut spec);
-        }
+        let mut spec = vec![0f32; self.net.spec_len()];
+        let stft = &self.stft;
+        let spectra = both(|ch| stft.forward(&(0..s.chunk).map(|i| sample(i, ch)).collect::<Vec<f32>>()));
+        for (ch, x) in spectra.iter().enumerate() { stft.pack(x, ch, &mut spec); }
         let out = model(spec)?;
-        if out.len() != SPEC_LEN || !out.iter().all(|v| v.is_finite()) {
+        if out.len() != self.net.spec_len() || !out.iter().all(|v| v.is_finite()) {
             return Err("the vocal model returned an invalid result".into());
         }
-        // a triangle that peaks mid-chunk; quality Fast is flat in the middle and fades over the one-second overlap
-        let ov = CHUNK - self.hop;
-        for ch in 0..2 {
-            for (i, v) in self.stft.inverse(&out, ch).into_iter().enumerate() {
+        // a triangle that peaks mid-chunk; with less overlap it is flat in the middle and fades over the overlap
+        let ov = self.len - self.hop;
+        for (ch, x) in both(|ch| stft.inverse(&out, ch)).iter().enumerate() {
+            for (i, v) in x[s.edge..s.edge + self.len].iter().enumerate() {
                 let p = start + i as isize;
                 if p < 0 || p >= n as isize { continue; }
-                let w = (i + 1).min(CHUNK - i).min(ov) as f32 / ov as f32;
+                let w = (i + 1).min(self.len - i).min(ov) as f32 / ov as f32;
                 self.vocals[p as usize * 2 + ch] += v * w;
                 if ch == 0 { self.weight[p as usize] += w; }
             }
@@ -158,15 +198,101 @@ impl Separator {
         Ok(())
     }
 
-    /// The chunk to run next: the first missing one from the playhead's segment on, then the gaps before it.
-    /// `None` when every chunk is done.
-    pub fn next_chunk(&self, playhead_segment: usize) -> Option<usize> {
-        let s = self.chunks_of(playhead_segment.min(self.segments().saturating_sub(1))).start.min(self.done.len());
-        (s..self.done.len()).chain(0..s).find(|&c| !self.done[c])
+    fn segment_done(&self, k: usize, n: usize) -> bool { self.chunks_of(k, n).all(|c| self.done[c]) }
+    fn vocal(&self, i: usize) -> f32 { self.vocals[i] / self.weight[i / 2] }
+}
+
+/// What to do next: `Wait` when only the main model has work left and it is not loaded yet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Job { Run(Net, usize), Wait, Done }
+
+/// One song being separated chunk by chunk, in any order. A segment (one `STEP`) has a level: 0 the original, 1 the
+/// scout's result, 2 final. It goes up once every chunk that overlaps it is done, so playback can use the finished parts
+/// while the rest is still running. Without a scout there is no level 1.
+pub struct Separator { mix: Vec<f32>, n: usize, main: Option<Pass>, scout: Option<Pass> }
+
+impl Separator {
+    /// `mix` is interleaved stereo. High quality.
+    #[cfg(test)]
+    pub fn new(mix: Vec<f32>) -> Self { Self::with_quality(mix, Quality::High) }
+
+    /// The main model alone.
+    #[cfg(test)]
+    pub fn with_quality(mix: Vec<f32>, q: Quality) -> Self { Self::with_scout(mix, q, false) }
+
+    /// With the scout, Fast is the scout alone.
+    pub fn with_scout(mix: Vec<f32>, q: Quality, scout: bool) -> Self {
+        let n = mix.len() / 2;
+        let s = &SCOUT;
+        Self {
+            main: (!scout || q != Quality::Fast).then(|| Pass::new(Net::Main, n, q.hop())),
+            scout: scout.then(|| Pass::new(Net::Scout, n, (s.chunk - 2 * s.edge) * 3 / 4)),
+            mix, n,
+        }
     }
 
-    /// Segment `k` needs every chunk that overlaps it.
-    pub fn segment_done(&self, k: usize) -> bool { self.chunks_of(k).all(|c| self.done[c]) }
+    fn pass(&self, net: Net) -> Option<&Pass> { match net { Net::Main => self.main.as_ref(), Net::Scout => self.scout.as_ref() } }
+    /// The model the final result waits for.
+    fn last(&self) -> &Pass { self.main.as_ref().or(self.scout.as_ref()).expect("one model at least") }
+
+    pub fn samples(&self) -> usize { self.n }
+    pub fn mix(&self) -> &[f32] { &self.mix[..self.n * 2] }
+    pub fn segments(&self) -> usize { self.n.div_ceil(STEP) }
+    /// The chunks of the model the final result waits for.
+    pub fn chunks_done(&self) -> &[bool] { &self.last().done }
+
+    /// The segment holding second `at`; past the end it is the last one.
+    pub fn segment_at(&self, at: f64) -> usize {
+        ((at * SAMPLE_RATE as f64) as usize / STEP).min(self.segments().saturating_sub(1))
+    }
+
+    /// `model` maps a mix spectrogram to the vocal spectrogram, both `spec_len` long.
+    pub fn run_net(&mut self, net: Net, c: usize, model: impl FnOnce(Vec<f32>) -> Result<Vec<f32>, String>) -> Result<(), String> {
+        let pass = match net { Net::Main => self.main.as_mut(), Net::Scout => self.scout.as_mut() };
+        pass.expect("a job of this song").run(&self.mix, self.n, c, model)
+    }
+
+    /// The segments chunk `c` overlaps.
+    pub fn touched(&self, net: Net, c: usize) -> Vec<usize> {
+        self.pass(net).map_or(vec![], |p| (0..self.segments()).filter(|&k| p.chunks_of(k, self.n).contains(&c)).collect())
+    }
+
+    /// The scout first clears the next seconds, then the main model works from the playhead to the end and then the gaps
+    /// before it, never ahead of the scout. Chunks that overlap the segment being played come last, so it is not swapped
+    /// under the player while there is other work. `main_ready`: the main model is loaded.
+    pub fn next_job(&self, playhead_segment: usize, main_ready: bool) -> Job {
+        if self.n == 0 { return Job::Done; }
+        let from = playhead_segment.min(self.segments() - 1);
+        let missing = |p: &Pass, ks: std::ops::Range<usize>| ks.flat_map(|k| p.chunks_of(k, self.n)).find(|&c| !p.done[c]);
+        let first = |p: &Pass, skip: std::ops::Range<usize>| {
+            let s = p.chunks_of(from, self.n).start.min(p.done.len());
+            (s..p.done.len()).chain(0..s).find(|c| !p.done[*c] && !skip.contains(c))
+        };
+        if let Some(c) = self.scout.as_ref().and_then(|p| missing(p, from..(from + LEAD).min(self.segments()))) { return Job::Run(Net::Scout, c); }
+        if let (Some(p), true) = (&self.main, main_ready) {
+            let playing = if self.scout.is_some() { p.chunks_of(from, self.n) } else { 0..0 };
+            if let Some(c) = first(p, playing).or_else(|| first(p, 0..0)) {
+                let under = self.touched(Net::Main, c);
+                let gap = self.scout.as_ref().and_then(|s| under.iter().find_map(|&k| missing(s, k..k + 1)));
+                return gap.map_or(Job::Run(Net::Main, c), |g| Job::Run(Net::Scout, g));
+            }
+        }
+        if let Some(c) = self.scout.as_ref().and_then(|p| first(p, 0..0)) { return Job::Run(Net::Scout, c); }
+        if self.main.as_ref().is_some_and(|p| p.done.contains(&false)) { Job::Wait } else { Job::Done }
+    }
+
+    /// 0 the original, 1 the scout's result, 2 final.
+    fn level(&self, k: usize) -> u8 {
+        let scout = self.scout.as_ref().map_or(true, |p| p.segment_done(k, self.n));
+        match (&self.main, scout) {
+            (_, false) => 0,
+            (None, true) => 2,
+            (Some(p), true) => if p.segment_done(k, self.n) { 2 } else { u8::from(self.scout.is_some()) },
+        }
+    }
+
+    /// Segment `k` can be played without vocals.
+    pub fn segment_done(&self, k: usize) -> bool { self.level(k) > 0 }
 
     /// The run of finished segments that holds `seg`; empty if `seg` itself is not finished.
     pub fn finished_span(&self, seg: usize) -> std::ops::Range<usize> {
@@ -176,21 +302,47 @@ impl Separator {
         a..b
     }
 
-    /// Samples (interleaved) of finished segment `k` as they should be in the file now. Where a neighbour is not
-    /// finished the instrumental fades in over `FADE` samples from the original, so the switch does not click;
-    /// once the neighbour is finished, render again to take the fade out.
+    /// Sample `i` (interleaved) at a level its segment has reached.
+    fn sample(&self, i: usize, level: u8) -> f32 {
+        let vocal = |p: &Option<Pass>| p.as_ref().map(|p| p.vocal(i));
+        match level {
+            0 => self.mix[i],
+            1 => self.mix[i] - vocal(&self.scout).expect("level 1 is the scout"),
+            _ => self.mix[i] - match (vocal(&self.main), vocal(&self.scout)) {
+                (Some(m), Some(s)) => m + SCOUT_SHARE * (s - m),
+                (m, s) => m.or(s).expect("one model at least"),
+            },
+        }
+    }
+
+    /// Samples (interleaved) of finished segment `k` as they should be in the file now. Next to a neighbour of a lower
+    /// level it fades over `FADE` samples from that level, so the switch does not click; once the neighbour has caught
+    /// up, render again to take the fade out.
     pub fn render(&self, k: usize) -> Vec<f32> {
         let (a, b) = (k * STEP, ((k + 1) * STEP).min(self.n));
-        let left = k > 0 && !self.segment_done(k - 1);
-        let right = k + 1 < self.segments() && !self.segment_done(k + 1);
+        let level = self.level(k);
+        let left = if k > 0 { self.level(k - 1) } else { level };
+        let right = if k + 1 < self.segments() { self.level(k + 1) } else { level };
         (a * 2..b * 2).map(|i| {
             let p = i / 2;
-            let inst = self.mix[i] - self.vocals[i] / self.weight[p];
-            let mut g = 1f32;
-            if left { g = g.min((p - a) as f32 / FADE as f32); }
-            if right { g = g.min((b - 1 - p) as f32 / FADE as f32); }
-            if g >= 1.0 { inst } else { self.mix[i] + g * (inst - self.mix[i]) }
+            let (mut g, mut from) = (1f32, level);
+            if left < level && p - a < FADE { (g, from) = ((p - a) as f32 / FADE as f32, left); }
+            let r = (b - 1 - p) as f32 / FADE as f32;
+            if right < level && r < g { (g, from) = (r, right); }
+            let v = self.sample(i, level);
+            if g >= 1.0 { v } else { let low = self.sample(i, from); low + g * (v - low) }
         }).collect()
+    }
+}
+
+/// The main model alone, for the tests that drive single chunks.
+#[cfg(test)]
+impl Separator {
+    pub fn chunk_start(&self, c: usize) -> isize { self.last().start(c) }
+    pub fn chunks_of(&self, k: usize) -> std::ops::Range<usize> { self.last().chunks_of(k, self.n) }
+    pub fn run_chunk(&mut self, c: usize, model: impl FnOnce(Vec<f32>) -> Result<Vec<f32>, String>) -> Result<(), String> { self.run_net(Net::Main, c, model) }
+    pub fn next_chunk(&self, playhead_segment: usize) -> Option<usize> {
+        match self.next_job(playhead_segment, true) { Job::Run(_, c) => Some(c), _ => None }
     }
 }
 
@@ -261,17 +413,17 @@ mod tests {
     #[test]
     fn next_chunk_follows_the_playhead_then_wraps() {
         let mut s = Separator::new(song(15)); // 5 chunks, 4 segments
-        assert_eq!(s.done.len(), 5);
+        assert_eq!(s.chunks_done().len(), 5);
         assert_eq!(s.next_chunk(0), Some(0)); // start of the song
-        s.done[0] = true;
-        s.done[1] = true;
+        s.main.as_mut().unwrap().done[0] = true;
+        s.main.as_mut().unwrap().done[1] = true;
         assert_eq!(s.next_chunk(0), Some(2));
         assert_eq!(s.next_chunk(3), Some(3)); // after a seek forward
-        s.done[3] = true;
-        s.done[4] = true;
+        s.main.as_mut().unwrap().done[3] = true;
+        s.main.as_mut().unwrap().done[4] = true;
         assert_eq!(s.next_chunk(3), Some(2)); // wrap to the gap
         assert_eq!(s.next_chunk(99), Some(2)); // past the end is the same as at the end
-        s.done[2] = true;
+        s.main.as_mut().unwrap().done[2] = true;
         assert_eq!(s.next_chunk(3), None); // complete
         assert_eq!(Separator::new(vec![]).next_chunk(0), None);
     }
@@ -441,6 +593,89 @@ mod tests {
                 let out = run(order.clone());
                 assert!(out.len() == whole.len() && out.iter().zip(&whole).all(|(a, b)| (a - b).abs() < 1e-5), "{q:?} order {order:?}");
             }
+        }
+    }
+
+    // ---- two models ----
+
+    fn drive(s: &mut Separator, at: usize, main_ready: bool, mut seen: impl FnMut(&Separator, Net, usize)) -> Job {
+        loop {
+            match s.next_job(at, main_ready) {
+                Job::Run(net, c) => { s.run_net(net, c, |v| Ok(v.into_iter().map(|x| x * if net == Net::Main { 0.5 } else { 0.25 }).collect())).unwrap(); seen(s, net, c); }
+                other => return other,
+            }
+        }
+    }
+
+    #[test]
+    fn the_scout_round_trip_cancels_what_its_band_holds() {
+        // an identity model finds every tone it can see, scaled by its level correction
+        let mix = song(20);
+        let mut s = Separator::with_scout(mix.clone(), Quality::Fast, true);
+        while let Job::Run(net, c) = s.next_job(0, true) { assert_eq!(net, Net::Scout); s.run_net(net, c, Ok).unwrap(); }
+        let worst = (0..s.segments()).flat_map(|k| s.render(k)).zip(&mix).fold(0f32, |m, (o, x)| m.max((o + 0.009 * x).abs()));
+        assert!(worst < 4e-3, "{worst}"); // the start of the fade has a little sound in the bins it drops
+    }
+
+    #[test]
+    fn the_scout_clears_the_playhead_then_the_main_model_refines_after_it() {
+        let mut s = Separator::with_scout(song(60), Quality::High, true); // 15 segments
+        let mut order = vec![];
+        assert_eq!(drive(&mut s, 5, true, |s, net, _| order.push((net, s.finished_span(5), s.level(5)))), Job::Done);
+        let first_main = order.iter().position(|o| o.0 == Net::Main).unwrap();
+        assert!(order[..first_main].iter().any(|o| o.1.contains(&5)) && first_main <= 5, "{first_main}"); // playable long before the main model
+        assert!(order[1].1.contains(&5), "{:?}", order[1]); // after two scout chunks
+        assert!((0..15).all(|k| s.level(k) == 2));
+        assert_eq!(order.iter().filter(|o| o.2 == 2).count() > 0, true);
+    }
+
+    #[test]
+    fn the_segment_being_played_is_refined_last() {
+        for q in [Quality::High, Quality::Best] {
+            for at in [0, 5, 13, 14] { // also where nothing comes after it
+                let mut s = Separator::with_scout(song(60), q, true);
+                let playing = s.chunks_of(at);
+                let mut main = vec![];
+                drive(&mut s, at, true, |_, net, c| if net == Net::Main { main.push(c) });
+                let (others, last) = main.split_at(main.len() - playing.len());
+                assert!(others.iter().all(|c| !playing.contains(c)) && last.iter().all(|c| playing.contains(c)), "{q:?} at {at}: {main:?}");
+                if at == 5 { assert_eq!(main[0], playing.end); } // and it goes on right after it
+            }
+        }
+    }
+
+    #[test]
+    fn without_the_main_model_the_scout_goes_on_and_then_waits() {
+        let mut s = Separator::with_scout(song(30), Quality::Best, true);
+        assert_eq!(drive(&mut s, 0, false, |_, net, _| assert_eq!(net, Net::Scout)), Job::Wait);
+        assert!((0..s.segments()).all(|k| s.level(k) == 1));
+        assert_eq!(drive(&mut s, 0, true, |_, _, _| {}), Job::Done);
+        let mut fast = Separator::with_scout(song(30), Quality::Fast, true);
+        assert_eq!(drive(&mut fast, 0, false, |_, _, _| {}), Job::Done); // Fast never waits for it
+        assert_eq!(Separator::with_scout(vec![], Quality::High, true).next_job(0, true), Job::Done);
+    }
+
+    #[test]
+    fn a_refined_song_is_the_weighted_mix_and_every_step_before_it_is_free_of_jumps() {
+        let mix = song(30);
+        for q in [Quality::High, Quality::Best] {
+            let mut s = Separator::with_scout(mix.clone(), q, true);
+            let mut file = mix.clone();
+            let natural = mix.windows(3).map(|w| (w[2] - w[0]).abs()).fold(0f32, f32::max);
+            drive(&mut s, 2, true, |s, net, c| {
+                let t = s.touched(net, c);
+                for k in t[0].saturating_sub(1)..=(t[t.len() - 1] + 1).min(s.segments() - 1) {
+                    if s.segment_done(k) { let r = s.render(k); file[k * STEP * 2..][..r.len()].copy_from_slice(&r); }
+                }
+                for k in 1..s.segments() { // at every segment edge the wave goes on
+                    let e = k * STEP * 2;
+                    for ch in 0..2 { assert!((file[e + ch] - file[e + ch - 2]).abs() <= natural * 1.5, "{q:?} edge {k}"); }
+                }
+            });
+            // main finds 0.5 of the sound, the scout 0.25 * 1.009
+            let left = 1.0 - (0.5 * (1.0 - SCOUT_SHARE) + 0.25 * 1.009 * SCOUT_SHARE);
+            let worst = file.iter().zip(&mix).fold(0f32, |m, (o, x)| m.max((o - left * x).abs()));
+            assert!(worst < 2e-3, "{q:?} {worst}");
         }
     }
 }
