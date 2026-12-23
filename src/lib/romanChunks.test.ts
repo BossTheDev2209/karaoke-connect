@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canRomanize, isThaiSong, romanizeSong, spacedChunks, timeChunks } from './romanChunks';
-import { lineViews, resolveView } from './lyricViews';
+import { lineViews, lyricGroup, resolveView, storedView, viewKey, type LyricGroup } from './lyricViews';
 
 const words = [{ text: 'กขกข', time: 10, end: 12 }, { text: 'คง', time: 20, end: 21 }];
 const at = (from: number, to: number) => ({ text: 'x', from, to });
@@ -51,9 +51,18 @@ describe('lineViews', () => {
   it('shows the original when a line cannot be romanized', () => {
     expect(lineViews(line, undefined, undefined, 'romanized')).toHaveLength(1);
   });
-  it('keeps Thai original only until someone chooses', () => {
-    expect(resolveView(null, true)).toBe('original');
-    expect(resolveView(null, false)).toBe('both');
-    expect(resolveView('both', true)).toBe('both');
+  it('keeps one choice for Thai and one for the rest', () => {
+    const store: Record<string, string> = {};
+    const view = (group: LyricGroup) => resolveView(storedView(group, (k) => store[k] ?? null), group);
+    expect([view('thai'), view('foreign')]).toEqual(['original', 'both']);
+    store[viewKey('foreign')] = 'romanized'; // chosen on a Japanese song
+    expect([view('thai'), view('foreign')]).toEqual(['original', 'romanized']);
+  });
+  it('counts the old single choice for other scripts only', () => {
+    const old = (k: string) => (k === 'kc:lyric-view' ? 'romanized' : null);
+    expect(storedView('foreign', old)).toBe('romanized');
+    expect(storedView('thai', old)).toBeNull();
+    expect(lyricGroup([{ time: 0, text: 'รัก' }])).toBe('thai');
+    expect(lyricGroup([{ time: 0, text: '한국' }])).toBe('foreign');
   });
 });

@@ -4,6 +4,8 @@ import {
   msToLrcTag,
   lyricsPlusToLrc,
   lookupEitherOrder,
+  onlyWords,
+  upgradeNames,
   paxsenixToLrc,
   lrcmuxToLrc,
   scoreLrclib,
@@ -299,5 +301,25 @@ describe('pickLrclib name match', () => {
   it('still prefers synced over a better-named plain entry', () => {
     const plain = { ...right, syncedLyrics: null, plainLyrics: 'x' };
     expect(pickLrclib([plain, swapped], 269, match)?.id).toBe(1);
+  });
+});
+
+describe('second look for word timing', () => {
+  const line = { synced: '[00:01.00]a', plain: null, trackName: '晴天', artistName: '周杰倫' };
+  it('asks only after an automatic answer without word timing that carries names', () => {
+    expect(upgradeNames({}, line)).toEqual({ title: '晴天', artist: '周杰倫' });
+    expect(upgradeNames({ provider: 'auto' }, { ...line, synced: null, plain: 'a' })).not.toBeNull();
+    expect(upgradeNames({ provider: 'lrclib' }, line)).toBeNull();
+    expect(upgradeNames({ query: { title: 'x' } }, line)).toBeNull();
+    expect(upgradeNames({}, null)).toBeNull();
+    expect(upgradeNames({}, { ...line, synced: '[00:01.00]<00:01.00>a' })).toBeNull();
+    expect(upgradeNames({}, { ...line, artistName: '' })).toBeNull();
+  });
+  it('takes only a word-timed reply that fits', async () => {
+    const signal = new AbortController().signal;
+    const word = { ...line, synced: '[00:01.00]<00:01.00>a' };
+    expect(await onlyWords(async () => line, () => true)(signal)).toBeNull();
+    expect(await onlyWords(async () => word, () => false)(signal)).toBeNull();
+    expect(await onlyWords(async () => word, () => true)(signal)).toBe(word);
   });
 });

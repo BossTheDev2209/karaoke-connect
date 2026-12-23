@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { lookupLrclib, lrclibSearchText, parseLrclibInput } from './lrclib';
+import { lookupLrclib, lrclibSearchText, parseLrclibInput, plainestNames } from './lrclib';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -58,5 +58,17 @@ describe('lookupLrclib', () => {
     expect(await lookupLrclib({ id: 7 })).toEqual([]);
     stub(500, {});
     await expect(lookupLrclib({ q: 'a' })).rejects.toThrow('500');
+  });
+});
+
+describe('plainestNames', () => {
+  const track = (id: number, trackName: string, artistName: string) => ({ id, trackName, artistName });
+  it('skips entries named after the video', () => {
+    const song = track(3, 'アイドル', 'YOASOBI');
+    expect(plainestNames([track(1, 'YOASOBI「アイドル」 Official Music Video', 'YOASOBI'), track(2, 'アイドル - YOASOBI', 'YOASOBI'), song])).toBe(song);
+  });
+  it('takes the first when none is clean', () => {
+    const first = track(1, 'A - B', 'A');
+    expect(plainestNames([first, track(2, 'B by A', 'A')])).toBe(first);
   });
 });

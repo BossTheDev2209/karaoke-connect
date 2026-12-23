@@ -28,20 +28,24 @@ export function clipRects(words: { boxes: Box[]; p: number }[], rows: Box[], ori
   return d ? `path("${d}")` : 'inset(0 100% 0 0)';
 }
 
-export function sweepPath(node: Text, sung: HTMLElement, words: { length: number; p: number }[]): string {
+export interface LineGeometry { boxes: Box[][]; rows: Box[]; origin: { left: number; top: number }; lineHeight: number; pad: number }
+
+/** Measures a line once; the sweep then only does arithmetic, until the layout changes. */
+export function measureLine(node: Text, sung: HTMLElement, lengths: number[]): LineGeometry {
   const range = document.createRange();
   range.selectNodeContents(node);
   const rows = Array.from(range.getClientRects());
   const style = getComputedStyle(sung);
   const size = parseFloat(style.fontSize);
   let at = 0;
-  const boxed = words.map(({ length, p }) => {
-    const start = Math.min(at, node.length);
+  const boxes = lengths.map((length) => {
+    range.setStart(node, Math.min(at, node.length));
     at += length;
-    if (p <= 0) return { boxes: [], p };
-    range.setStart(node, start);
     range.setEnd(node, Math.min(at, node.length));
-    return { boxes: Array.from(range.getClientRects()), p };
+    return Array.from(range.getClientRects());
   });
-  return clipRects(boxed, rows, sung.getBoundingClientRect(), parseFloat(style.lineHeight) || size * 1.45, size * 0.25);
+  return { boxes, rows, origin: sung.getBoundingClientRect(), lineHeight: parseFloat(style.lineHeight) || size * 1.45, pad: size * 0.25 };
 }
+
+export const sweepPath = ({ boxes, rows, origin, lineHeight, pad }: LineGeometry, progress: number[]): string =>
+  clipRects(boxes.map((b, i) => ({ boxes: b, p: progress[i] })), rows, origin, lineHeight, pad);

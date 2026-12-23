@@ -27,3 +27,16 @@ export function lyricPhase(lyrics: LyricLine[], index: number, time: number): Ly
   const end = singingEnd(line);
   return next.time - end >= BREAK_MIN_SEC && time >= end ? brk(end, next.time, time) : { kind: 'line' };
 }
+
+// Shorter silences are over before a count could be read.
+const COUNT_MIN_SILENCE_SEC = 3;
+
+/** 5..1 near the end of a silence longer than 3 s, when the next line is about to start. */
+export function lineCountdown(lyrics: LyricLine[], index: number, time: number): number | null {
+  const next = lyrics[index + 1];
+  if (!next) return null;
+  const line = lyrics[index];
+  const from = line ? singingEnd(line) : 0;
+  const left = Math.ceil(next.time - time);
+  return next.time - from > COUNT_MIN_SILENCE_SEC && time >= from && left >= 1 && left <= 5 ? left : null;
+}

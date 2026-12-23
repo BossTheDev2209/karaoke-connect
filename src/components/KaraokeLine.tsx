@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { wordProgress, type TimedWord } from '@/lib/karaokeWords';
-import { sweepPath } from '@/lib/sweepPath';
+import { measureLine, sweepPath, type LineGeometry } from '@/lib/sweepPath';
 
 // The player reports its position about 10 times a second; between reports the sweep runs on this clock.
 const MAX_AHEAD_SEC = 0.3;
@@ -14,8 +14,14 @@ interface KaraokeLineProps {
   playing: boolean;
 }
 
-/** Calls `paint` with the lyric time every frame while playing, without a React render. */
-function useSweep(words: TimedWord[], time: number, playing: boolean, paint: (now: number, stepped: boolean) => void) {
+/**
+ * Calls `paint` with the lyric time every frame while playing, without a React render.
+ * `forget` is called when what was measured in `box` may no longer hold.
+ */
+function useSweep(
+  words: TimedWord[], time: number, playing: boolean, paint: (now: number, stepped: boolean) => void,
+  box?: RefObject<HTMLElement>, forget?: () => void,
+) {
   const clockRef = useRef({ time, at: 0 });
   const paintRef = useRef(paint);
   paintRef.current = paint;
@@ -36,15 +42,25 @@ function useSweep(words: TimedWord[], time: number, playing: boolean, paint: (no
       paintRef.current(playing ? base + Math.min((performance.now() - at) / 1000, MAX_AHEAD_SEC) : base, stepped);
       if (playing) frame = requestAnimationFrame(tick);
     };
+    forget?.();
     tick();
-    // A resize or a late web font moves the letters while paused.
-    const again = () => { if (!playing) tick(); };
+    // A resize or a late web font moves the letters, also while paused.
+    const again = () => {
+      forget?.();
+      if (!playing) tick();
+    };
     window.addEventListener('resize', again);
     document.fonts?.ready.then(again);
+    document.fonts?.addEventListener('loadingdone', again);
+    const observer = box?.current ? new ResizeObserver(again) : null;
+    observer?.observe(box!.current!);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener('resize', again);
+      document.fonts?.removeEventListener('loadingdone', again);
+      observer?.disconnect();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `box` is a ref, and `forget` only clears one
   }, [line, playing, pausedAt]);
 }
 
@@ -77,12 +93,19 @@ export const KaraokeLine = ({ text, words, time, playing }: KaraokeLineProps) =>
 export const OutlineLine = ({ text, words, time, playing }: KaraokeLineProps) => {
   const baseRef = useRef<HTMLSpanElement>(null);
   const sungRef = useRef<HTMLSpanElement>(null);
+  const measured = useRef<LineGeometry | null>(null);
   useSweep(words, time, playing, (now, stepped) => {
     const sung = sungRef.current;
     const node = baseRef.current?.firstChild;
     if (!sung || !node) return;
-    sung.style.clipPath = sweepPath(node as Text, sung, words.map((w) => ({ length: w.text.length, p: share(w, now, stepped) })));
-  });
+    let line = measured.current;
+    if (!line) {
+      line = measureLine(node as Text, sung, words.map((w) => w.text.length));
+      // Inside a scaling animation the boxes are off, so they are not kept.
+      if (Math.abs((line.origin as DOMRect).width - sung.offsetWidth) <= 1) measured.current = line;
+    }
+    sung.style.clipPath = sweepPath(line, words.map((w) => share(w, now, stepped)));
+  }, sungRef, () => { measured.current = null; });
 
   return (
     <span className="kl">

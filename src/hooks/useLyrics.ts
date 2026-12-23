@@ -29,7 +29,8 @@ export const useLyrics = (
   const [source, setSource] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!artist || !title) {
+    // No artist is fine: many uploads have none, and the lyrics were found without it.
+    if (!title) {
       setLyrics([]);
       setIsSynced(false);
       return;
@@ -71,7 +72,7 @@ export const useLyrics = (
     setSource(null);
     setError(null);
     setIsLoading(true);
-  }, [artist, title, preloadedData]);
+  }, [title, preloadedData]);
 
   const currentLineIndex = useMemo(() => {
     if (lyrics.length === 0) return -1;
