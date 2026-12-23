@@ -2,6 +2,7 @@
 
 mod navigation;
 mod mpv;
+mod sound;
 mod dsp;
 mod gpu;
 mod vocals;
@@ -79,7 +80,7 @@ async fn bridge(
     app: tauri::AppHandle,
     webview: tauri::Webview,
     report: tauri::State<'_, report::Report>,
-    state: tauri::State<'_, mpv::MpvManager>,
+    state: tauri::State<'_, std::sync::Arc<mpv::MpvManager>>,
     vocals: tauri::State<'_, vocals::Vocals>,
     clips: tauri::State<'_, std::sync::Arc<video::Clips>>,
     path: String,
@@ -196,7 +197,7 @@ fn main() {
             player.instrumentals = Some(Box::new(playable));
             player.clips = Some(clips.clone());
             app.manage(clips);
-            app.manage(player);
+            app.manage(std::sync::Arc::new(player));
             let nav_handle = app.handle().clone();
             let win_handle = nav_handle.clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
@@ -234,7 +235,7 @@ fn main() {
     app.run(|handle, event| {
         // Exit fires exactly once, after the event loop stops.
         if let RunEvent::Exit = event {
-            if let Some(m) = handle.try_state::<mpv::MpvManager>() {
+            if let Some(m) = handle.try_state::<std::sync::Arc<mpv::MpvManager>>() {
                 tauri::async_runtime::block_on(m.shutdown());
             }
             if let Some(y) = handle.try_state::<std::sync::Arc<youtube::Youtube>>() {

@@ -65,7 +65,7 @@ Conflict to settle in step 2: a gain means the output is no longer bit-perfect. 
 
 YouTube songs are stereo and the app never spreads them. Sent to a 5.1 output, mpv puts the song in front left and right and leaves the centre, subwoofer and rear channels silent (measured). With bit-perfect on, Windows' own speaker effects are bypassed too. The receiver then decides: in Stereo or Direct mode it uses the front pair, and possibly no subwoofer.
 
-This PC also remembers a SAMSUNG HDMI output set to 2 channels. If that TV sat between the PC and the sound system, 5.1 PCM may never have reached it. Owners report that many TVs offer a PC only stereo PCM but do pass Dolby Digital. The owner confirms the PC connects to the TV by HDMI and the room has a 7.1 system; the TV and receiver models are unknown, and Windows no longer holds the TV's EDID. So test Dolby Digital output first: it carries at most 5.1, and the receiver must fill the two back speakers. 7.1 PCM needs the PC plugged into the receiver.
+Photos of the room (24 December 2026) replace the earlier guess that a TV blocked surround. The laptop's yellow HDMI cable goes into an HDMI input of a black AV processor, which feeds separate power amplifiers. The processor looks like an Anthem AVM 60 (triangle logo and rear layout; model name not readable). So the laptop can probably send 7.1 PCM directly and Dolby Digital is only a fallback there. The likely causes are stereo coming in, Windows set to stereo, and no listening mode on the processor. The AVM 60 manual lists AnthemLogic-Music, Dolby Surround and All Channels for stereo sources. All Channels does the same job as our Fill mode, so use one or the other, never both.
 
 Tried in the bundled mpv on 30 s of music (levels in dB, output to a file):
 
