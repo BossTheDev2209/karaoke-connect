@@ -49,6 +49,6 @@ describe('backing vocals', () => {
   });
 });
 
-it('keeps the plain look for the first singer and reuses colours after the fifth', () => {
-  expect([undefined, 1, 2, 5, 6, 7, 'all' as const].map(voiceKey)).toEqual([undefined, undefined, '2', '5', undefined, '2', 'all']);
+it('keeps the plain look for unnamed lines and reuses colours after the fifth', () => {
+  expect([undefined, 1, 2, 5, 6, 7, 'all' as const].map(voiceKey)).toEqual([undefined, '1', '2', '5', '1', '2', 'all']);
 });

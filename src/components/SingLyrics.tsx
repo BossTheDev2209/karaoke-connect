@@ -48,9 +48,9 @@ const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyric
         </p>
         <div className="min-h-14">
           {phase.kind === 'line' && startsIn > 0 && startsIn <= 3 && (
-            <div className="mt-4 flex justify-center gap-2" aria-label={t.lyricsPanel.firstSoon}>
+            <div data-voice={voiceKey(firstLine.voice)} className="mt-4 flex justify-center gap-2" aria-label={t.lyricsPanel.firstSoon}>
               {[3, 2, 1].map((second) => (
-                <span key={second} className={cn('h-1.5 w-1.5 rounded-full', startsIn <= second ? 'bg-primary' : 'bg-wash-strong')} />
+                <span key={second} className={cn('h-1.5 w-1.5 rounded-full', startsIn <= second ? 'bg-[var(--kl-panel,hsl(var(--primary)))]' : 'bg-wash-strong')} />
               ))}
             </div>
           )}
@@ -88,9 +88,9 @@ const SingLines = ({ lyrics, currentLineIndex, currentTime, playing }: SingLyric
           {show(nextLine) ?? ' '}
         </p>
         {nextLineStartsIn !== null && nextLineStartsIn > 0 && nextLineStartsIn <= 3 && (
-          <div className="mt-4 flex justify-center gap-2" aria-label={t.lyricsPanel.nextSoon}>
+          <div data-voice={voiceKey(nextLine.voice)} className="mt-4 flex justify-center gap-2" aria-label={t.lyricsPanel.nextSoon}>
             {[3, 2, 1].map((second) => (
-              <span key={second} className={cn('h-1.5 w-1.5 rounded-full', nextLineStartsIn <= second ? 'bg-primary' : 'bg-wash-strong')} />
+              <span key={second} className={cn('h-1.5 w-1.5 rounded-full', nextLineStartsIn <= second ? 'bg-[var(--kl-panel,hsl(var(--primary)))]' : 'bg-wash-strong')} />
             ))}
           </div>
         )}

@@ -1,7 +1,7 @@
 // Pure provider helpers for fetch-lyrics. No Deno globals so Vitest can import it.
 // Shapes were probed on 2026-11-28, see docs/benchmarks/lyrics-probe/README.md.
 
-import { pickBest, type Query } from './lyricMatch.ts';
+import { parseDurationSec, pickBest, type Query } from './lyricMatch.ts';
 
 export type ProviderId = 'lyricsplus' | 'apple' | 'lrcmux' | 'lrclib';
 
@@ -42,7 +42,7 @@ interface LpLine {
   time: number; duration?: number; text: string; syllabus?: LpSyl[];
   element?: { singer?: string; isBackground?: boolean };
 }
-export interface LyricsPlusResponse { type?: string; metadata?: { title?: string; artist?: string; agents?: Record<string, { type?: string; alias?: string }> }; lyrics?: LpLine[] }
+export interface LyricsPlusResponse { type?: string; metadata?: { source?: string; title?: string; artist?: string; totalDuration?: string; agents?: Record<string, { type?: string; alias?: string }> }; lyrics?: LpLine[] }
 
 // Backing vocals go in brackets, as other sources write them. They may overlap the lead, so both keep their ends.
 function bracketBacking(words: LpSyl[]): LpSyl[] {
@@ -96,6 +96,8 @@ export function lyricsPlusToLrc(r: LyricsPlusResponse | null | undefined): strin
   return lines.length ? joinLines(lines) : null;
 }
 
+export interface LpFound<M> { synced: string; asked: M; reply: LyricsPlusResponse }
+
 // Asks in each order. A first reply naming another song is only a fallback: the names may just be
 // romanized, so it still wins unless a later order returns a reply that names the right one.
 export async function lookupEitherOrder<M extends Query>(
@@ -106,9 +108,9 @@ export async function lookupEitherOrder<M extends Query>(
   budgetMs: number,
   /** Never fall back on a reply that names another song. */
   strict = false,
-): Promise<{ synced: string; asked: M } | null> {
+): Promise<LpFound<M> | null> {
   const t0 = Date.now();
-  let kept: { synced: string; asked: M } | null = null;
+  let kept: LpFound<M> | null = null;
   for (const [i, m] of orders.entries()) {
     let r: LyricsPlusResponse | null;
     try {
@@ -125,10 +127,42 @@ export async function lookupEitherOrder<M extends Query>(
     const { title, artist } = r?.metadata ?? {};
     const named = !title || !artist ||
       !!pickBest([{ trackName: title, artistName: artist, syncedLyrics: synced }], [...guesses, { title: m.title, artist: m.artist }]);
-    if (named) return { synced, asked: m };
-    if (i === 0 && !strict) kept = { synced, asked: m };
+    if (named) return { synced, asked: m, reply: r! };
+    if (i === 0 && !strict) kept = { synced, asked: m, reply: r! };
   }
   return kept;
+}
+
+const fromApple = (r: LyricsPlusResponse | null) => /^apple/i.test(r?.metadata?.source ?? '');
+const lastSungMs = (r: LyricsPlusResponse) => Math.max(0, ...(r.lyrics ?? []).map((l) => l.time + (l.duration ?? 0)));
+// Seconds an Apple track, or its last line, may differ before it counts as another cut.
+const SAME_CUT_SEC = 5;
+
+// Only Apple's lyrics name the singers, and the API may answer from another source although it has them.
+// Whatever goes wrong with this second request, the first answer stands.
+export async function preferApple<M extends Query>(
+  found: LpFound<M>,
+  askApple: (order: M, signal: AbortSignal) => Promise<LyricsPlusResponse | null>,
+  guesses: Query[],
+  durationSec: number | undefined,
+  signal: AbortSignal,
+  ms: number,
+): Promise<string> {
+  if (fromApple(found.reply) || ms <= 0) return found.synced;
+  let r: LyricsPlusResponse | null;
+  try {
+    r = await withTimeout((s) => askApple(found.asked, s), ms, signal);
+  } catch {
+    return found.synced;
+  }
+  const synced = lyricsPlusToLrc(r);
+  if (!synced || !fromApple(r) || (wordTimed(found.synced) && !wordTimed(synced))) return found.synced;
+  const { title, artist, totalDuration } = r!.metadata!;
+  if (!pickBest([{ trackName: title, artistName: artist, syncedLyrics: synced }], [...guesses, found.asked])) return found.synced;
+  const total = parseDurationSec(totalDuration);
+  const sameCut = (!!durationSec && !!total && Math.abs(total - durationSec) <= SAME_CUT_SEC) ||
+    Math.abs(lastSungMs(r!) - lastSungMs(found.reply)) <= SAME_CUT_SEC * 1000;
+  return sameCut ? synced : found.synced;
 }
 
 interface PaxPart { text?: string; part?: boolean }

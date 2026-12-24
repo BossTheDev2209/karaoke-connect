@@ -68,7 +68,7 @@ describe('lyricsCache', () => {
 
     writeLyricsCache('vid1', value, store);
 
-    expect(readLyricsCache('vid1', NOW, store)).toEqual({ ...value, v: 4 });
+    expect(readLyricsCache('vid1', NOW, store)).toEqual({ ...value, v: 5 });
   });
 
   it('expires an entry older than the TTL and removes it', () => {
@@ -232,7 +232,9 @@ describe('entries from before singers were named', () => {
       return readLyricsCache(id, NOW, store);
     };
     expect(old('a', { source: 'lyricsplus' })).toBeNull();
-    expect(old('b', { source: 'lyricsplus', v: 4 })).not.toBeNull();
+    expect(old('a2', { source: 'lyricsplus', v: 4 })).toBeNull();
+    expect(old('b', { source: 'lyricsplus', v: 4, syncedLyrics: '[v:1]\n[00:01.00]<00:01.00>a' })).not.toBeNull();
+    expect(old('b2', { source: 'lyricsplus', v: 5 })).not.toBeNull();
     expect(old('c', { source: 'lrcmux' })).not.toBeNull();
     expect(old('d', { source: 'lyricsplus', override: { provider: 'lyricsplus' } })).not.toBeNull();
   });

@@ -14,6 +14,7 @@ import {
 } from "./lyricMatch.ts";
 import {
   lookupEitherOrder,
+  preferApple,
   lrcmuxToLrc,
   paxsenixToLrc,
   pickLrclib,
@@ -42,6 +43,8 @@ const MAX_LRCLIB_LOOKUPS = 14;
 const LYRICSPLUS_API = 'https://lyricsplus.binimum.org/v2/lyrics/get';
 const PAXSENIX_API = 'https://api.paxsenix.org';
 const UPGRADE_MS = 6000;
+// A cached Apple answer takes under a second; a miss takes about four and is not worth waiting for.
+const APPLE_MS = 2500;
 
 interface FetchLyricsRequest {
   artist?: string;
@@ -78,14 +81,20 @@ async function getJson(
 }
 
 const fetchLyricsPlus = (meta: Meta, guesses: Query[], timeoutMs: number, strict = false): Fetcher => async (signal) => {
-  const found = await lookupEitherOrder(bothOrders(meta), async (m, s) => {
+  const t0 = Date.now();
+  const ask = (source?: 'apple') => async (m: Meta, s: AbortSignal) => {
     const u = new URL(LYRICSPLUS_API);
     u.searchParams.set('title', m.title);
     if (m.artist) u.searchParams.set('artist', m.artist);
     if (m.duration) u.searchParams.set('duration', String(m.duration));
+    if (source) u.searchParams.set('source', source);
     return (await getJson(u.toString(), { signal: s, headers: { 'User-Agent': 'KaraokeConnect/1.0' } })) as LyricsPlusResponse | null;
-  }, guesses, signal, timeoutMs, strict);
-  return found && { synced: found.synced, plain: null, trackName: found.asked.title, artistName: found.asked.artist };
+  };
+  const found = await lookupEitherOrder(bothOrders(meta), ask(), guesses, signal, timeoutMs, strict);
+  if (!found) return null;
+  // Ends before the provider's own timeout, which would throw the first answer away.
+  const synced = await preferApple(found, ask('apple'), guesses, meta.duration, signal, Math.min(APPLE_MS, timeoutMs - (Date.now() - t0) - 500));
+  return { synced, plain: null, trackName: found.asked.title, artistName: found.asked.artist };
 };
 
 const fetchPaxsenix = (meta: Meta): Fetcher => async (signal) => {

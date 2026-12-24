@@ -2,12 +2,11 @@ import type { LyricLine, Voice } from '@/types/karaoke';
 
 const COLOURS = 5;
 
-/** Value for `data-voice`, which picks the colours in index.css. The first singer keeps the plain look. */
+/** Value for `data-voice`, which picks the colours in index.css. A song with one singer names none and keeps the plain look. */
 export const voiceKey = (voice: Voice | undefined): string | undefined => {
   if (voice === undefined) return undefined;
   if (voice === 'all') return 'all';
-  const n = ((voice - 1) % COLOURS) + 1;
-  return n === 1 ? undefined : String(n);
+  return String(((voice - 1) % COLOURS) + 1);
 };
 
 /** Backing vocals are written in brackets by every source: "All along (all along)". */

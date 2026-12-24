@@ -64,13 +64,13 @@ function cleanChannel(channelTitle?: string): string {
 // A cleaned "core" of a song title so junky YouTube titles still hit LRCLIB:
 // keep the part before a dual-title separator ("Thai / English", "Thai | English"),
 // drop parenthetical tags ("(Official MV)", "(So Far Away)", "(feat. X)"), and drop
-// a trailing "feat./ft." clause. Purely structural, no per-song knowledge.
+// a trailing "feat./ft." clause (not "with": it is in "Die With A Smile"). Purely structural, no per-song knowledge.
 export function coreTitle(s: string): string {
   return cleanText(
     (s || '')
       .split(/\s*[/／|｜・]\s*/)[0]
       .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
-      .replace(/\s*\b(?:feat|ft|featuring|with|prod)\b\.?.*$/i, ''),
+      .replace(/\s*\b(?:feat|ft|featuring|prod)\b\.?.*$/i, ''),
   );
 }
 

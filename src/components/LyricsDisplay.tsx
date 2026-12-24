@@ -378,11 +378,11 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
                   {isActive && !syncing && isSynced && nextLineStartsInSec !== null && nextLineStartsInSec <= 3 && nextLineStartsInSec > 0 && (
                     <div className="mt-1 flex justify-center gap-1.5" aria-hidden="true">
                       {[3, 2, 1].map((n) => (
-                        <span key={n} className={`h-1.5 w-1.5 rounded-full ${nextLineStartsInSec <= n ? 'bg-primary' : 'bg-muted-foreground/40'}`} />
+                        <span key={n} className={`h-1.5 w-1.5 rounded-full ${nextLineStartsInSec <= n ? 'bg-[var(--word-sung,hsl(var(--primary)))]' : 'bg-muted-foreground/40'}`} />
                       ))}
                     </div>
                   )}
-                  {sub && <div className={cn('mt-0.5 text-xs font-medium', isActive && 'text-primary')}>{sub.text}</div>}
+                  {sub && <div className={cn('mt-0.5 text-xs font-medium', isActive && 'text-[color:var(--word-sung,hsl(var(--primary)))]')}>{sub.text}</div>}
                   {index === currentLineIndex && dots}
                 </div>
               );

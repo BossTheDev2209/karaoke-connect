@@ -176,7 +176,7 @@
     --p: 0%;
     padding-block: 0.35em;
     color: transparent;
-    background: linear-gradient(90deg, hsl(var(--primary)) var(--p), var(--word-base, hsl(var(--foreground))) var(--p));
+    background: linear-gradient(90deg, var(--word-sung, hsl(var(--primary))) var(--p), var(--word-base, hsl(var(--foreground))) var(--p));
     -webkit-background-clip: text;
     background-clip: text;
   }
@@ -200,14 +200,16 @@
   .kl-sub { --kl-unsung: #ff9a1f; }
   .kl-next { color: var(--kl-unsung, #fff); -webkit-text-stroke: 0.2em #000; }
 
-  /* One colour per singer: the light one before the words are sung, the deep one after. The first singer has none. */
-  [data-voice='2'] { --kl-unsung: #ffc2dd; --kl-sung: #d4006e; }
-  [data-voice='3'] { --kl-unsung: #b5f5c1; --kl-sung: #0a7a30; }
-  [data-voice='4'] { --kl-unsung: #dcc8ff; --kl-sung: #7a1fd1; }
-  [data-voice='5'] { --kl-unsung: #a5edff; --kl-sung: #00738a; }
-  [data-voice='all'] { --kl-unsung: #ffe45c; --kl-sung: #9a5b00; }
+  /* One hue per singer, only in songs with several: light before the words are sung, deep after under the white
+     outline, and bright for the sweep on the dark side panel. None is orange, which is the romanized line's. */
+  [data-voice='1'] { --kl-unsung: #b8ceff; --kl-sung: #1627d9; --kl-panel: #5c86ff; }
+  [data-voice='2'] { --kl-unsung: #ffc2dd; --kl-sung: #d4006e; --kl-panel: #ff4fa3; }
+  [data-voice='3'] { --kl-unsung: #c2f5a6; --kl-sung: #2a7a0a; --kl-panel: #4fd23a; }
+  [data-voice='4'] { --kl-unsung: #e6c4ff; --kl-sung: #7a1fd1; --kl-panel: #b46bff; }
+  [data-voice='5'] { --kl-unsung: #9ff5ee; --kl-sung: #00756f; --kl-panel: #17cfc4; }
+  [data-voice='all'] { --kl-unsung: #ffe45c; --kl-sung: #9a5b00; --kl-panel: #eaa900; }
   .kl-waiting[data-voice] { color: color-mix(in srgb, var(--kl-unsung) 80%, transparent); }
-  .lyric-line[data-voice] { color: color-mix(in srgb, var(--kl-unsung) 85%, transparent); --word-base: var(--kl-unsung); }
+  .lyric-line[data-voice] { color: color-mix(in srgb, var(--kl-unsung) 85%, transparent); --word-base: var(--kl-unsung); --word-sung: var(--kl-panel); }
   .lyric-line[data-voice].active { color: var(--kl-unsung); }
   .lyric-line[data-voice].past { color: color-mix(in srgb, var(--kl-unsung) 60%, transparent); }
 
@@ -216,6 +218,13 @@
   .kl-fill .kl-backing { color: #5a5e74; }
   .kl-waiting .kl-backing, .lyric-line .kl-backing:not(.karaoke-word) { opacity: 0.7; }
   .karaoke-word.kl-backing { --word-base: hsl(var(--foreground) / 0.65); }
+  /* A singer's backing vocals stay in their hue. :where keeps the forced-colors rules below in charge. */
+  :where([data-voice]) .kl-base .kl-backing, .kl-next:where([data-voice]) .kl-backing { color: color-mix(in srgb, var(--kl-unsung) 65%, #6d7080); }
+  :where([data-voice]) .kl-fill .kl-backing { color: color-mix(in srgb, var(--kl-sung) 55%, #5a5e74); }
+  .lyric-line[data-voice] .karaoke-word.kl-backing {
+    --word-base: color-mix(in srgb, var(--kl-unsung) 65%, transparent);
+    --word-sung: color-mix(in srgb, var(--kl-panel) 70%, #6d7080);
+  }
 
   @media (forced-colors: active) {
     .kl-base .kl-backing, .kl-next .kl-backing { color: CanvasText; }

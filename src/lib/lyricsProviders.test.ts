@@ -1,9 +1,10 @@
-import { parseArtistTitle, scoreCandidate } from '../../supabase/functions/fetch-lyrics/lyricMatch';
+import { parseArtistTitle, sanitizeYouTubeMeta, scoreCandidate } from '../../supabase/functions/fetch-lyrics/lyricMatch';
 import { describe, it, expect } from 'vitest';
 import {
   msToLrcTag,
   lyricsPlusToLrc,
   lookupEitherOrder,
+  preferApple,
   onlyWords,
   upgradeNames,
   paxsenixToLrc,
@@ -355,5 +356,59 @@ describe('singers and backing vocals from LyricsPlus', () => {
   it('does not double brackets that are there already', () => {
     const lrc = lyricsPlusToLrc({ type: 'Word', lyrics: [line(1000, 'v1', word(1000, 100, 'a '), word(1200, 100, '(b)', true))] })!;
     expect(parseSyncedLyrics(lrc)[0].text).toBe('a (b)');
+  });
+});
+
+describe('the Apple version, which names the singers', () => {
+  const reply = (source: string, over: { total?: string; title?: string; type?: string; end?: number; singers?: boolean } = {}) => ({
+    type: over.type ?? 'Word',
+    metadata: {
+      source, totalDuration: over.total ?? '4:11.668',
+      ...(source === 'Apple' && { title: over.title ?? 'Die With A Smile', artist: 'Lady Gaga, Bruno Mars' }),
+    },
+    lyrics: ['v1', 'v2'].map((singer, i) => {
+      const time = i ? (over.end ?? 244000) - 1000 : 1000;
+      return { time, duration: 1000, text: source, syllabus: [{ time, duration: 1000, text: source }], element: over.singers === false ? undefined : { singer } };
+    }),
+  });
+  const guesses = parseArtistTitle('Lady Gaga - Die With A Smile', 'Lady Gaga');
+  const asked = { title: 'Die With A Smile', artist: 'Lady Gaga' };
+  const first = reply('QQ Music', { end: 102000, singers: false });
+  const found = { synced: lyricsPlusToLrc(first)!, asked, reply: first };
+  const run = async (apple: ReturnType<typeof reply> | null | Error | 'hang', duration: number | undefined = 252, from = found) => {
+    let calls = 0;
+    const synced = await preferApple(from, async () => {
+      calls++;
+      if (apple instanceof Error) throw apple;
+      return apple === 'hang' ? new Promise<null>(() => {}) : apple;
+    }, guesses, duration, new AbortController().signal, 20);
+    return { apple: synced !== from.synced, calls };
+  };
+
+  it('takes it when the song and length fit', async () => {
+    expect(await run(reply('Apple'))).toEqual({ apple: true, calls: 1 });
+  });
+  it('asks nothing when the first answer is from Apple', async () => {
+    const own = reply('Apple');
+    expect(await run(reply('Apple'), 252, { synced: lyricsPlusToLrc(own)!, asked, reply: own })).toEqual({ apple: false, calls: 0 });
+  });
+  it('keeps the first answer on a miss, a failure or a slow reply', async () => {
+    for (const r of [null, new Error('HTTP 429'), 'hang' as const]) expect((await run(r)).apple).toBe(false);
+  });
+  it('refuses another source, another song and line timing for word timing', async () => {
+    for (const r of [reply('Deezer'), reply('Apple', { title: 'Poker Face' }), reply('Apple', { type: 'Line' })]) {
+      expect((await run(r)).apple).toBe(false);
+    }
+  });
+  it('refuses another cut, unless its last line falls where the first one does', async () => {
+    expect((await run(reply('Apple', { total: '5:40.000' }))).apple).toBe(false);
+    expect((await run(reply('Apple', { end: 103000 }), 300)).apple).toBe(true);
+    expect((await run(reply('Apple'), 0)).apple).toBe(false);
+  });
+});
+
+describe('a title containing "with"', () => {
+  it('is asked for whole', () => {
+    for (const title of ['Die With A Smile', 'Stay With Me']) expect(sanitizeYouTubeMeta(title, 'Someone', '4:12').title).toBe(title);
   });
 });
