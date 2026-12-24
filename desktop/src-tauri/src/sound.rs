@@ -17,7 +17,8 @@ pub struct Sound {
     pub speakers: Speakers,
     pub dolby: bool,
     pub exclusive: bool,
-    pub instrumental: bool,
+    /// The song without its vocals, and how many dB quieter that made it. None is the original.
+    pub lift: Option<f64>,
     /// What the device took when asked for more than two: 8, 6 or 2. None = not asked yet.
     pub channels: Option<u8>,
     pub volume: f64,
@@ -26,7 +27,7 @@ pub struct Sound {
 
 impl Default for Sound {
     fn default() -> Self {
-        Self { key: 0, speakers: Speakers::Stereo, dolby: false, exclusive: true, instrumental: false, channels: None, volume: 100.0, muted: false }
+        Self { key: 0, speakers: Speakers::Stereo, dolby: false, exclusive: true, lift: None, channels: None, volume: 100.0, muted: false }
     }
 }
 
@@ -43,20 +44,24 @@ impl Sound {
     }
 
     /// mpv's `volume-gain`: headroom whenever we change samples. With Dolby, or with a changed key,
-    /// it is inside `af` instead.
+    /// it is inside `af` instead. An instrumental's own peaks are the limiter's business.
     pub fn gain_db(&self) -> f64 {
-        let changed = self.instrumental || self.upmix() || !self.exclusive;
+        let changed = self.upmix() || !self.exclusive;
         if changed && !self.dolby && self.key == 0 { -3.0 } else { 0.0 }
     }
 
     /// The whole `af` value; empty is the untouched path.
     pub fn af(&self) -> String {
         let mut f = Vec::new();
+        // as loud as the original would be here; a peak that no longer fits is held by the limiter
+        let lift = 10f64.powf(self.lift.unwrap_or(0.0) / 20.0);
         if self.key != 0 {
             // {:?} keeps "1.0"
             f.push(format!("@pitch:rubberband=pitch-scale={:?}:pitch=quality", 2f64.powf(self.key as f64 / 12.0)));
             // rubberband overshoots full scale, so the -3 dB (0.7079) happens in a limiter right after it
-            f.push("lavfi=[alimiter=level_in=0.7079:limit=0.98:attack=5:release=50:level=disabled]".into());
+            f.push(limiter(0.7079 * lift));
+        } else if self.lift.is_some() {
+            f.push(limiter(lift));
         }
         if self.dolby {
             f.push(format!("lavfi=[aresample=48000,aformat=channel_layouts=stereo,{}]", mix(self.speakers, "5.1")));
@@ -68,6 +73,8 @@ impl Sound {
         f.join(",")
     }
 }
+
+fn limiter(gain: f64) -> String { format!("lavfi=[alimiter=level_in={gain:.4}:limit=0.98:attack=5:release=50:level=disabled]") }
 
 fn mix(speakers: Speakers, layout: &str) -> String {
     match speakers {
@@ -126,9 +133,21 @@ mod tests {
     fn untouched_path_has_no_filter_and_no_gain() {
         let d = Sound::default();
         assert_eq!((d.af().as_str(), d.gain_db(), d.audio_channels()), ("", 0.0, "auto-safe"));
-        for changed in [s(|s| s.instrumental = true), s(|s| s.exclusive = false)] {
-            assert_eq!((changed.af().as_str(), changed.gain_db()), ("", -3.0));
+        let shared = s(|s| s.exclusive = false);
+        assert_eq!((shared.af().as_str(), shared.gain_db()), ("", -3.0));
+    }
+
+    #[test]
+    fn an_instrumental_is_raised_by_what_it_lost_and_the_original_never_is() {
+        let i = |f: fn(&mut Sound)| s(|s| { s.lift = Some(6.0); f(s) });
+        assert_eq!((i(|_| {}).af().as_str(), i(|_| {}).gain_db()), ("lavfi=[alimiter=level_in=1.9953:limit=0.98:attack=5:release=50:level=disabled]", 0.0));
+        // whatever else is on acts on both alike, so they stay as loud as each other
+        for f in [(|s| s.exclusive = false) as fn(&mut Sound), |s| s.speakers = Speakers::Fill, |s| s.dolby = true] {
+            assert_eq!(i(f).gain_db(), s(f).gain_db());
+            assert_eq!(i(f).af().trim_end_matches(',').strip_prefix(&limiter(1.9953)).unwrap().trim_start_matches(','), s(f).af());
         }
+        assert_eq!(i(|s| s.key = 2).af().matches("alimiter").count(), 1);
+        assert!(i(|s| s.key = 2).af().contains("level_in=1.412"));
     }
 
     #[test]
@@ -140,10 +159,9 @@ mod tests {
 
     #[test]
     fn a_changed_key_takes_the_headroom_in_the_limiter_once() {
-        let d = s(|s| (s.key, s.dolby, s.instrumental) = (-3, true, true));
+        let d = s(|s| (s.key, s.dolby) = (-3, true));
         assert!(d.af().contains("alimiter=level_in=0.7079") && d.af().contains("volume=volume=1.000000:"), "{}", d.af());
-        assert_eq!(s(|s| (s.key, s.instrumental, s.exclusive) = (2, true, false)).gain_db(), 0.0);
-        assert!(!s(|s| s.instrumental = true).af().contains("alimiter"));
+        assert_eq!(s(|s| (s.key, s.lift, s.exclusive) = (2, Some(0.0), false)).gain_db(), 0.0);
     }
 
     #[test]

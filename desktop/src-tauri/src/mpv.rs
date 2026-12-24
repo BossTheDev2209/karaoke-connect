@@ -356,7 +356,7 @@ async fn play(m: &MpvManager, song: Song, sound: Sound, after: Option<u64>) -> R
         meta.test = None;
         let old = meta.sound;
         let same = (old.speakers, old.dolby, old.exclusive) == (sound.speakers, sound.dolby, sound.exclusive);
-        meta.sound = Sound { instrumental: file.is_some(), channels: old.channels, ..sound };
+        meta.sound = Sound { lift: file.as_deref().map(crate::vocals::lift_db), channels: old.channels, ..sound };
         meta.song = Some(song.clone());
         (meta.wanted, !same && after.is_none())
     };

@@ -130,7 +130,8 @@ impl Run {
         }
         self.file.sync_data().map_err(|e| e.to_string())?; // before anyone is told the segment is finished
         if self.job(main_ready) != Job::Done { return Ok(false); }
-        fs::File::create(&self.ok).map_err(|e| e.to_string())?;
+        // the marker says how much louder to play it, see `lift_db`
+        fs::write(&self.ok, format!("{:.1}", self.sep.lost_db())).map_err(|e| e.to_string())?;
         Ok(true)
     }
 
@@ -833,6 +834,13 @@ impl Vocals {
 /// High keeps `<id>.wav`, so the instrumentals of earlier versions stay valid.
 fn wav(dir: &Path, id: &str, q: Quality) -> PathBuf {
     dir.join(if q == Quality::High { format!("{id}.wav") } else { format!("{id}.{}.wav", q.name()) })
+}
+/// What songs lost in our measurements, for one whose loss is not known.
+// shortcut: a song played while it is still being made gets this for that whole play (2.5 to 6.5 dB were measured), estimate it in the child if that is heard
+const USUAL_LIFT_DB: f64 = 4.0;
+/// How many dB louder to play this instrumental so that it is as loud as the original.
+pub fn lift_db(wav: &Path) -> f64 {
+    fs::read_to_string(wav.with_extension("ok")).ok().and_then(|s| s.trim().parse().ok()).filter(|d: &f64| (0.0..=12.0).contains(d)).unwrap_or(USUAL_LIFT_DB)
 }
 /// This level's file is finished.
 fn own_ready(dir: &Path, id: &str, q: Quality) -> bool { wav(dir, id, q).is_file() && wav(dir, id, q).with_extension("ok").is_file() }
@@ -2566,6 +2574,16 @@ mod tests {
         h.permits(20);
         h.v.handle(&json!({ "videoIds": [A], "quality": "ultimate" })).unwrap();
         h
+    }
+
+    #[test]
+    fn the_lift_comes_from_the_marker_or_is_the_usual_one() {
+        let wav = tmp().join("a.wav");
+        assert_eq!(lift_db(&wav), USUAL_LIFT_DB); // still being made
+        for (text, db) in [("", USUAL_LIFT_DB), ("6.5", 6.5), ("0.0", 0.0), ("99", USUAL_LIFT_DB), ("NaN", USUAL_LIFT_DB)] {
+            fs::write(wav.with_extension("ok"), text).unwrap();
+            assert_eq!(lift_db(&wav), db, "{text}");
+        }
     }
 
     #[test]

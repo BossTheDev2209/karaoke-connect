@@ -339,6 +339,47 @@ impl Separator {
     }
 }
 
+/// K-weighting (ITU-R BS.1770) at 44.1 kHz: how loud a sound is to people, not how much bass it has.
+#[derive(Default)]
+struct KWeight { state: [[f64; 4]; 2] }
+
+impl KWeight {
+    /// b0, b1, b2, a1, a2 of the shelf and the high-pass.
+    const STAGES: [[f64; 5]; 2] = [
+        [1.530_841_230_050_348, -2.650_979_995_154_73, 1.169_079_079_921_587, -1.663_655_113_256_02, 0.712_595_428_073_225],
+        [1.0, -2.0, 1.0, -1.989_169_673_629_796, 0.989_199_035_787_039],
+    ];
+    fn power(&mut self, x: f32) -> f64 {
+        let mut v = x as f64;
+        for (c, z) in Self::STAGES.iter().zip(&mut self.state) {
+            let y = c[0] * v + c[1] * z[0] + c[2] * z[1] - c[3] * z[2] - c[4] * z[3];
+            *z = [v, z[0], y, z[2]];
+            v = y;
+        }
+        v * v
+    }
+}
+
+/// The most a song without its vocals is raised, so a nearly unaccompanied one does not become a wall of noise.
+const MAX_LIFT_DB: f64 = 8.0;
+
+impl Separator {
+    /// How many dB quieter the finished song is than the original. 0 when nothing was lost.
+    pub fn lost_db(&self) -> f64 {
+        let (mut before, mut after) = (0.0, 0.0);
+        let mut k: [KWeight; 4] = Default::default();
+        for seg in 0..self.segments() {
+            let from = seg * STEP * 2;
+            for (i, v) in self.render(seg).into_iter().enumerate() {
+                before += k[i % 2].power(self.mix[from + i]);
+                after += k[2 + i % 2].power(v);
+            }
+        }
+        if after <= 0.0 { return 0.0; }
+        (10.0 * (before / after).log10()).clamp(0.0, MAX_LIFT_DB)
+    }
+}
+
 /// The main model alone, for the tests that drive single chunks.
 #[cfg(test)]
 impl Separator {
@@ -543,6 +584,17 @@ mod tests {
         }
         assert_eq!(Quality::Ultimate.hop(), Quality::High.hop());
         assert_eq!(Quality::parse("ultimate"), Some(Quality::Ultimate));
+    }
+
+    #[test]
+    fn knows_how_much_quieter_a_song_became() {
+        let mut s = Separator::with_scout(song(20), Quality::Ultimate, true);
+        drive(&mut s, 0, true, |_, _, _| {});
+        let left = 1.0 - (0.5 * 0.8 + 0.25 * 1.009 * 0.2); // as in the test above: every sample is scaled by this
+        assert!((s.lost_db() + 20.0 * f64::log10(left)).abs() < 0.05, "{}", s.lost_db());
+        let mut silent = Separator::with_scout(vec![0.0; 44_100 * 2 * 10], Quality::High, true);
+        drive(&mut silent, 0, true, |_, _, _| {});
+        assert_eq!(silent.lost_db(), 0.0);
     }
 
     #[test]
