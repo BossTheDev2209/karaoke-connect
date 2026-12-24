@@ -11,12 +11,12 @@ export const VOCALS_IDLE_POLL_MS = 5000;
 /** A cold song that takes longer than this starts with its vocals and loses them once they are removed. */
 export const VOCALS_HOLD_MS = 25000;
 
-export type VocalQuality = 'fast' | 'high' | 'best';
+export type VocalQuality = 'fast' | 'high' | 'best' | 'ultimate';
 
 /** `live` is playable while the rest is still being made; `ready` is finished. */
 export interface VocalsSong { state: 'queued' | 'working' | 'live' | 'ready' | 'failed'; progress?: number; error?: string }
 /** The app's separation engine: which graphics card (or the processor) does the work. `error` and `tried` are for people, not logs. */
-export interface VocalsEngine { state: 'off' | 'starting' | 'ready' | 'failed'; device?: string; slow?: boolean; error?: string; tried?: { device: string; error: string }[] }
+export interface VocalsEngine { state: 'off' | 'starting' | 'ready' | 'failed'; device?: string; slow?: boolean; error?: string; tried?: { device: string; error: string }[]; /** Ultimate failed, so Best is being made. */ fallback?: true }
 /** Reply of the desktop app's `/vocals` path. `modelProgress` is null once the model is downloaded. */
 export interface VocalsReply { songs: Record<string, VocalsSong>; modelProgress: number | null; quality?: VocalQuality; engine?: VocalsEngine }
 
@@ -37,6 +37,16 @@ export function isBackingTrack(song: Pick<Song, 'title' | 'artist' | 'hasVocals'
 export function wantedVideoIds(queue: Song[], index: number, limit = 5): string[] {
   const songs = queue.slice(index).filter((s) => !isBackingTrack(s));
   return [...new Set(songs.map((s) => s.videoId))].slice(0, limit);
+}
+
+/** What to ask the app for: one that does not list Ultimate rejects the whole call when asked for it. */
+export function qualityToAsk(chosen: VocalQuality, listed: VocalQuality[]): VocalQuality {
+  return chosen === 'ultimate' && !listed.includes(chosen) ? 'best' : chosen;
+}
+
+/** The level whose files are played: what was asked for, or Best while the app says Ultimate failed. */
+export function playingQuality(quality: VocalQuality, reply: VocalsReply | null): VocalQuality {
+  return quality === 'ultimate' && reply?.engine?.fallback ? 'best' : quality;
 }
 
 /** The reply, unless it is still about the quality chosen before (older apps name none). */
@@ -88,8 +98,8 @@ export function vocalsLabel(song: Song | undefined, reply: VocalsReply | null): 
   if (isBackingTrack(song)) return t.alreadyNone;
   const s = reply?.songs[song.videoId];
   const e = reply?.engine;
-  const slow = e?.slow ? t.slow : '';
-  if (s?.state === 'ready') return t.removed;
+  const slow = `${e?.slow ? t.slow : ''}${e?.fallback ? t.ultimateFailed : ''}`;
+  if (s?.state === 'ready') return `${t.removed}${e?.fallback ? t.ultimateFailed : ''}`;
   if (s?.state === 'live') return `${t.finishing(Math.floor((s.progress ?? 0) * 100))}${slow}`;
   if (s?.state === 'failed') return t.playingOriginal(s.error ?? t.failed);
   if (e?.state === 'failed') return t.couldNotStart(e.error ?? t.unknown);

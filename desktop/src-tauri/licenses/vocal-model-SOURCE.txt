@@ -5,6 +5,12 @@ Base:    https://huggingface.co/KimberleyJSN/melbandroformer (MIT, Kimberley Jen
 Code:    https://github.com/lucidrains/BS-RoFormer (MIT)
 Change:  desktop/scripts/patch-vocal-model.py
 
+Ultimate vocal model (mel-band-roformer-deux, by becruily; downloaded when the Ultimate level is first chosen)
+
+Model:    https://huggingface.co/becruily/mel-band-roformer-deux
+Licence:  CC BY-NC 4.0, non-commercial use only: https://creativecommons.org/licenses/by-nc/4.0/
+Changes:  converted to ONNX, FP16 (subnormal constants raised), vocals stem only (desktop/scripts/export-deux-model.py)
+
 Fast vocal model (Kim_Vocal_2, by Kimberley Jensen; downloaded unchanged on first use from UVR's public release, not
 redistributed by this app)
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Song } from '@/types/karaoke';
-import { replyFor, isBackingTrack, isVocalsPending, isVocalsReady, vocalsLabel, vocalsNotice, vocalsPollDelay, wantedVideoIds, type VocalsReply } from './vocals';
+import { playingQuality, qualityToAsk, replyFor, isBackingTrack, isVocalsPending, isVocalsReady, vocalsLabel, vocalsNotice, vocalsPollDelay, wantedVideoIds, type VocalsReply } from './vocals';
 
 const song = (videoId: string, title = 'Yellow', artist = 'Coldplay'): Song =>
   ({ id: `q-${videoId}`, videoId, title, artist, thumbnail: '', duration: '4:00', addedBy: 'u' });
@@ -131,6 +131,28 @@ it('ignores a reply about the quality chosen before, but not one from an app wit
   expect(replyFor('best', r)).toBeNull();
   expect(replyFor('high', r)).toBe(r);
   expect(replyFor('best', { songs: {}, modelProgress: null })).not.toBeNull();
+});
+
+it('asks an app that does not list Ultimate for Best, and leaves the other choices alone', () => {
+  expect(qualityToAsk('ultimate', ['fast', 'high', 'best'])).toBe('best');
+  expect(qualityToAsk('ultimate', [])).toBe('best');
+  expect(qualityToAsk('ultimate', ['fast', 'high', 'best', 'ultimate'])).toBe('ultimate');
+  expect(qualityToAsk('fast', [])).toBe('fast');
+});
+
+it('says when Ultimate did not work and Best is used', () => {
+  const engine = { state: 'ready' as const, fallback: true as const };
+  const r = (state: 'ready' | 'working') => ({ songs: { a: { state } }, modelProgress: null, engine });
+  expect(vocalsLabel(song('a'), r('ready'))).toBe('Vocals removed (Ultimate did not work, using Best)');
+  expect(vocalsLabel(song('a'), r('working'))).toBe('Loading the song… (Ultimate did not work, using Best)');
+});
+
+it('plays Best’s file once the app says Ultimate failed, so the player asks for it again', () => {
+  const failed = { songs: {}, modelProgress: null, engine: { state: 'ready' as const, fallback: true as const } };
+  expect(playingQuality('ultimate', failed)).toBe('best');
+  expect(playingQuality('ultimate', { songs: {}, modelProgress: null })).toBe('ultimate');
+  expect(playingQuality('ultimate', null)).toBe('ultimate');
+  expect(playingQuality('fast', failed)).toBe('fast');
 });
 
 describe('vocalsNotice', () => {

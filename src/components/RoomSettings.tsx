@@ -27,7 +27,7 @@ import { useT } from '@/lib/i18n';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { CopyLog, type LogSource } from '@/components/CopyLog';
 
-const QUALITIES: VocalQuality[] = ['fast', 'high', 'best'];
+const QUALITIES: VocalQuality[] = ['fast', 'high', 'best', 'ultimate'];
 
 const radio = 'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-line-strong data-[state=checked]:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
 

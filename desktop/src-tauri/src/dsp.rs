@@ -23,6 +23,8 @@ pub const FADE: usize = 441;
 
 /// Share of the scout in a refined segment. Measured best between 0.35 and 0.5; the lower end has the milder worst case.
 const SCOUT_SHARE: f32 = 0.35;
+/// The same for Ultimate, whose main model is another one.
+const ULTIMATE_SCOUT_SHARE: f32 = 0.2;
 /// Segments from the playhead on that the scout finishes before the main model gets a turn.
 const LEAD: usize = 3;
 
@@ -66,15 +68,17 @@ impl Net {
     }
 }
 
-/// How much neighbouring chunks overlap. The model is the same; more overlap means more passes per sample.
+/// The level. Fast, High and Best use one main model and differ in how much neighbouring chunks overlap (more means
+/// more passes per sample); Ultimate overlaps like High with a bigger model of the same shape. Ordered worst to best.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
-pub enum Quality { Fast, #[default] High, Best }
+pub enum Quality { Fast, #[default] High, Best, Ultimate }
 
 impl Quality {
     /// Samples between the starts of two neighbouring chunks.
-    pub fn hop(self) -> usize { match self { Self::Fast => CHUNK * 7 / 8, Self::High => CHUNK / 2, Self::Best => CHUNK / 4 } }
-    pub fn name(self) -> &'static str { match self { Self::Fast => "fast", Self::High => "high", Self::Best => "best" } }
-    pub fn parse(s: &str) -> Option<Self> { [Self::Fast, Self::High, Self::Best].into_iter().find(|q| q.name() == s) }
+    pub fn hop(self) -> usize { match self { Self::Fast => CHUNK * 7 / 8, Self::High | Self::Ultimate => CHUNK / 2, Self::Best => CHUNK / 4 } }
+    pub fn name(self) -> &'static str { match self { Self::Fast => "fast", Self::High => "high", Self::Best => "best", Self::Ultimate => "ultimate" } }
+    fn scout_share(self) -> f32 { if self == Self::Ultimate { ULTIMATE_SCOUT_SHARE } else { SCOUT_SHARE } }
+    pub fn parse(s: &str) -> Option<Self> { [Self::Fast, Self::High, Self::Best, Self::Ultimate].into_iter().find(|q| q.name() == s) }
 }
 
 struct Stft { net: Net, fwd: Arc<dyn RealToComplex<f32>>, inv: Arc<dyn ComplexToReal<f32>>, win: Vec<f32> }
@@ -209,7 +213,7 @@ pub enum Job { Run(Net, usize), Wait, Done }
 /// One song being separated chunk by chunk, in any order. A segment (one `STEP`) has a level: 0 the original, 1 the
 /// scout's result, 2 final. It goes up once every chunk that overlaps it is done, so playback can use the finished parts
 /// while the rest is still running. Without a scout there is no level 1.
-pub struct Separator { mix: Vec<f32>, n: usize, main: Option<Pass>, scout: Option<Pass> }
+pub struct Separator { mix: Vec<f32>, n: usize, main: Option<Pass>, scout: Option<Pass>, share: f32 }
 
 impl Separator {
     /// `mix` is interleaved stereo. High quality.
@@ -227,7 +231,7 @@ impl Separator {
         Self {
             main: (!scout || q != Quality::Fast).then(|| Pass::new(Net::Main, n, q.hop())),
             scout: scout.then(|| Pass::new(Net::Scout, n, (s.chunk - 2 * s.edge) * 3 / 4)),
-            mix, n,
+            mix, n, share: q.scout_share(),
         }
     }
 
@@ -309,7 +313,7 @@ impl Separator {
             0 => self.mix[i],
             1 => self.mix[i] - vocal(&self.scout).expect("level 1 is the scout"),
             _ => self.mix[i] - match (vocal(&self.main), vocal(&self.scout)) {
-                (Some(m), Some(s)) => m + SCOUT_SHARE * (s - m),
+                (Some(m), Some(s)) => m + self.share * (s - m),
                 (m, s) => m.or(s).expect("one model at least"),
             },
         }
@@ -525,6 +529,27 @@ mod tests {
             let peak = (0..s.segments()).flat_map(|k| s.render(k)).fold(0f32, |m, v| m.max(v.abs()));
             assert!(peak < 1e-3, "{q:?}: {peak}");
         }
+    }
+
+    #[test]
+    fn each_level_mixes_the_scout_by_its_own_share() {
+        let mix = song(20);
+        for (q, share) in [(Quality::High, 0.35), (Quality::Best, 0.35), (Quality::Ultimate, 0.2)] {
+            let mut s = Separator::with_scout(mix.clone(), q, true);
+            drive(&mut s, 0, true, |_, _, _| {}); // main finds 0.5 of the sound, the scout 0.25 * 1.009
+            let left = 1.0 - (0.5 * (1.0 - share) + 0.25 * 1.009 * share);
+            let worst = (0..s.segments()).flat_map(|k| s.render(k)).zip(&mix).fold(0f32, |m, (o, x)| m.max((o - left * x).abs()));
+            assert!(worst < 2e-3, "{q:?} {worst}");
+        }
+        assert_eq!(Quality::Ultimate.hop(), Quality::High.hop());
+        assert_eq!(Quality::parse("ultimate"), Some(Quality::Ultimate));
+    }
+
+    #[test]
+    fn a_silent_song_stays_finite_and_silent() {
+        let mut s = Separator::with_scout(vec![0.0; 44_100 * 2 * 10], Quality::Ultimate, true);
+        drive(&mut s, 0, true, |_, _, _| {});
+        assert!((0..s.segments()).flat_map(|k| s.render(k)).all(|v| v == 0.0));
     }
 
     #[test]

@@ -291,7 +291,7 @@ const Room = () => {
   const toggleMute = useCallback(() => setUserMuted((m) => !m), []);
   const bridgeVideoIdRef = useRef<string | null>(null);
   const bridgeInstrumentalRef = useRef(false);
-  const bridgeQualityRef = useRef(vocalRemoval.quality); // each quality is its own file, and an abandoned one stays unfinished
+  const bridgeQualityRef = useRef(vocalRemoval.playing); // each quality is its own file, and an abandoned one stays unfinished
   const bridgeEndedRef = useRef<string | null>(null);
   const bridgeWasActiveRef = useRef(false);
   const [pitch, setPitch] = useState(0);
@@ -349,7 +349,7 @@ const Room = () => {
     const exclusiveArg = audioBridge.features.exclusiveToggle ? audioBridge.exclusive && !retry : undefined;
     const sound = soundArgs(audioBridge.features, audioBridge.speakers, audioBridge.dolby, retry);
     const sameOutput = bridgeModeRef.current === exclusiveArg && bridgeSoundRef.current.speakers === sound.speakers && bridgeSoundRef.current.dolby === sound.dolby;
-    if (swap && (bridgeEndedRef.current || (bridgeInstrumentalRef.current === vocalRemoval.ready && (!vocalRemoval.ready || bridgeQualityRef.current === vocalRemoval.quality) && sameOutput))) return;
+    if (swap && (bridgeEndedRef.current || (bridgeInstrumentalRef.current === vocalRemoval.ready && (!vocalRemoval.ready || bridgeQualityRef.current === vocalRemoval.playing) && sameOutput))) return;
     // Another quality is being made: the version playing now stays until the new one can take over.
     if (swap && bridgeInstrumentalRef.current && vocalRemoval.enabled && !vocalRemoval.ready && currentSong.hasVocals !== false && sameOutput) return;
     const start = sameSong ? bridgeStartRef.current?.time ?? currentTimeRef.current : expectedPosition(playbackState, Date.now());
@@ -363,7 +363,7 @@ const Room = () => {
     }
     bridgeVideoIdRef.current = vid;
     bridgeInstrumentalRef.current = vocalRemoval.ready;
-    bridgeQualityRef.current = vocalRemoval.quality;
+    bridgeQualityRef.current = vocalRemoval.playing;
     bridgeModeRef.current = exclusiveArg;
     bridgeSoundRef.current = sound;
     bridgeEndedRef.current = null;
@@ -383,7 +383,7 @@ const Room = () => {
       setPitch(0);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bridgeOn, isReady, currentSong?.id, vocalRemoval.ready, vocalRemoval.hold, vocalRemoval.quality, audioBridge.exclusive, audioBridge.speakers, audioBridge.dolby, sharedSongId, currentSong?.hasVocals, replay]);
+  }, [bridgeOn, isReady, currentSong?.id, vocalRemoval.ready, vocalRemoval.hold, vocalRemoval.playing, audioBridge.exclusive, audioBridge.speakers, audioBridge.dolby, sharedSongId, currentSong?.hasVocals, replay]);
 
   // Removal is on but this song is heard with its vocals: the stage says why, without opening settings.
   const silentHold = bridgeOn && vocalRemoval.hold && !(bridgeStatus?.videoId === currentSong?.videoId && bridgeStatus?.timePos != null);

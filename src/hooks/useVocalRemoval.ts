@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Song } from '@/types/karaoke';
 import type { UseAudioBridge } from '@/hooks/useAudioBridge';
 import { bridge } from '@/lib/audioBridge';
-import { isVocalsPending, isVocalsReady, replyFor, VOCALS_HOLD_MS, vocalsLabel, vocalsNotice, vocalsPollDelay, wantedVideoIds, type VocalQuality, type VocalsEngine, type VocalsReply, type VocalsSong } from '@/lib/vocals';
+import { isVocalsPending, isVocalsReady, playingQuality, qualityToAsk, replyFor, VOCALS_HOLD_MS, vocalsLabel, vocalsNotice, vocalsPollDelay, wantedVideoIds, type VocalQuality, type VocalsEngine, type VocalsReply, type VocalsSong } from '@/lib/vocals';
 
 const QUALITY_KEY = 'kc:vocals:quality';
 
@@ -15,6 +15,8 @@ export interface UseVocalRemoval {
   setEnabled: (v: boolean) => void;
   quality: VocalQuality;
   setQuality: (q: VocalQuality) => void;
+  /** The level whose file is played; see `playingQuality`. */
+  playing: VocalQuality;
   /** The separation engine as the app last reported it. */
   engine: VocalsEngine | null;
   /** The current song as the app last reported it. */
@@ -30,7 +32,7 @@ export interface UseVocalRemoval {
 
 // Missing or unknown values fall back to the recommended level.
 function readQuality(): VocalQuality {
-  try { const v = localStorage.getItem(QUALITY_KEY); return v === 'fast' || v === 'best' ? v : 'high'; } catch { return 'high'; }
+  try { const v = localStorage.getItem(QUALITY_KEY); return v === 'fast' || v === 'best' || v === 'ultimate' ? v : 'high'; } catch { return 'high'; }
 }
 
 /** `getPlayhead` returns the position of the current song in seconds; work is done around it first. */
@@ -40,7 +42,8 @@ export function useVocalRemoval(bridgeState: UseAudioBridge, queue: Song[], inde
   const needsUpdate = connected && !features.exclusiveToggle && !exclusive;
   const enabled = supported && vocalsEnabled;
   const exclusiveToggle = features.exclusiveToggle;
-  const [quality, setQualityState] = useState<VocalQuality>(readQuality);
+  const [chosen, setQualityState] = useState<VocalQuality>(readQuality);
+  const quality = qualityToAsk(chosen, features.vocalQualities); // the choice is kept for an app that has it
   const [reply, setReply] = useState<VocalsReply | null>(null);
   const setQuality = useCallback((q: VocalQuality) => {
     setQualityState(q);
@@ -100,6 +103,7 @@ export function useVocalRemoval(bridgeState: UseAudioBridge, queue: Song[], inde
     setEnabled: setVocalsEnabled,
     quality,
     setQuality,
+    playing: playingQuality(quality, replyFor(quality, reply)),
     engine: reply?.engine ?? null,
     songState: (song && reply?.songs[song.videoId]) ?? null,
     ready: enabled && isVocalsReady(song, replyFor(quality, reply)),

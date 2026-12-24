@@ -5,17 +5,18 @@
 //! the instrumental. mpv plays that file while it is being filled, so a song becomes playable ("live") after its
 //! first segments. With the scout model (see dsp.rs) that is a fraction of a second after the song is opened, and the main
 //! model improves the file ahead of the playhead; Fast is the scout alone. `<id>.ok` is created once every segment is done ("ready"). Fast and Best songs live in
-//! `<id>.fast.wav` and `<id>.best.wav`; High keeps `<id>.wav`.
+//! `<id>.fast.wav`, `<id>.best.wav` and `<id>.ultimate.wav`; High keeps `<id>.wav`. Ultimate that cannot run here is
+//! made at Best instead, in Best's file.
 //!
 //! Lines on the child's stdin (JSON, one per line):
-//!   {"open":"<id>","run":n,"pcm":"..","wav":"..","at":secs,"quality":"fast|high|best"}   work on this song now; replaces the current one
+//!   {"open":"<id>","run":n,"pcm":"..","wav":"..","at":secs,"quality":"fast|high|best|ultimate"}   work on this song now; replaces the current one
 //!   {"at":secs}                                                the playhead moved
 //!   {"stop":true}                                              drop the current song
 //! and on its stdout (every song line carries the `run` of its open, so a stale one is told apart even when the
 //! same id was opened again):
 //!   {"run":n,"id":"..","done":d,"of":c,"end":secs,"from":secs,"to":secs}   progress; from/to = finished span around the playhead
 //!   {"run":n,"id":"..","ready":true}    all done, `.ok` written
-//!   {"run":n,"id":"..","error":".."}    this song failed; the child stays up
+//!   {"run":n,"id":"..","error":".."}    this song failed; the child stays up. `"model":true`: running a model failed
 //!   {"hello":true}                      the models are loaded and have answered a test chunk: the device works. On a
 //!                                       device that worked last time it comes before the main model is loaded
 //!   {"fatal":"..","runtime":bool}       the child cannot start on this device (runtime: nothing could load the runtime); it exits
@@ -54,8 +55,18 @@ const SCOUT_MODEL: ModelFile = ModelFile {
     sha256: "ce74ef3b6a6024ce44211a07be9cf8bc6d87728cc852a68ab34eb8e58cde9c8b",
     bytes: 66_759_214,
 };
+/// Ultimate's main model (becruily's mel-band-roformer-deux, CC BY-NC 4.0), downloaded when the level is first chosen.
+/// DirectML's graph fusion returns a wrong result for it, without an error.
+const ULTIMATE_MODEL: ModelFile = ModelFile {
+    name: "mel-deux-vocals-dml-v1.onnx",
+    url: "https://github.com/BossTheDev2209/karaoke-connect/releases/download/vocal-model-deux-v1/mel-deux-vocals-dml-v1.onnx",
+    sha256: "42c16fdcf5220fe98adda164e9826b8c37b7b2492e5e4c4a57be0c2e4c442ed0",
+    bytes: 264_489_812,
+};
 /// Both models take 6.0 GB of graphics memory, the main one 4.3, the scout 1.9: a card below this gets one of them.
 const BOTH_MODELS_VRAM: u64 = 7_500 << 20;
+/// Ultimate is its main model and the scout, never one of them: they take no more than the usual two.
+fn fits_ultimate(g: &gpu::Gpu) -> bool { g.vram >= BOTH_MODELS_VRAM }
 /// Songs the site may ask for at once; an app that predates this accepted 5.
 pub const MAX_IDS: usize = 20;
 const MAX_SECONDS: u64 = 15 * 60;
@@ -85,7 +96,8 @@ impl<F: FnMut(Vec<f32>) -> Result<Vec<f32>, String>> Models for F {
 }
 
 /// One song in the child: the separator and the file the finished segments are written to.
-struct Run { id: String, run: u64, sep: Separator, file: fs::File, ok: PathBuf, at: f64 }
+/// `model_failed`: the last error came from running a model, not from the song or the disk.
+struct Run { id: String, run: u64, sep: Separator, file: fs::File, ok: PathBuf, at: f64, model_failed: bool }
 
 impl Run {
     fn open(id: String, run: u64, pcm: &Path, wav: &Path, at: f64) -> Result<Self, String> { Self::open_at(id, run, pcm, wav, at, Quality::High, false) }
@@ -99,7 +111,7 @@ impl Run {
         let _ = fs::remove_file(&ok); // a stale marker must not claim this file is finished
         let sep = Separator::with_scout(mix, quality, scout);
         let file = open_wav(wav, sep.mix()).map_err(|e| e.to_string())?;
-        Ok(Self { id, run, sep, file, ok, at })
+        Ok(Self { id, run, sep, file, ok, at, model_failed: false })
     }
 
     fn job(&self, main_ready: bool) -> Job { self.sep.next_job(self.sep.segment_at(self.at), main_ready) }
@@ -108,7 +120,7 @@ impl Run {
     fn step(&mut self, models: &mut impl Models) -> Result<bool, String> {
         let main_ready = models.main_ready()?;
         let Job::Run(net, c) = self.job(main_ready) else { return Ok(self.job(main_ready) == Job::Done) };
-        self.sep.run_net(net, c, |spec| models.run(net, spec))?;
+        self.sep.run_net(net, c, |spec| models.run(net, spec)).inspect_err(|_| self.model_failed = true)?;
         // the finished segments, and their neighbours, whose edge no longer needs a fade
         let touched = self.sep.touched(net, c);
         if let (Some(first), Some(last)) = (touched.first(), touched.last()) {
@@ -170,7 +182,7 @@ pub fn serve(input: impl BufRead + Send + 'static, out: &mut impl Write, mut mod
             let sent = match r.step(&mut models) {
                 Ok(false) => emit(out, r.progress()),
                 Ok(true) => { cur = None; emit(out, json!({ "run": run, "id": id, "ready": true })) }
-                Err(e) => { cur = None; emit(out, json!({ "run": run, "id": id, "error": e })) }
+                Err(e) => { let model = r.model_failed; cur = None; emit(out, json!({ "run": run, "id": id, "error": e, "model": model })) }
             };
             if !sent { return; }
             continue;
@@ -217,6 +229,7 @@ type Session = ort::session::Session;
 /// Loads a model and proves it. `device` None is the old behaviour: DirectML picks the card.
 fn load_model(env: &ort::environment::Environment, net: Net, model: &str, device: Option<&Device>) -> Result<Session, String> {
     use ort::ep;
+    let ultimate = is_ultimate(model);
     let load = || -> ort::Result<Session> {
         let mut b = Session::builder(env)?
             .with_memory_pattern(false)? // DirectML needs both of these
@@ -225,20 +238,24 @@ fn load_model(env: &ort::environment::Environment, net: Net, model: &str, device
             b = b.with_intra_threads(4)?; // measured best on the processor
         } else {
             let mut dml = ep::DirectML::default();
-            if let Some(Device::Gpu { index, safe }) = device {
+            if let Some(Device::Gpu { index, .. }) = device {
                 dml = dml.with_device_id(*index as i32);
-                // some drivers get the fused graph wrong
-                if *safe { b = b.with_config_entry("ep.dml.disable_graph_fusion", "1")?; }
             }
+            if fusion_off(model, device) { b = b.with_config_entry("ep.dml.disable_graph_fusion", "1")?; }
             // no CPU fallback: it runs at a tenth of realtime
             b = b.with_execution_providers([dml.build().error_on_failure()])?;
         }
         Ok(b.commit_from_file(model)?)
     };
     let mut session = load().map_err(|e| e.to_string())?;
-    prove(net, &mut |spec| infer(&mut session, net, spec))?;
+    prove(net, ultimate, &mut |spec| infer(&mut session, net, spec))?;
     Ok(session)
 }
+
+fn is_ultimate(model: &str) -> bool { Path::new(model).file_name().is_some_and(|n| n == ULTIMATE_MODEL.name) }
+
+/// Some drivers get the fused graph wrong (safe mode); every one gets Ultimate's wrong.
+fn fusion_off(model: &str, device: Option<&Device>) -> bool { is_ultimate(model) || matches!(device, Some(Device::Gpu { safe: true, .. })) }
 
 fn infer(session: &mut Session, net: Net, spec: Vec<f32>) -> Result<Vec<f32>, String> {
     let input = ort::value::Tensor::from_array((net.dims(), spec)).map_err(|e| e.to_string())?;
@@ -275,9 +292,14 @@ impl Models for Loaded {
 }
 
 /// One chunk of quiet noise through the model: a driver that loads it but computes garbage or crashes is found here, not mid-song.
-fn prove(net: Net, model: &mut impl FnMut(Vec<f32>) -> Result<Vec<f32>, String>) -> Result<(), String> {
+/// `half_silent`: the second half is digital silence, which half precision can turn into NaN.
+fn prove(net: Net, half_silent: bool, model: &mut impl FnMut(Vec<f32>) -> Result<Vec<f32>, String>) -> Result<(), String> {
     let mut x = 12345u32;
-    let noise = (0..net.spec_len()).map(|_| { x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); ((x >> 8) as f32 / 16_777_216.0 - 0.5) * 0.02 }).collect();
+    let mut noise: Vec<f32> = (0..net.spec_len()).map(|_| { x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); ((x >> 8) as f32 / 16_777_216.0 - 0.5) * 0.02 }).collect();
+    if half_silent {
+        let [_, rows, frames, _] = net.dims(); // the main model's layout
+        for row in 0..rows { noise[(row * frames + frames / 2) * 2..(row + 1) * frames * 2].fill(0.0); }
+    }
     let out = model(noise)?;
     if out.len() != net.spec_len() || !out.iter().all(|v| v.is_finite()) { return Err("the device returned garbage instead of a result".into()); }
     Ok(())
@@ -553,6 +575,11 @@ async fn hello(link: &mut Link, wait: Duration) -> Result<(), (String, bool)> {
 /// `careful`: a child died, so nothing is taken from last time and every model is proved before the device counts as working.
 async fn find_engine(be: Arc<dyn Backend>, skip: Vec<String>, q: Quality, careful: bool, t: Timing) -> Result<Spawned, SpawnError> {
     let mut tried = vec![];
+    let ultimate = q == Quality::Ultimate;
+    // asked before the download, which would be for nothing
+    if ultimate && !be.gpus().iter().any(fits_ultimate) {
+        return Err(SpawnError { error: "no graphics card with enough memory".into(), tried });
+    }
     let models = be.models(q).await.map_err(|error| SpawnError { error, tried: vec![] })?;
     let gpus = be.gpus();
     let last_good = be.last_good();
@@ -561,8 +588,12 @@ async fn find_engine(be: Arc<dyn Backend>, skip: Vec<String>, q: Quality, carefu
         let (slow, wait) = (device == Device::Cpu, if device == Device::Cpu { t.hello_cpu } else { t.hello });
         let card = match &device { Device::Gpu { index, .. } => gpus.iter().find(|g| g.index == *index), Device::Cpu => None };
         let vram = card.map_or(0, |g| g.vram);
+        if ultimate && !card.is_some_and(fits_ultimate) { continue; } // never the processor
+        // Ultimate's model loads the same in both modes: one try per card, in the mode that card is known to need
+        if ultimate && matches!((&device, card, &last_good), (Device::Gpu { safe, .. }, Some(g), last) if *safe != last.as_ref().is_some_and(|(n, s)| *n == g.name && *s)) { continue; }
         let proven = !careful && matches!((&device, card, &last_good), (Device::Gpu { safe, .. }, Some(g), Some((name, s))) if g.name == *name && s == safe);
-        let sets: &[Set] = if models.scout.is_none() { &[Set::Main] }
+        let sets: &[Set] = if ultimate { if proven { &[Set::Early] } else { &[Set::Both] } } // both models or none
+            else if models.scout.is_none() { &[Set::Main] }
             else if q == Quality::Fast || models.main.is_none() { &[Set::Scout] }
             else if device != Device::Cpu && vram < BOTH_MODELS_VRAM { &[Set::Main] }
             else if proven { &[Set::Early, Set::Main] }
@@ -581,7 +612,8 @@ async fn find_engine(be: Arc<dyn Backend>, skip: Vec<String>, q: Quality, carefu
             match result {
                 Ok(link) => {
                     // only the strongest card: it can fail once because a game filled its memory, and a weaker stand-in must not stick
-                    if let (Device::Gpu { index, safe }, Some(best)) = (&device, gpus.iter().rev().max_by_key(|g| g.vram)) {
+                    // Ultimate says nothing about safe mode: its model has fusion off either way
+                    if let (false, Device::Gpu { index, safe }, Some(best)) = (ultimate, &device, gpus.iter().rev().max_by_key(|g| g.vram)) {
                         if *index == best.index { be.remember(&best.name, *safe); }
                     }
                     let only_for = (models.scout.is_some() && matches!(set, Set::Main | Set::Scout)).then_some(q == Quality::Fast);
@@ -647,11 +679,18 @@ struct State {
     /// Vocal removal is switched on: the child starts with the app and stays up. Saved in `settings.json`.
     enabled: bool,
     quality: Quality,
+    /// Ultimate did not work: Best is made instead until the level is chosen again or removal is switched off and on.
+    fallback: bool,
     /// Counts the times it was switched on, so a failed start is tried again after off and on.
     epoch: u64,
     /// Switched off just now: the child goes at once, not after the idle time.
     release: bool,
     engine: Engine,
+}
+
+impl State {
+    /// The level the songs are made at.
+    fn level(&self) -> Quality { if self.fallback && self.quality == Quality::Ultimate { Quality::Best } else { self.quality } }
 }
 
 struct Shared { st: Mutex<State>, wake: Notify }
@@ -683,7 +722,7 @@ impl Vocals {
     }
 
     /// What `/health` adds. An app without it takes at most 5 songs and has one quality.
-    pub fn features() -> Value { json!({ "vocalsMax": MAX_IDS, "vocalQualities": ["fast", "high", "best"] }) }
+    pub fn features() -> Value { features_for(&gpu::list()) }
 
     /// At launch: when vocal removal is on, the model loads (and downloads, the first time) before anyone asks for a song.
     /// Needs a tokio runtime.
@@ -718,22 +757,22 @@ impl Vocals {
         let enabled = match &body["enabled"] { Value::Null => None, Value::Bool(b) => Some(*b), _ => return Err("enabled must be true or false".into()) };
         let quality = match &body["quality"] {
             Value::Null => None,
-            v => Some(v.as_str().and_then(Quality::parse).ok_or("quality must be fast, high or best")?),
+            v => Some(v.as_str().and_then(Quality::parse).ok_or("quality must be fast, high, best or ultimate")?),
         };
 
         let mut s = self.shared.st.lock().unwrap();
         let before = (s.enabled, s.quality);
         if let Some(e) = enabled.filter(|e| *e != s.enabled) {
             s.enabled = e;
-            if e { s.epoch += 1; s.release = false; } else { s.release = true; }
+            if e { s.epoch += 1; s.release = false; s.fallback = false; } else { s.release = true; }
         }
         if let Some(q) = quality.filter(|q| *q != s.quality) { // another level is another file: nothing known about the old one counts
-            s.quality = q;
+            (s.quality, s.fallback) = (q, false);
             (s.live.clear(), s.progress.clear(), s.failed.clear());
         }
         if (s.enabled, s.quality) != before { self.save(&s); }
         let ids = if enabled == Some(false) { vec![] } else { ids }; // switched off: nothing is wanted
-        let q = s.quality;
+        let q = s.level();
         if !ids.is_empty() { s.release = false; }
         s.failed.retain(|id, _| ids.contains(id)); // asking again later retries
         s.progress.retain(|id, _| ids.contains(id));
@@ -756,16 +795,18 @@ impl Vocals {
                 else { json!({ "state": "queued" }) };
             (id.clone(), v)
         }).collect();
-        let engine = s.engine.json();
+        let mut engine = s.engine.json();
+        if q != s.quality { engine["fallback"] = json!(true); }
+        let chosen = s.quality;
         drop(s);
         self.shared.wake.notify_one(); // after the state is in place, so the worker cannot miss it
         // null once nothing is left to download, and when the engine runs without the scout because it could not be fetched
-        let need: &[&ModelFile] = if q == Quality::Fast { &[&SCOUT_MODEL] } else { &[&SCOUT_MODEL, &MAIN_MODEL] };
+        let need: &[&ModelFile] = match q { Quality::Fast => &[&SCOUT_MODEL], Quality::Ultimate => &[&SCOUT_MODEL, &ULTIMATE_MODEL], _ => &[&SCOUT_MODEL, &MAIN_MODEL] };
         let model = if engine["state"] == "ready" || need.iter().all(|m| self.dir.join(m.name).is_file()) { Value::Null } else {
             let got = |m: &ModelFile| if self.dir.join(m.name).is_file() { m.bytes } else { fs::metadata(self.dir.join(m.name).with_extension("part")).map_or(0, |f| f.len()) };
             json!(need.iter().map(|m| got(m)).sum::<u64>() as f64 / need.iter().map(|m| m.bytes).sum::<u64>() as f64)
         };
-        Ok(json!({ "songs": songs, "modelProgress": model, "quality": q.name(), "engine": engine }))
+        Ok(json!({ "songs": songs, "modelProgress": model, "quality": chosen.name(), "engine": engine }))
     }
 
     /// For the player: the instrumental of `id` if it can be played now: finished (at this level or a better one) or live.
@@ -774,8 +815,8 @@ impl Vocals {
         move |id| {
             if !valid_video_id(id) { return None; }
             let s = shared.st.lock().unwrap();
-            let f = wav(&dir, id, s.quality);
-            ready_file(&dir, id, s.quality).or_else(|| (f.is_file() && s.live.contains(id)).then_some(f))
+            let f = wav(&dir, id, s.level());
+            ready_file(&dir, id, s.level()).or_else(|| (f.is_file() && s.live.contains(id)).then_some(f))
         }
     }
 
@@ -797,7 +838,7 @@ fn wav(dir: &Path, id: &str, q: Quality) -> PathBuf {
 fn own_ready(dir: &Path, id: &str, q: Quality) -> bool { wav(dir, id, q).is_file() && wav(dir, id, q).with_extension("ok").is_file() }
 /// A finished file at this level or a better one: Best answers a request for Fast or High, never the other way round.
 fn ready_file(dir: &Path, id: &str, q: Quality) -> Option<PathBuf> {
-    [Quality::Best, Quality::High, Quality::Fast].into_iter().filter(|b| *b >= q).find(|b| own_ready(dir, id, *b)).map(|b| wav(dir, id, b))
+    [Quality::Ultimate, Quality::Best, Quality::High, Quality::Fast].into_iter().filter(|b| *b >= q).find(|b| own_ready(dir, id, *b)).map(|b| wav(dir, id, b))
 }
 fn ready(dir: &Path, id: &str, q: Quality) -> bool { ready_file(dir, id, q).is_some() }
 
@@ -838,6 +879,8 @@ struct Worker {
     slow: bool,
     /// See `Spawned`.
     only_for: Option<bool>,
+    /// `child`, or the one being started, is for Ultimate's main model.
+    ultimate: bool,
     /// A child died: the next start trusts nothing from last time.
     careful: bool,
     /// Devices that died twice on one song: not tried again.
@@ -848,7 +891,7 @@ struct Worker {
 
 impl Worker {
     fn new(sh: Arc<Shared>, be: Arc<dyn Backend>, dir: PathBuf, t: Timing) -> Self {
-        Self { sh, be, dir, t, child: None, spawning: None, cur: None, ahead: None, count: 0, idle_since: None, device: None, slow: false, only_for: None, careful: false, bad: vec![], warm_failed: None }
+        Self { sh, be, dir, t, child: None, spawning: None, cur: None, ahead: None, count: 0, idle_since: None, device: None, slow: false, only_for: None, ultimate: false, careful: false, bad: vec![], warm_failed: None }
     }
 
     async fn run(mut self) {
@@ -892,7 +935,7 @@ impl Worker {
 
     /// Makes the current song the wanted one, and tells the child what it must know.
     async fn reconcile(&mut self) {
-        let (q, enabled, release, epoch) = { let s = self.sh.st.lock().unwrap(); (s.quality, s.enabled, s.release, s.epoch) };
+        let (q, enabled, release, epoch) = { let s = self.sh.st.lock().unwrap(); (s.level(), s.enabled, s.release, s.epoch) };
         // a passing failure has had its wait: the song is pending again
         self.sh.st.lock().unwrap().failed.retain(|_, f| f.retry.map_or(true, |t| t > Instant::now()));
         // finished, but the child's last line has not arrived yet: close the song the normal way
@@ -903,8 +946,11 @@ impl Worker {
         // the level was changed: what runs is for the old one
         if self.cur.as_ref().is_some_and(|c| c.q != q) { self.abandon().await; }
         if self.ahead.as_ref().is_some_and(|a| a.q != q) { self.drop_ahead().await; }
-        // a child with the one model the other levels do not use
-        if self.child.is_some() && self.only_for.is_some_and(|fast| fast != (q == Quality::Fast)) {
+        // a search (or download) for the other main model would be waited for in vain
+        let other = self.ultimate != (q == Quality::Ultimate);
+        if other && self.spawning.take().is_some() { self.set_engine(|e| *e = Engine::default()); }
+        // a child with the one model the other levels do not use, or with the other main model (Fast uses neither)
+        if self.child.is_some() && (self.only_for.is_some_and(|fast| fast != (q == Quality::Fast)) || (other && q != Quality::Fast)) {
             self.abandon().await;
             if let Some(l) = self.child.take() { l.kill().await; }
         }
@@ -923,6 +969,7 @@ impl Worker {
         if want.is_none() && release && self.spawning.take().is_some() { self.set_engine(|e| *e = Engine::default()); }
         if (want.is_some() || (enabled && self.warm_failed != Some(epoch))) && self.child.is_none() && self.spawning.is_none() {
             self.set_engine(|e| *e = Engine { state: EngineState::Starting, ..Default::default() });
+            self.ultimate = q == Quality::Ultimate;
             self.spawning = Some(Box::pin(find_engine(self.be.clone(), self.bad.clone(), q, self.careful, self.t)));
         }
         if let (Some((_, at)), Some(c), Some(l)) = (&want, self.cur.as_mut(), self.child.as_ref()) {
@@ -991,6 +1038,7 @@ impl Worker {
                 (self.device, self.slow, self.only_for, self.careful) = (Some(sp.device.clone()), sp.slow, sp.only_for, false);
                 self.set_engine(|e| *e = Engine { state: EngineState::Ready, device: Some(sp.device), slow: sp.slow, error: None, tried: sp.tried });
             }
+            Err(e) if self.on_ultimate() => self.fall_back(&e.error).await,
             Err(e) => {
                 eprintln!("[vocals] {}", e.error);
                 let epoch = {
@@ -1007,8 +1055,25 @@ impl Worker {
         }
     }
 
+    /// The work at hand is Ultimate's: what goes wrong with it is answered by Best.
+    fn on_ultimate(&self) -> bool { self.ultimate && self.sh.st.lock().unwrap().level() == Quality::Ultimate }
+
+    /// Ultimate could not be fetched, loaded or run: the child goes, and the same songs are made again at Best.
+    async fn fall_back(&mut self, why: &str) {
+        self.be.log(&format!("{} | Ultimate failed, using Best: {}", stamp(), why.replace(['\r', '\n'], " ")));
+        self.abandon().await;
+        self.drop_ahead().await;
+        if let Some(l) = self.child.take() { l.kill().await; }
+        let mut s = self.sh.st.lock().unwrap();
+        s.fallback = true;
+        s.engine = Engine::default();
+        s.live.clear();
+        s.progress.clear();
+    }
+
     async fn line(&mut self, v: Value) {
         if let Some(m) = v["fatal"].as_str() { // it exits by itself, and would fail the same way again
+            if self.on_ultimate() { return self.fall_back(m).await; }
             if let Some(l) = self.child.take() { l.kill().await; }
             self.set_engine(|e| e.state = EngineState::Off);
             return self.fail(Failure::fixed(m)).await;
@@ -1016,7 +1081,11 @@ impl Worker {
         let Some(c) = self.cur.as_mut().filter(|c| v["run"] == c.run) else { return }; // not about this open: stale
         c.last = Instant::now();
         // after either, the child has dropped the song itself
-        if let Some(e) = v["error"].as_str() { c.run = 0; return self.fail(Failure::fixed(e)).await; }
+        if let Some(e) = v["error"].as_str() {
+            c.run = 0;
+            if v["model"] == true && self.on_ultimate() { return self.fall_back(e).await; } // out of graphics memory ends up here
+            return self.fail(Failure::fixed(e)).await;
+        }
         if v["ready"] == true { c.run = 0; return self.complete().await; }
         let (done, of) = (v["done"].as_f64().unwrap_or(0.0), v["of"].as_f64().unwrap_or(1.0).max(1.0));
         let (end, at) = (v["end"].as_f64().unwrap_or(0.0), c.at);
@@ -1036,6 +1105,7 @@ impl Worker {
     async fn child_lost(&mut self, msg: String) {
         if let Some(l) = self.child.take() { l.kill().await; }
         self.careful = true;
+        if self.on_ultimate() { return self.fall_back(&msg).await; }
         self.set_engine(|e| e.state = EngineState::Off);
         let Some(c) = self.cur.as_mut() else {
             self.warm_failed = Some(self.sh.st.lock().unwrap().epoch); // nothing to do for it: no restart loop
@@ -1106,10 +1176,22 @@ impl Worker {
 
 async fn remove_file(p: PathBuf) { let _ = tokio::task::spawn_blocking(move || fs::remove_file(p)).await; }
 
+/// What `/health` says about vocal removal on a PC with these cards.
+fn features_for(gpus: &[gpu::Gpu]) -> Value {
+    let mut levels = vec!["fast", "high", "best"];
+    if gpus.iter().any(fits_ultimate) { levels.push("ultimate"); }
+    json!({ "vocalsMax": MAX_IDS, "vocalQualities": levels })
+}
+
 /// The scout is optional: when it cannot be fetched the main model does all the work, as it did before there was a scout.
 async fn ensure_models(dir: &Path, q: Quality) -> Result<ModelPaths, String> {
     let scout = ensure_model(dir, &SCOUT_MODEL).await.map_err(|e| eprintln!("[vocals] scout: {e}")).ok();
-    let main = if q == Quality::Fast && scout.is_some() { Some(dir.join(MAIN_MODEL.name)).filter(|p| p.is_file()) } else { Some(ensure_model(dir, &MAIN_MODEL).await?) };
+    let main = match q {
+        Quality::Fast if scout.is_some() => Some(dir.join(MAIN_MODEL.name)).filter(|p| p.is_file()),
+        Quality::Ultimate if scout.is_none() => return Err("the fast model, which Ultimate needs too, could not be downloaded".into()),
+        Quality::Ultimate => Some(ensure_model(dir, &ULTIMATE_MODEL).await?),
+        _ => Some(ensure_model(dir, &MAIN_MODEL).await?),
+    };
     Ok(ModelPaths { main, scout })
 }
 
@@ -1224,7 +1306,7 @@ fn evict(dir: &Path, keep: &[PathBuf], max: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dsp::{Quality, Separator};
+    use crate::{dsp::{Quality, Separator}, video::Clips};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
     use tokio::sync::Semaphore;
 
@@ -1956,12 +2038,12 @@ mod tests {
 
     #[test]
     fn a_device_is_proved_with_a_chunk_of_noise() {
-        assert!(prove(Net::Main, &mut |s: Vec<f32>| Ok(s)).is_ok());
-        assert!(prove(Net::Main, &mut |s: Vec<f32>| Ok(vec![f32::NAN; s.len()])).is_err());
-        assert!(prove(Net::Main, &mut |_: Vec<f32>| Ok(vec![0.0; 10])).is_err());
-        assert_eq!(prove(Net::Main, &mut |_: Vec<f32>| Err("device lost".into())), Err("device lost".into()));
+        assert!(prove(Net::Main, false, &mut |s: Vec<f32>| Ok(s)).is_ok());
+        assert!(prove(Net::Main, false, &mut |s: Vec<f32>| Ok(vec![f32::NAN; s.len()])).is_err());
+        assert!(prove(Net::Main, false, &mut |_: Vec<f32>| Ok(vec![0.0; 10])).is_err());
+        assert_eq!(prove(Net::Main, false, &mut |_: Vec<f32>| Err("device lost".into())), Err("device lost".into()));
         let mut seen = 0;
-        prove(Net::Main, &mut |s: Vec<f32>| { seen = s.len(); assert!(s.iter().any(|v| *v != 0.0)); Ok(s) }).unwrap();
+        prove(Net::Main, false, &mut |s: Vec<f32>| { seen = s.len(); assert!(s.iter().any(|v| *v != 0.0)); Ok(s) }).unwrap();
         assert_eq!(seen, dsp::SPEC_LEN);
     }
 
@@ -2133,7 +2215,7 @@ mod tests {
         let ids: Vec<String> = (0..21).map(|i| format!("song{i:07}")).collect();
         assert!(h.v.handle(&json!({ "videoIds": &ids[..20] })).is_ok());
         assert!(h.v.handle(&json!({ "videoIds": &ids })).is_err());
-        assert_eq!(Vocals::features(), json!({ "vocalsMax": 20, "vocalQualities": ["fast", "high", "best"] }));
+        assert_eq!(features_for(&[]), json!({ "vocalsMax": 20, "vocalQualities": ["fast", "high", "best"] }));
         h.v.shutdown().await;
     }
 
@@ -2470,5 +2552,217 @@ mod tests {
         assert!(v.playable_fn()(id).is_some());
         v.shutdown().await;
         assert!(live_at.is_some() && ready_at.is_some());
+    }
+
+    // ---- Ultimate ----
+
+    fn card(mb: u64) -> gpu::Gpu { gpu::Gpu { index: 0, name: "Test Card".into(), vram: mb << 20 } }
+
+    /// Switched to Ultimate on a card with `mb` of memory, with the scout there.
+    fn ultimate(mb: u64) -> H {
+        let h = harness();
+        *h.f.gpus.lock().unwrap() = vec![card(mb)];
+        h.f.scout.store(true, SeqCst);
+        h.permits(20);
+        h.v.handle(&json!({ "videoIds": [A], "quality": "ultimate" })).unwrap();
+        h
+    }
+
+    #[test]
+    fn ultimate_is_offered_only_with_enough_graphics_memory() {
+        let levels = |mb| features_for(&[card(512), card(mb)])["vocalQualities"].clone();
+        assert_eq!(levels(6_144), json!(["fast", "high", "best"]));
+        assert_eq!(levels(7_949), json!(["fast", "high", "best", "ultimate"])); // what DXGI reports for an 8 GB card is a little under 8 GB
+    }
+
+    #[tokio::test]
+    async fn each_level_gets_its_own_model() {
+        let d = tmp();
+        for m in [&MAIN_MODEL, &SCOUT_MODEL, &ULTIMATE_MODEL] { fs::write(d.join(m.name), b"x").unwrap(); } // no download
+        for (q, name) in [(Quality::High, MAIN_MODEL.name), (Quality::Best, MAIN_MODEL.name), (Quality::Ultimate, ULTIMATE_MODEL.name)] {
+            let m = ensure_models(&d, q).await.unwrap();
+            assert_eq!((m.main, m.scout), (Some(d.join(name)), Some(d.join(SCOUT_MODEL.name))), "{q:?}");
+        }
+    }
+
+    #[test]
+    fn graph_fusion_is_off_for_the_ultimate_model_on_every_card() {
+        let (deux, main) = (Path::new("m").join(ULTIMATE_MODEL.name), Path::new("m").join(MAIN_MODEL.name));
+        let card = |safe| Some(Device::Gpu { index: 0, safe });
+        for d in [None, card(false), card(true)] { assert!(fusion_off(deux.to_str().unwrap(), d.as_ref())); }
+        assert!(!fusion_off(main.to_str().unwrap(), card(false).as_ref()) && fusion_off(main.to_str().unwrap(), card(true).as_ref()));
+    }
+
+    #[test]
+    fn a_model_that_turns_silence_into_nan_is_not_proven() {
+        // NaN throughout once a long run of silence goes in; a lone zero in the noise is not one
+        let nan_on_silence = &mut |s: Vec<f32>| Ok(if s.windows(100).any(|w| w.iter().all(|v| *v == 0.0)) { vec![f32::NAN; s.len()] } else { s });
+        assert!(prove(Net::Main, false, nan_on_silence).is_ok());
+        assert!(prove(Net::Main, true, nan_on_silence).is_err());
+        assert!(prove(Net::Main, true, &mut |s: Vec<f32>| Ok(s)).is_ok());
+    }
+
+    #[test]
+    fn a_better_levels_file_answers_a_lower_level_never_the_reverse() {
+        let d = tmp();
+        let all = [Quality::Fast, Quality::High, Quality::Best, Quality::Ultimate];
+        assert_eq!(wav(&d, A, Quality::Ultimate), d.join(format!("{A}.ultimate.wav")));
+        for have in all {
+            let f = wav(&d, A, have);
+            fs::write(&f, b"x").unwrap();
+            fs::write(f.with_extension("ok"), b"").unwrap();
+            for want in all { assert_eq!(ready_file(&d, A, want), (have >= want).then(|| f.clone()), "{have:?} for {want:?}"); }
+            fs::remove_file(f.with_extension("ok")).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn ultimate_that_fails_mid_song_is_made_at_best_in_bests_file() {
+        let h = ultimate(12_282);
+        let first = h.cmd(0).await;
+        assert_eq!(first["quality"], "ultimate");
+        assert!(first["wav"].as_str().unwrap().ends_with(".ultimate.wav"));
+        assert_eq!(h.poll(&[A], None)["engine"]["fallback"], Value::Null);
+        h.say(0, json!({ "run": first["run"], "id": A, "error": "not enough memory", "model": true }));
+        let second = h.cmd(1).await; // a new child: the old one holds the other model
+        assert_eq!(second["quality"], "best");
+        assert!(second["wav"].as_str().unwrap().ends_with(".best.wav"));
+        assert!(h.gone(0));
+        let r = h.poll(&[A], None);
+        assert_eq!((&r["quality"], &r["engine"]["fallback"]), (&json!("ultimate"), &json!(true))); // still the chosen level
+        assert_ne!(r["songs"][A]["state"], "failed");
+        assert!(h.f.log.lock().unwrap().iter().any(|l| l.contains("Ultimate failed, using Best: not enough memory")));
+        // choosing the level again tries it again
+        h.v.handle(&json!({ "videoIds": [A], "quality": "best" })).unwrap();
+        h.v.handle(&json!({ "videoIds": [A], "quality": "ultimate" })).unwrap();
+        assert_eq!(h.cmd(2).await["quality"], "ultimate");
+        h.v.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn ultimate_that_cannot_load_or_crashes_falls_back_to_best() {
+        for first in [First::Fatal("out of memory".into()), First::Exit("crashed".into())] {
+            let h = harness();
+            *h.f.gpus.lock().unwrap() = vec![card(12_282)];
+            h.f.scout.store(true, SeqCst);
+            h.f.script.lock().unwrap().push_back(first);
+            h.permits(20);
+            h.v.handle(&json!({ "videoIds": [A], "quality": "ultimate" })).unwrap();
+            assert_eq!(h.cmd(1).await["quality"], "best");
+            assert_eq!(*h.f.launched.lock().unwrap(), ["gpu:0", "gpu:0"]); // no safe mode, never the processor
+            h.v.shutdown().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_fault_of_the_song_fails_that_song_and_leaves_ultimate_on() {
+        let h = ultimate(12_282);
+        h.v.handle(&json!({ "videoIds": [A, B] })).unwrap();
+        let first = h.cmd(0).await;
+        h.say(0, json!({ "run": first["run"], "id": A, "error": "the song has no audio" }));
+        let second = h.cmd(0).await; // the same child goes on
+        assert_eq!((second["open"].as_str(), second["quality"].as_str()), (Some(B), Some("ultimate")));
+        let r = h.poll(&[A, B], None);
+        assert_eq!((&r["songs"][A]["state"], &r["engine"]["fallback"]), (&json!("failed"), &Value::Null));
+        h.v.shutdown().await;
+    }
+
+    #[test]
+    fn the_child_says_when_the_model_is_what_failed() {
+        let (d, mix) = (tmp(), song(1.0));
+        let c = {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let out = Sink::default();
+            let mut o = out.clone();
+            let thread = std::thread::spawn(move || serve(std::io::BufReader::new(Pipe(rx, vec![])), &mut o, |_: Vec<f32>| Err("not enough memory".into())));
+            Served { stdin: Some(tx), out, thread }
+        };
+        c.send(open(A, 1, &d.join("missing.pcm"), &d.join("a.wav"), 0.0));
+        c.send(open(B, 2, &write_pcm(&d, "b.pcm", &mix), &d.join("b.wav"), 0.0));
+        let l = c.until("both errors", |l| l.iter().filter(|v| v["error"].is_string()).count() == 2);
+        let model: Vec<bool> = l.iter().filter(|v| v["error"].is_string()).map(|v| v["model"] == true).collect();
+        assert_eq!(model, [false, true]);
+        c.end();
+    }
+
+    #[tokio::test]
+    async fn ultimate_keeps_a_cards_remembered_mode_and_never_writes_it() {
+        for (remembered, launched) in [(None, "gpu:0"), (Some(("Test Card".to_string(), true)), "gpu:0:safe")] {
+            let h = harness();
+            *h.f.gpus.lock().unwrap() = vec![card(12_282)];
+            *h.f.remembered.lock().unwrap() = remembered.clone();
+            h.f.scout.store(true, SeqCst);
+            h.permits(20);
+            h.v.handle(&json!({ "videoIds": [A], "quality": "ultimate" })).unwrap();
+            assert_eq!(h.cmd(0).await["quality"], "ultimate");
+            assert_eq!(*h.f.launched.lock().unwrap(), [launched]);
+            assert_eq!(*h.f.remembered.lock().unwrap(), remembered);
+            h.v.shutdown().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_card_with_too_little_memory_runs_best_instead() {
+        let h = ultimate(6_144);
+        assert_eq!(h.cmd(0).await["quality"], "best");
+        assert_eq!(h.children(), 1);
+        h.v.shutdown().await;
+    }
+
+    /// The parent and the real child on the real card; only the decode is replaced by a local file.
+    struct Local { real: Real, song: PathBuf }
+    impl Backend for Local {
+        fn decode(&self, _: String, pcm: PathBuf, _: Arc<Notify>) -> Fut<Result<(), Failure>> {
+            let r = fs::copy(&self.song, pcm).map(|_| ()).map_err(|e| Failure::fixed(e.to_string()));
+            Box::pin(async move { r })
+        }
+        fn models(&self, q: Quality) -> Fut<Result<ModelPaths, String>> { self.real.models(q) }
+        fn gpus(&self) -> Vec<gpu::Gpu> { self.real.gpus() }
+        fn last_good(&self) -> Option<(String, bool)> { self.real.last_good() }
+        fn remember(&self, name: &str, safe: bool) { self.real.remember(name, safe) }
+        fn launch(&self, m: &ModelPaths, set: Set, d: &Device) -> Result<Link, String> { self.real.launch(m, set, d) }
+        fn log(&self, line: &str) { println!("{line}"); }
+    }
+
+    /// `KC_VOCALS_EXE` the built app, `KC_VOCALS_DIR` a folder of its own holding the three models, `KC_VOCALS_SONG`
+    /// 44.1 kHz stereo float PCM. Run with `--ignored --nocapture`.
+    #[tokio::test]
+    #[ignore = "needs the models and a graphics card"]
+    async fn real_ultimate_switching_in_the_middle_of_a_song() {
+        let var = |k: &str| PathBuf::from(std::env::var_os(k).unwrap_or_else(|| panic!("set {k}")));
+        let (dir, song) = (var("KC_VOCALS_DIR"), var("KC_VOCALS_SONG"));
+        for (p, _) in files(&dir, &["wav", "ok", "pcm"]) { let _ = fs::remove_file(p); }
+        let real = Real { dir: dir.clone(), mpv: PathBuf::new(), ytdlp: PathBuf::new(), clips: Arc::new(Clips::new(PathBuf::new(), logger(dir.clone()), None)) };
+        let s = Duration::from_secs;
+        let timing = Timing { chunk: s(90), chunk_cpu: s(600), idle: s(60), hello: s(120), hello_cpu: s(300) };
+        let v = Vocals::with_backend(dir.clone(), Arc::new(Local { real, song }), timing);
+        let start = Instant::now();
+        // asks as the site does until the song reaches one of `states`
+        let until = |quality: &'static str, states: &'static [&'static str]| {
+            let v = &v;
+            async move {
+                let asked = Instant::now();
+                loop {
+                    let r = v.handle(&json!({ "videoIds": [A], "at": 100.0, "enabled": true, "quality": quality })).unwrap();
+                    let state = r["songs"][A]["state"].as_str().unwrap().to_string();
+                    assert!(state != "failed" && r["engine"]["fallback"].is_null(), "{r}");
+                    if states.contains(&state.as_str()) {
+                        println!("[{:6.1}s] {quality}: {state} after {:.1}s ({})", start.elapsed().as_secs_f32(), asked.elapsed().as_secs_f32(), r["engine"]["device"]);
+                        return;
+                    }
+                    assert!(asked.elapsed() < s(600), "{quality}: {r}");
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            }
+        };
+        until("best", &["live", "ready"]).await;
+        until("ultimate", &["live", "ready"]).await; // switched in the middle: cold, the other model
+        until("best", &["live", "ready"]).await; // and back
+        until("best", &["ready"]).await;
+        until("ultimate", &["live", "ready"]).await; // Best's file does not answer for Ultimate
+        until("ultimate", &["ready"]).await; // the whole song, engine warm
+        until("best", &["ready"]).await; // Ultimate's and Best's files are both there: at once
+        assert!(wav(&dir, A, Quality::Ultimate).with_extension("ok").is_file() && wav(&dir, A, Quality::Best).with_extension("ok").is_file());
+        v.shutdown().await;
     }
 }
