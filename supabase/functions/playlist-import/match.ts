@@ -44,7 +44,7 @@ export function rankKaraoke(track: ImportTrack, found: VideoCandidate[]): VideoC
 }
 
 // Somebody else's performance, or the recording changed. A word the track's own title has is fine.
-const NOT_ORIGINAL = /karaoke|คาราโอเกะ|カラオケ|노래방|instrumental|off[ -]?vocal|backing track|\bmidi\b|มิดี้|\bpiano\b|\bcover(?:ed)?\b|คัฟเวอร์|\blive\b|concert|คอนเสิร์ต|แสดงสด|performance|sped[ -]?up|speed[ -]?up|slowed|reverb|nightcore|\b8d\b|remix|mash[ -]?up|reaction|teaser|trailer|behind the scenes|documentary|un-?official|fan[ -]?made|\bamv\b|\bdrum\b|\bguitar\b|\bchords?\b|คอร์ด|acoustic|extended|\bloop\b|\d+ ?hours?\b|ชั่วโมง|#shorts/gi;
+const NOT_ORIGINAL = /karaoke|คาราโอเกะ|カラオケ|노래방|instrumental|off[ -]?vocal|backing track|\bmidi\b|มิดี้|\bpiano\b|\bcover(?:ed)?\b|คัฟเวอร์|\blive\b|concert|คอนเสิร์ต|แสดงสด|\btour\b|ทัวร์|\bfestival\b|\bfancam\b|performance|sped[ -]?up|speed[ -]?up|slowed|reverb|nightcore|\b8d\b|remix|mash[ -]?up|reaction|teaser|trailer|behind the scenes|documentary|un-?official|fan[ -]?made|\bamv\b|\bdrum\b|\bguitar\b|\bchords?\b|คอร์ด|acoustic|extended|\bloop\b|\d+ ?hours?\b|ชั่วโมง|#shorts/gi;
 // \b never matches beside Thai letters, so เอ็มวี sits outside it.
 const MV_MARK = /\b(?:MV|M\/V|music video|official video)\b|เอ็มวี/i;
 const STILL_MARK = /\b(?:audio|lyrics?|visuali[sz]er)\b|เนื้อเพลง/i;

@@ -176,6 +176,12 @@ describe('rankOfficial', () => {
     expect(rankOfficial(smile, [row('midi', 'Die With A Smile (MIDI Karaoke) - Lady Gaga', 'Lady Gaga', '4:12', 'artist')], true)).toEqual([]);
   });
 
+  it('leaves out the artist\'s own tour recordings', () => {
+    expect(rankOfficial(t('รักมือสอง', 'Bedroom Audio', 250), [
+      row('tour', 'Bedroom Audio รักมือสอง - TERO Music Campus Tour 2023 Jul22', 'Bedroom Audio', '3:45', 'artist'),
+    ])).toEqual([]);
+  });
+
   it('keeps the MV ahead of the official lyric video, and loops and shorts out', () => {
     const track = t('ขึ้นใจ (3am call)', 'Mirrr, BLVCKHEART', 262);
     const lyric = row('lyric', 'Mirrr Ft. BLVCKHEART // ขึ้นใจ (3am call) | (Official Lyrics)', 'Mirrr and Whattheduck', '4:22', 'artist');
