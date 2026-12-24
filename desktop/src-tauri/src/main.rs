@@ -10,9 +10,10 @@ mod vocals;
 mod video;
 mod youtube;
 mod report;
+mod update;
 
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 use tauri::webview::NewWindowResponse;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
@@ -85,6 +86,7 @@ async fn bridge(
     vocals: tauri::State<'_, vocals::Vocals>,
     clips: tauri::State<'_, std::sync::Arc<video::Clips>>,
     discord: tauri::State<'_, discord::Discord>,
+    updates: tauri::State<'_, update::Updates>,
     path: String,
     body: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
@@ -101,6 +103,9 @@ async fn bridge(
     if path == "/discord" {
         return discord.handle(&body);
     }
+    if path == "/update" {
+        return updates.handle(&app, &body);
+    }
     if path == "/video" {
         return clips.handle(&body).await;
     }
@@ -115,9 +120,6 @@ async fn bridge(
     Ok(reply)
 }
 
-/// A downloaded update waiting to be installed on exit.
-static PENDING_UPDATE: Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>> = Mutex::new(None);
-
 /// The updater plugin fails startup without its config, so only register it
 /// when the bundled config carries a non-empty `plugins.updater.pubkey`.
 fn updater_enabled(app: &tauri::App) -> bool {
@@ -128,23 +130,6 @@ fn updater_enabled(app: &tauri::App) -> bool {
         .and_then(|u| u.get("pubkey"))
         .and_then(|k| k.as_str())
         .is_some_and(|k| !k.trim().is_empty())
-}
-
-/// Background check + download; the install happens in `RunEvent::Exit`. Errors are only logged.
-async fn check_for_update(handle: tauri::AppHandle) {
-    use tauri_plugin_updater::UpdaterExt;
-    let result: Result<(), tauri_plugin_updater::Error> = async {
-        let Some(update) = handle.updater()?.check().await? else {
-            return Ok(());
-        };
-        let bytes = update.download(|_, _| {}, || {}).await?;
-        *PENDING_UPDATE.lock().unwrap() = Some((update, bytes));
-        Ok(())
-    }
-    .await;
-    if let Err(e) = result {
-        eprintln!("[updater] {e}");
-    }
 }
 
 fn main() {
@@ -180,6 +165,8 @@ fn main() {
             if updater_enabled(app) {
                 app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             }
+            let updates = update::Updates::default();
+            app.manage(updates.clone());
             let url = app_url();
             let origin = url.origin().ascii_serialization();
             let _ = APP_ORIGIN.set(origin.clone());
@@ -232,7 +219,7 @@ fn main() {
                 })
                 .build()?;
             if updater_enabled(app) {
-                tauri::async_runtime::spawn(check_for_update(app.handle().clone()));
+                updates.start(app.handle());
             }
             Ok(())
         })
@@ -251,7 +238,7 @@ fn main() {
             if let Some(v) = handle.try_state::<vocals::Vocals>() {
                 tauri::async_runtime::block_on(v.shutdown());
             }
-            if let Some((update, bytes)) = PENDING_UPDATE.lock().unwrap().take() {
+            if let Some((update, bytes)) = handle.try_state::<update::Updates>().and_then(|u| u.take()) {
                 if let Err(e) = update.install(bytes) {
                     eprintln!("[updater] install failed: {e}");
                 }

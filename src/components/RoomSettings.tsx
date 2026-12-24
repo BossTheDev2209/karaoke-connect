@@ -25,6 +25,7 @@ import { useQueuePopups } from '@/lib/queuePopups';
 import { LYRIC_VIEWS, type LyricView } from '@/lib/lyricViews';
 import { useT } from '@/lib/i18n';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
+import { AppVersion } from '@/components/AppVersion';
 import { CopyLog, type LogSource } from '@/components/CopyLog';
 
 const QUALITIES: VocalQuality[] = ['fast', 'high', 'best', 'ultimate'];
@@ -355,6 +356,7 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
             </div>
           )}
 
+          <AppVersion />
           <CopyLog source={log} />
         </div>
       </SheetContent>

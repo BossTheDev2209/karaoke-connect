@@ -13,8 +13,8 @@ use tokio::sync::Mutex;
 use tokio::time::{sleep, timeout, Instant};
 
 pub const VERSION: &str = "0.1.0";
-pub const BRIDGE_PATHS: [&str; 14] =
-    ["/health", "/vocals", "/video", "/youtube", "/play", "/pause", "/seek", "/pitch", "/volume", "/stop", "/status", "/log", "/speakertest", "/discord"];
+pub const BRIDGE_PATHS: [&str; 15] =
+    ["/health", "/vocals", "/video", "/youtube", "/play", "/pause", "/seek", "/pitch", "/volume", "/stop", "/status", "/log", "/speakertest", "/discord", "/update"];
 const CMD_TIMEOUT: Duration = Duration::from_secs(3);
 /// A device that refuses spdif leaves mpv with decoded sound, no output, and neither idle nor ended.
 const REFUSED_AFTER: Duration = Duration::from_secs(2);

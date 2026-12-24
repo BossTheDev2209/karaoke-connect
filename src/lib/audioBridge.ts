@@ -15,6 +15,8 @@ export interface SpeakerTest { speaker: 'FL' | 'FR' | 'FC' | 'LFE' | 'SL' | 'SR'
 export interface BridgeStatus { videoId: string | null; timePos: number | null; duration: number | null; paused: boolean; idle: boolean; ended: boolean; outputChannels?: number | null; speakerTest?: SpeakerTest | null }
 /** Reply of `/health`. Every field after `ok` is missing on an older app. */
 export interface BridgeHealth { ok: boolean; vocals?: boolean; exclusiveToggle?: true; video?: true; vocalsMax?: number; vocalQualities?: VocalQuality[]; youtubeSignIn?: boolean; log?: boolean; speakers?: SpeakerMode[]; dolby?: true; speakerTest?: true; discord?: boolean }
+/** Reply of `/update`. `off`: a build without updates. `next` is the version found, `progress` its download from 0 to 1. */
+export interface AppUpdate { version: string; state: 'off' | 'idle' | 'checking' | 'downloading' | 'ready' | 'current' | 'failed'; next: string | null; progress: number }
 /** Direct stream address for the stage's `<video>`; yt-dlp resolved it. */
 export interface ClipAddress { url: string; width: number; height: number }
 
@@ -77,6 +79,8 @@ export const bridge = {
   youtube: (action: YouTubeAction) => bridgeFetch<unknown>('/youtube', { action }),
   /** The song on this PC's Discord profile, null for none; only for apps whose `/health` offers it. No times: paused. */
   discord: (song: { videoId: string; title: string; artist: string; start?: number; end?: number } | null) => bridgeFetch('/discord', { song }),
+  /** The app's version and update. `install` closes the app, installs and opens it again. Apps up to 0.6.0 reject it. */
+  update: (action: 'status' | 'check' | 'install') => bridgeFetch<AppUpdate>('/update', { action }),
   volume: (volume: number, muted: boolean) => bridgeFetch('/volume', { volume, muted }),
   pause: (paused: boolean) => bridgeFetch('/pause', { paused }),
   seek: (time: number) => bridgeFetch('/seek', { time }),
