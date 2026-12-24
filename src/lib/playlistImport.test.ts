@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { parsePlaylistLink } from '../../supabase/functions/playlist-import/link';
 import { parseApplePage, parseSpotifyEmbed } from '../../supabase/functions/playlist-import/sources';
-import { rankKaraoke, rankSongs } from '../../supabase/functions/playlist-import/match';
+import { rankKaraoke, rankOfficial, rankSongs } from '../../supabase/functions/playlist-import/match';
 import { addAll, createLookup, findPlaylistLink, linkProblem, readPlaylist, type ImportCall } from './playlistImport';
 import type { BlockItem, TrackItem } from './playlistStore';
 import type { YouTubeSearchResult } from '@/types/karaoke';
-import { parseMusicSongs, parseVideos } from '../../supabase/functions/playlist-import/innertube';
+import { parseMusicSongs, parseVideos, seconds } from '../../supabase/functions/playlist-import/innertube';
 import musicFixture from '../../docs/benchmarks/playlist-probe/innertube-music-search.json';
 import videoFixture from '../../docs/benchmarks/playlist-probe/innertube-video-search.json';
 import spotifyFixture from '../../docs/benchmarks/playlist-probe/spotify-embed.json';
@@ -134,6 +134,70 @@ describe('rankKaraoke', () => {
   });
 });
 
+// Rows as YouTube's search answered them on 2026-12-24.
+const row = (videoId: string, title: string, channelTitle: string, length: string, badge?: 'artist' | 'verified') =>
+  ({ videoId, title, channelTitle, durationSec: seconds(length), ...(badge && { badge }) });
+const ids = (list: { videoId: string }[]) => list.map((v) => v.videoId);
+
+describe('rankOfficial', () => {
+  const smile = t('Die With A Smile', 'Lady Gaga, Bruno Mars', 251);
+  const smileRows = [
+    row('deparea', 'Lady Gaga, Bruno Mars - Die With A Smile (Official Music Video)', 'Deparea', '4:40'),
+    row('apple', 'Lady Gaga: “Die With A Smile“  (Live Performance) | MAYHEM Requiem | Apple Music Live', 'Apple Music', '5:55', 'verified'),
+    row('minimal', 'Lady Gaga, Bruno Mars - Die With A Smile', 'Minimal Sounds', '4:12', 'verified'),
+    row('lyrics', 'Lady Gaga, Bruno Mars - Die With A Smile (Lyrics)', '7clouds', '4:10', 'verified'),
+    row('vegas', 'Lady Gaga, Bruno Mars - Die With A Smile (Live in Las Vegas)', 'Bruno Mars', '4:42', 'artist'),
+    row('mv', 'Lady Gaga, Bruno Mars - Die With A Smile (Official Music Video)', 'Lady Gaga', '4:13', 'artist'),
+  ];
+
+  it('takes the artist\'s own video over re-uploads with the same title', () => {
+    expect(ids(rankOfficial(smile, smileRows))).toEqual(['mv']);
+    expect(rankOfficial(smile, smileRows.filter((v) => v.videoId !== 'mv'))).toEqual([]);
+  });
+
+  it('takes a label\'s MV for a Thai song, though the video is longer than the track', () => {
+    const out = rankOfficial(t('นาฬิกาตาย', 'Bodyslam', 242), [
+      row('cover', 'นาฬิกาตาย - BODYSLAM (Cover by RMY2K)', 'Relax Music Y2K', '4:29', 'artist'),
+      row('words', 'นาฬิกาตาย -\u200b BODYSLAM\u200b [เนื้อเพลง\u200b]\u200b', 'Song \u200bL\u200byrics\u200b X3', '4:05'),
+      row('mv', 'นาฬิกาตาย - bodyslam【OFFICIAL MV】', 'GMM GRAMMY OFFICIAL', '5:18', 'verified'),
+      row('same-name', 'นาฬิกาตาย', 'potatoband', '6:14', 'artist'),
+    ]);
+    expect(ids(out)).toEqual(['mv']);
+  });
+
+  it('finds nothing where there are only karaoke, cover and fan uploads', () => {
+    expect(rankOfficial(t('นาฬิกาตาย', 'Bodyslam', 242), [
+      row('k1', 'คาราโอเกะ นาฬิกาตาย - bodyslam', 'GMM Karaoke', '4:22'),
+      row('k2', 'นาฬิกาตาย - Bodyslam คาราโอเกะ ( karaoke )', 'แม็กซ์ครับ', '3:58'),
+      row('fan', 'นาฬิกาตาย - bodyslam (Unofficial MV)', 'ไม่สะอื้นสดชื่นด้วยซำ้', '4:29'),
+      row('chord', '🎸คอร์ดเพลง🎸นาฬิกาตาย - Bodyslam', 'RockStar_Chanel V.3', '4:16'),
+      row('live', 'นาฬิกาตาย - Bodyslam | Live Cover by Palm ณ เขาใหญ่', 'PALM', '4:08', 'verified'),
+    ])).toEqual([]);
+    expect(rankOfficial(smile, [row('midi', 'Die With A Smile (MIDI Karaoke) - Lady Gaga', 'Lady Gaga', '4:12', 'artist')], true)).toEqual([]);
+  });
+
+  it('keeps the MV ahead of the official lyric video, and loops and shorts out', () => {
+    const track = t('ขึ้นใจ (3am call)', 'Mirrr, BLVCKHEART', 262);
+    const lyric = row('lyric', 'Mirrr Ft. BLVCKHEART // ขึ้นใจ (3am call) | (Official Lyrics)', 'Mirrr and Whattheduck', '4:22', 'artist');
+    const mv = row('mv', 'Mirrr Ft. BLVCKHEART // ขึ้นใจ (3am call) | (Official MV)', 'Mirrr and Whattheduck', '5:30', 'artist');
+    const loop = row('loop', 'Mirrr - ขึ้นใจ (Official MV)', 'Mirrr', '1:00:00', 'artist');
+    const short = row('short', 'Mirrr - ขึ้นใจ (Official MV)', 'Mirrr', '0:30', 'artist');
+    expect(ids(rankOfficial(track, [loop, short, lyric, mv]))).toEqual(['mv', 'lyric']);
+  });
+
+  it('takes the Topic track when no video is official, and only for this artist', () => {
+    const track = t('ก่อนตาย', 'Big Ass', 257);
+    const topic = row('topic', 'ก่อนตาย', 'Big Ass', '4:18');
+    expect(ids(rankOfficial(track, [row('other', 'ก่อนตาย', 'After Rock Song', '4:06'), topic], true))).toEqual(['topic']);
+    expect(ids(rankOfficial(track, [{ ...topic, channelTitle: 'Big Ass - Topic' }]))).toEqual(['topic']);
+    expect(rankOfficial(t('Yellow', 'Coldplay', 267), [row('x', 'Clocks', 'Coldplay', '4:27')], true)).toEqual([]);
+  });
+
+  it('allows a word the track is named with', () => {
+    expect(ids(rankOfficial(t('Piano Man', 'Billy Joel', 339), [row('a', 'Billy Joel - Piano Man (Official Video)', 'Billy Joel', '5:40', 'artist')]))).toEqual(['a']);
+  });
+});
+
 describe('parseMusicSongs', () => {
   it('reads the song, artist and length of each YouTube Music row', () => {
     expect(parseMusicSongs(musicFixture)).toEqual([
@@ -148,6 +212,9 @@ describe('parseVideos', () => {
     const out = parseVideos(videoFixture);
     expect(out).toHaveLength(2);
     expect(out[0]).toEqual({ videoId: '_kT2uhvN1sw', title: 'BLVCKHEART - Airdrop [Official MV]', channelTitle: 'BLVCKHEART', durationSec: 189 });
+    const ticked = (style: string) => ({ videoId: 'v', title: { runs: [{ text: 'T' }] }, lengthText: { simpleText: '3:00' }, ownerBadges: [{ metadataBadgeRenderer: { style } }] });
+    expect(parseVideos([{ videoRenderer: ticked('BADGE_STYLE_TYPE_VERIFIED_ARTIST') }, { videoRenderer: ticked('BADGE_STYLE_TYPE_VERIFIED') }]).map((v) => v.badge))
+      .toEqual(['artist', 'verified']);
     const live = { contents: [{ videoRenderer: { videoId: 'live', title: { runs: [{ text: 'Live' }] }, ownerText: { runs: [{ text: 'X' }] } } }] };
     expect(parseVideos(live)).toEqual([]);
   });
@@ -199,18 +266,16 @@ describe('createLookup', () => {
     const { asked, call } = server();
     const lookup = createLookup(call);
     const [a, b] = tracksOf(2);
-    const [first, second] = await Promise.all([lookup([a], true), lookup([a, b], true)]);
-    await lookup([a, b], true);
+    const [first, second] = await Promise.all([lookup([a]), lookup([a, b])]);
+    await lookup([a, b]);
     expect(asked).toEqual([['song 0'], ['song 1']]);
     expect(second[0]).toBe(first[0]);
   });
 
-  it('keeps karaoke and original apart', async () => {
-    const { asked, call } = server();
-    const lookup = createLookup(call);
-    await lookup(tracksOf(1), true);
-    await lookup(tracksOf(1), false);
-    expect(asked).toHaveLength(2);
+  it('asks for music videos', async () => {
+    let sent: object = {};
+    await createLookup(async (body) => { sent = body; return { songs: [null] }; })(tracksOf(1));
+    expect(sent).toMatchObject({ mv: true });
   });
 
   it('runs one request at a time', async () => {
@@ -223,16 +288,16 @@ describe('createLookup', () => {
       return { songs: [yt('x')] };
     });
     const [a, b] = tracksOf(2);
-    await Promise.all([lookup([a], true), lookup([b], true)]);
+    await Promise.all([lookup([a]), lookup([b])]);
     expect(most).toBe(1);
   });
 
   it('asks again after a miss or a refusal', async () => {
     const { asked, call } = server((_, n) => (n === 1 ? { songs: [null] } : n === 2 ? { error: 'unavailable' } : { songs: [yt('x')] }));
     const lookup = createLookup(call);
-    expect(await lookup(tracksOf(1), true)).toEqual([null]);
-    await expect(lookup(tracksOf(1), true)).rejects.toThrow('unavailable');
-    expect((await lookup(tracksOf(1), true))[0]?.videoId).toBe('x');
+    expect(await lookup(tracksOf(1))).toEqual([null]);
+    await expect(lookup(tracksOf(1))).rejects.toThrow('unavailable');
+    expect((await lookup(tracksOf(1)))[0]?.videoId).toBe('x');
     expect(asked).toHaveLength(3);
   });
 
@@ -240,8 +305,8 @@ describe('createLookup', () => {
     const { asked, call } = server((_, n) => (n === 1 ? { songs: [yt('a'), null, null], unanswered: [1] } : { songs: [yt('b')] }));
     const lookup = createLookup(call);
     const [a, b, c] = tracksOf(3);
-    await expect(lookup([a, b, c], true)).rejects.toThrow('unavailable');
-    expect((await lookup([a, b], true)).map((s) => s?.videoId)).toEqual(['a', 'b']);
+    await expect(lookup([a, b, c])).rejects.toThrow('unavailable');
+    expect((await lookup([a, b])).map((s) => s?.videoId)).toEqual(['a', 'b']);
     expect(asked[1]).toEqual(['song 1']); // only the one without an answer
   });
 });
@@ -252,7 +317,6 @@ describe('addAll', () => {
     const done: string[] = [];
     const missed = addAll({
       items,
-      mode: 'karaoke',
       lookup: createLookup(call),
       onFound: () => {},
       onSongs: (songs, part) => {
@@ -279,8 +343,9 @@ describe('addAll', () => {
     const { asked, call } = server();
     const items = tracksOf(12);
     const song = (videoId: string) => ({ id: videoId, videoId, title: `T ${videoId}`, artist: 'C', thumbnail: 'x', duration: '3:00', addedBy: '' });
-    items[0].found = { karaoke: song('had') };
-    items[1].found = { original: song('other') };
+    items[0].found = { mv: song('had') };
+    // what older versions remembered may be a karaoke or a stand-in upload: looked up again
+    items[1].found = { karaoke: song('old'), original: song('older') };
     const { queued, missed } = run([...items, song('playable')], call);
     await missed;
     expect(asked.flat()).toEqual(items.slice(1).map((t) => t.title));

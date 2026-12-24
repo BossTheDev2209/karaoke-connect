@@ -14,7 +14,7 @@ vi.mock('@/integrations/supabase/client', () => ({
 const importer = () => {
   let api: ReturnType<typeof usePlaylistImport>;
   const Probe = () => {
-    api = usePlaylistImport({ karaoke: false, userId: 'u', onSongs: vi.fn(), onUndo: vi.fn(), onBlock: vi.fn() });
+    api = usePlaylistImport({ userId: 'u', onSongs: vi.fn(), onUndo: vi.fn(), onBlock: vi.fn() });
     return null;
   };
   renderToString(createElement(Probe));

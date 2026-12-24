@@ -11,7 +11,6 @@ import {
   savePlaylists,
   BlockItem,
   SavedPlaylist,
-  SearchMode,
 } from '@/lib/playlistStore';
 
 const samePlaylists = (left: SavedPlaylist[], right: SavedPlaylist[]) =>
@@ -48,8 +47,8 @@ export const usePlaylists = () => {
     return saved ? id : null;
   }, [persist]);
 
-  const remember = useCallback((id: string, mode: SearchMode, found: Map<string, Song>) => {
-    if (found.size) persist((list) => rememberFound(list, id, mode, found));
+  const remember = useCallback((id: string, found: Map<string, Song>) => {
+    if (found.size) persist((list) => rememberFound(list, id, found));
   }, [persist]);
 
   return { playlists, create, rename, remove, removeSong, addBlock, remember };

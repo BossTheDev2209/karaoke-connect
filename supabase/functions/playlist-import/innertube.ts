@@ -38,12 +38,18 @@ export function parseMusicSongs(json: Json): VideoCandidate[] {
 
 export function parseVideos(json: Json): VideoCandidate[] {
   return collect(json, 'videoRenderer')
-    .map((v) => ({
-      videoId: String(v.videoId ?? ''),
-      title: (v.title?.runs ?? []).map((r: Json) => r.text).join(''),
-      channelTitle: String(v.ownerText?.runs?.[0]?.text ?? ''),
-      durationSec: seconds(v.lengthText?.simpleText),
-    }))
+    .map((v) => {
+      const badges: string[] = (v.ownerBadges ?? []).map((b: Json) => b.metadataBadgeRenderer?.style);
+      const badge = badges.includes('BADGE_STYLE_TYPE_VERIFIED_ARTIST') ? 'artist' as const
+        : badges.includes('BADGE_STYLE_TYPE_VERIFIED') ? 'verified' as const : undefined;
+      return {
+        videoId: String(v.videoId ?? ''),
+        title: (v.title?.runs ?? []).map((r: Json) => r.text).join(''),
+        channelTitle: String(v.ownerText?.runs?.[0]?.text ?? ''),
+        durationSec: seconds(v.lengthText?.simpleText),
+        ...(badge && { badge }),
+      };
+    })
     .filter((v) => v.videoId && v.title && v.durationSec); // no length means a live stream
 }
 

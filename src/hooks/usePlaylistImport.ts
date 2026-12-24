@@ -4,7 +4,7 @@ import { usePlaylists } from '@/hooks/usePlaylists';
 import { toast } from '@/hooks/use-toast';
 import { strings } from '@/lib/i18n';
 import { addAll, createLookup, forQueue, readPlaylist, type ImportCall, type ImportReply } from '@/lib/playlistImport';
-import { isTrack, type BlockItem, type SavedPlaylist, type SearchMode } from '@/lib/playlistStore';
+import { isTrack, type BlockItem, type SavedPlaylist } from '@/lib/playlistStore';
 import type { Song } from '@/types/karaoke';
 
 export type ImportState =
@@ -19,7 +19,7 @@ export type RowStatus = 'busy' | 'added' | 'missing' | 'unavailable';
 
 const REASONS: Record<string, 'unsupportedLink' | 'notFound'> = { unsupported_link: 'unsupportedLink', not_found: 'notFound' };
 
-export const rowKey = (playlistId: string, itemId: string, mode: SearchMode) => `${playlistId} ${itemId} ${mode}`;
+export const rowKey = (playlistId: string, itemId: string) => `${playlistId} ${itemId}`;
 
 // A transport failure becomes the generic error, so it never escapes as an uncaught throw.
 const invokeImport: ImportCall = async (body, signal) => {
@@ -34,7 +34,6 @@ const invokeImport: ImportCall = async (body, signal) => {
 };
 
 interface Options {
-  karaoke: boolean;
   userId: string;
   onSongs: (songs: Song[]) => void;
   onUndo: (songs: Song[]) => void;
@@ -42,15 +41,14 @@ interface Options {
   onBlock: () => void;
 }
 
-export function usePlaylistImport({ karaoke, userId, onSongs, onUndo, onBlock }: Options) {
+export function usePlaylistImport({ userId, onSongs, onUndo, onBlock }: Options) {
   const [state, setState] = useState<ImportState>({ status: 'idle' });
   const [rows, setRows] = useState<Record<string, RowStatus>>({});
   const [openId, setOpenId] = useState<string | null>(null);
   const store = usePlaylists();
-  const mode: SearchMode = karaoke ? 'karaoke' : 'original';
   // Long work keeps the latest options, so it sees the current room.
-  const latest = useRef({ mode, userId, onSongs, onUndo, onBlock, store });
-  latest.current = { mode, userId, onSongs, onUndo, onBlock, store };
+  const latest = useRef({ userId, onSongs, onUndo, onBlock, store });
+  latest.current = { userId, onSongs, onUndo, onBlock, store };
   const controllerRef = useRef<AbortController | null>(null);
   const addedRef = useRef<Song[]>([]);
   const lookupRef = useRef<ReturnType<typeof createLookup>>();
@@ -109,7 +107,6 @@ export function usePlaylistImport({ karaoke, userId, onSongs, onUndo, onBlock }:
     controllerRef.current = controller;
     addedRef.current = [];
     lastRunRef.current = playlist.id;
-    const { mode } = latest.current;
     const done = stoppedRef.current.get(playlist.id) ?? new Set<string>();
     stoppedRef.current.set(playlist.id, done);
     const items = playlist.songs.filter((item) => !done.has(item.id));
@@ -120,9 +117,8 @@ export function usePlaylistImport({ karaoke, userId, onSongs, onUndo, onBlock }:
     try {
       const missed = await addAll({
         items,
-        mode,
         lookup: lookupRef.current,
-        onFound: (found) => latest.current.store.remember(playlist.id, mode, found),
+        onFound: (found) => latest.current.store.remember(playlist.id, found),
         onSongs: (songs, part) => {
           addedRef.current = [...addedRef.current, ...queueSongs(songs)];
           part.forEach((item) => done.add(item.id));
@@ -144,11 +140,10 @@ export function usePlaylistImport({ karaoke, userId, onSongs, onUndo, onBlock }:
   }, [queueSongs]);
 
   const addSong = useCallback(async (playlistId: string, item: BlockItem) => {
-    const { mode } = latest.current;
-    const key = rowKey(playlistId, item.id, mode);
+    const key = rowKey(playlistId, item.id);
     if (busyRef.current.has(key)) return;
     const mark = (status: RowStatus) => setRows((all) => ({ ...all, [key]: status }));
-    const ready = isTrack(item) ? item.found?.[mode] : item;
+    const ready = isTrack(item) ? item.found?.mv : item;
     if (ready) {
       queueSongs([ready]);
       mark('added');
@@ -158,9 +153,9 @@ export function usePlaylistImport({ karaoke, userId, onSongs, onUndo, onBlock }:
     busyRef.current.add(key);
     mark('busy');
     try {
-      const [song] = await lookupRef.current([item], mode === 'karaoke');
+      const [song] = await lookupRef.current([item]);
       if (song) {
-        latest.current.store.remember(playlistId, mode, new Map([[item.id, song]]));
+        latest.current.store.remember(playlistId, new Map([[item.id, song]]));
         queueSongs([song]);
       }
       mark(song ? 'added' : 'missing');
@@ -191,5 +186,5 @@ export function usePlaylistImport({ karaoke, userId, onSongs, onUndo, onBlock }:
     };
   }, []);
 
-  return { state, start, cancel, dismiss, undo, store, mode, rows, openId, setOpenId, addSong, addPlaylist };
+  return { state, start, cancel, dismiss, undo, store, rows, openId, setOpenId, addSong, addPlaylist };
 }

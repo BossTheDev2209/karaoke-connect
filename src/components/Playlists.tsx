@@ -16,7 +16,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { rowKey, type RowStatus, type usePlaylistImport } from '@/hooks/usePlaylistImport';
-import { filterPlaylists, isTrack, type BlockItem, type SavedPlaylist, type SearchMode } from '@/lib/playlistStore';
+import { filterPlaylists, isTrack, type BlockItem, type SavedPlaylist } from '@/lib/playlistStore';
 import { findPlaylistLink, linkProblem, type LinkProblem } from '@/lib/playlistImport';
 import { strings, useT } from '@/lib/i18n';
 import { Song } from '@/types/karaoke';
@@ -36,16 +36,15 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.fl
 interface BlockRowProps {
   playlistId: string;
   item: BlockItem;
-  mode: SearchMode;
   status?: RowStatus;
   onAdd: (playlistId: string, item: BlockItem) => void;
   onRemove: (playlistId: string, itemId: string) => boolean;
 }
 
 // Memoised: the room redraws many times a second while a song plays, and a block has up to 100 rows.
-const BlockRow = React.memo(function BlockRow({ playlistId, item, mode, status, onAdd, onRemove }: BlockRowProps) {
+const BlockRow = React.memo(function BlockRow({ playlistId, item, status, onAdd, onRemove }: BlockRowProps) {
   const t = useT();
-  const song = isTrack(item) ? item.found?.[mode] : item;
+  const song = isTrack(item) ? item.found?.mv : item;
   const busy = status === 'busy';
 
   return (
@@ -98,7 +97,7 @@ const BlockRow = React.memo(function BlockRow({ playlistId, item, mode, status, 
 export const Playlists: React.FC<PlaylistsProps> = ({ queue, importer }) => {
   const t = useT();
   const { playlists, create, rename, remove, removeSong } = importer.store;
-  const { openId: expandedId, setOpenId: setExpandedId, mode, rows } = importer;
+  const { openId: expandedId, setOpenId: setExpandedId, rows } = importer;
   const importing = importer.state.status === 'reading' || importer.state.status === 'adding';
   // A block that was just saved goes to the top of the panel, so its songs show.
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -376,8 +375,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, importer }) => {
                               key={item.id}
                               playlistId={playlist.id}
                               item={item}
-                              mode={mode}
-                              status={rows[rowKey(playlist.id, item.id, mode)]}
+                              status={rows[rowKey(playlist.id, item.id)]}
                               onAdd={importer.addSong}
                               onRemove={removeSong}
                             />

@@ -110,7 +110,7 @@ const Room = () => {
   const handlePlayerCommand = useCallback((cmd: PlayerCommand) => {
     playerCommandHandlerRef.current(cmd);
   }, []);
-  const { setVideoId, karaokeFilter } = useTheme();
+  const { setVideoId } = useTheme();
 
   useEffect(() => {
     const stored = sessionStorage.getItem('karaoke_user');
@@ -767,7 +767,6 @@ const Room = () => {
   };
   const [remoteSheetTab, setRemoteSheetTab] = useState<'search' | 'playlists'>('search');
   const playlistImport = usePlaylistImport({
-    karaoke: karaokeFilter[searchOriginals ? 'vocalsRemoved' : 'normal'],
     userId: user?.id ?? '',
     onSongs: appendSongs,
     onUndo: undoImport,

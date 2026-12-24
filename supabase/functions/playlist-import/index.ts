@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { parsePlaylistLink } from "./link.ts";
 import { parseApplePage, parseSpotifyEmbed, type ImportTrack } from "./sources.ts";
-import { rankKaraoke, rankSongs, type VideoCandidate } from "./match.ts";
+import { rankKaraoke, rankOfficial, rankSongs, type VideoCandidate } from "./match.ts";
 import { searchSongs, searchVideos, seconds } from "./innertube.ts";
 import { sanitizeYouTubeMeta } from "../fetch-lyrics/lyricMatch.ts";
 import { filterEmbeddableVideoDetails, formatDuration } from "../youtube-search/videoSearchParams.ts";
@@ -28,7 +28,9 @@ export interface YouTubeSearchResult {
   duration: string;
 }
 
-type Body = { url: string } | { tracks: ImportTrack[]; karaoke: boolean };
+// `karaoke` comes from pages opened before imports asked for music videos.
+type Mode = 'mv' | 'karaoke' | 'original';
+type Body = { url: string } | { tracks: ImportTrack[]; mode: Mode };
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -46,7 +48,7 @@ function readBody(b: Json): Body | null {
     if (typeof t.durationSec !== 'number' || !Number.isFinite(t.durationSec)) return null;
     tracks.push({ title: Array.from(t.title).slice(0, 200).join(''), artist: Array.from(t.artist).slice(0, 200).join(''), durationSec: t.durationSec });
   }
-  return { tracks, karaoke: b.karaoke === true };
+  return { tracks, mode: b.mv === true ? 'mv' : b.karaoke === true ? 'karaoke' : 'original' };
 }
 
 const youtubeKey = () => {
@@ -68,7 +70,7 @@ serve(async (req) => {
   if (!body) return json({ error: 'bad_request' }, 400);
 
   try {
-    return 'url' in body ? await readPlaylist(body.url) : await matchTracks(body.tracks, body.karaoke);
+    return 'url' in body ? await readPlaylist(body.url) : await matchTracks(body.tracks, body.mode);
   } catch (err) {
     // Log the error name only: messages and inputs can carry titles or links.
     console.error('playlist-import failed:', (err as Error).name);
@@ -130,7 +132,7 @@ async function youtubePlaylist(id: string): Promise<Response> {
   return json({ source: 'youtube', name: playlist.snippet?.title || 'Playlist', total, songs });
 }
 
-async function matchTracks(tracks: ImportTrack[], karaoke: boolean): Promise<Response> {
+async function matchTracks(tracks: ImportTrack[], mode: Mode): Promise<Response> {
   // YouTube's web search stops answering a server that asks a lot, for minutes or longer.
   // One budget for both passes below; a song it does not reach is reported as unanswered.
   let official = tracks.length <= MAX_OFFICIAL ? MAX_OFFICIAL : 0;
@@ -153,12 +155,32 @@ async function matchTracks(tracks: ImportTrack[], karaoke: boolean): Promise<Res
     }));
   };
 
-  const first = await playable(tracks, karaoke ? karaokes : originals);
+  const musicVideos = async (t: ImportTrack) => {
+    const query = `${t.title} ${t.artist} official MV`;
+    return rankOfficial(t, await searchVideos(query).catch((err) => {
+      if (official-- <= 0) throw err;
+      return officialSearch(query);
+    }));
+  };
+  // The release itself, from YouTube Music: still the original recording when there is no video to use.
+  const releases = async (t: ImportTrack) => {
+    const query = `${t.title} ${t.artist}`;
+    let catalogue = true;
+    const found = await searchSongs(query).catch(async (err) => {
+      if (official-- <= 0) throw err;
+      catalogue = false;
+      return await officialSearch(query);
+    });
+    return rankOfficial(t, found, catalogue);
+  };
+
+  const first = await playable(tracks, { mv: musicVideos, karaoke: karaokes, original: originals }[mode]);
   const { songs, unanswered } = first;
-  // No karaoke version, or none that may be embedded: the original is better than skipping the song.
-  const missing = karaoke ? tracks.flatMap((_, i) => (songs[i] ? [] : [i])) : [];
+  // Nothing good, or nothing that may be embedded, earns a second search. An MV import never
+  // settles for a stand-in; the old karaoke mode falls back to the original.
+  const missing = mode === 'original' ? [] : tracks.flatMap((_, i) => (songs[i] ? [] : [i]));
   if (missing.length) {
-    const second = await playable(missing.map((i) => tracks[i]), originals);
+    const second = await playable(missing.map((i) => tracks[i]), mode === 'mv' ? releases : originals);
     second.songs.forEach((song, n) => {
       songs[missing[n]] = song;
       unanswered[missing[n]] = second.unanswered[n];

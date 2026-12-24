@@ -1,6 +1,6 @@
 import { parsePlaylistLink } from '../../supabase/functions/playlist-import/link';
 import type { Song, YouTubeSearchResult } from '@/types/karaoke';
-import { isTrack, trackKey, type BlockItem, type SearchMode, type TrackItem } from '@/lib/playlistStore';
+import { isTrack, trackKey, type BlockItem, type TrackItem } from '@/lib/playlistStore';
 import { strings } from '@/lib/i18n';
 
 /** The playlist link in pasted text, which may be a share message with words around it. */
@@ -64,12 +64,12 @@ export function createLookup(call: ImportCall) {
   const known = new Map<string, Promise<Song | null>>();
   let tail: Promise<unknown> = Promise.resolve();
 
-  const lookup = (tracks: TrackItem[], karaoke: boolean): Promise<(Song | null)[]> => {
-    const key = (t: TrackItem) => `${karaoke}${trackKey(t)}`;
+  const lookup = (tracks: TrackItem[]): Promise<(Song | null)[]> => {
+    const key = trackKey;
     const fresh = [...new Map(tracks.filter((t) => !known.has(key(t))).map((t) => [key(t), t])).values()];
     if (fresh.length) {
       const request = tail.then(async () => {
-        const reply = await call({ tracks: fresh.map(({ title, artist, durationSec }) => ({ title, artist, durationSec })), karaoke });
+        const reply = await call({ tracks: fresh.map(({ title, artist, durationSec }) => ({ title, artist, durationSec })), mv: true });
         if (reply.error) throw new Error(reply.error);
         return reply;
       });
@@ -101,7 +101,6 @@ const unlessAborted = <T>(work: Promise<T>, signal: AbortSignal) =>
 
 export interface AddAllOptions {
   items: BlockItem[];
-  mode: SearchMode;
   lookup: ReturnType<typeof createLookup>;
   /** Songs just looked up, by item id. Called even after a cancel: the lookup is already paid for. */
   onFound: (found: Map<string, Song>) => void;
@@ -112,13 +111,13 @@ export interface AddAllOptions {
 }
 
 /** Queues a block in order, looking up what is missing in chunks. Returns the names not found. */
-export async function addAll({ items, mode, lookup, onFound, onSongs, signal, pause = PAUSE_MS }: AddAllOptions) {
-  const needsLookup = (item: BlockItem): item is TrackItem => isTrack(item) && !item.found?.[mode];
+export async function addAll({ items, lookup, onFound, onSongs, signal, pause = PAUSE_MS }: AddAllOptions) {
+  const needsLookup = (item: BlockItem): item is TrackItem => isTrack(item) && !item.found?.mv;
   const missed: string[] = [];
   const found = new Map<string, Song>();
   const deliver = (part: BlockItem[]) => {
     const songs = part.flatMap((item) => {
-      const song = isTrack(item) ? item.found?.[mode] ?? found.get(item.id) : item;
+      const song = isTrack(item) ? item.found?.mv ?? found.get(item.id) : item;
       if (!song && isTrack(item)) missed.push(`${item.title} - ${item.artist}`);
       return song ? [song] : [];
     });
@@ -140,7 +139,7 @@ export async function addAll({ items, mode, lookup, onFound, onSongs, signal, pa
       if (asked) await unlessAborted(new Promise((resolve) => setTimeout(resolve, pause)), signal);
       await unlessAborted(lookup.idle(), signal);
       asked = true;
-      const request = lookup(missing, mode === 'karaoke').then((songs) => {
+      const request = lookup(missing).then((songs) => {
         const got = new Map(missing.flatMap((t, i) => (songs[i] ? [[t.id, songs[i]] as const] : [])));
         got.forEach((song, id) => found.set(id, song));
         onFound(got);

@@ -2,16 +2,14 @@ import { Song } from '@/types/karaoke';
 import { strings } from '@/lib/i18n';
 import { parsePlaylistLink } from '../../supabase/functions/playlist-import/link';
 
-/** Karaoke and original are different videos, so a found song is remembered for each. */
-export type SearchMode = 'karaoke' | 'original';
-
 /** A Spotify or Apple Music song: only its name until somebody adds it. */
 export interface TrackItem {
   id: string;
   title: string;
   artist: string;
   durationSec: number;
-  found?: Partial<Record<SearchMode, Song>>;
+  /** The music video found for it. `karaoke` and `original` are from older versions and are not used. */
+  found?: Partial<Record<'mv' | 'karaoke' | 'original', Song>>;
 }
 
 export type BlockItem = Song | TrackItem;
@@ -124,7 +122,6 @@ export const saveBlock = (list: SavedPlaylist[], url: string, name: string, item
 export const rememberFound = (
   list: SavedPlaylist[],
   id: string,
-  mode: SearchMode,
   found: Map<string, Song>
 ): SavedPlaylist[] =>
   list.map((playlist) =>
@@ -133,7 +130,7 @@ export const rememberFound = (
           ...playlist,
           songs: playlist.songs.map((item) =>
             isTrack(item) && found.has(item.id)
-              ? { ...item, found: { ...item.found, [mode]: found.get(item.id) } }
+              ? { ...item, found: { ...item.found, mv: found.get(item.id) } }
               : item
           ),
         }

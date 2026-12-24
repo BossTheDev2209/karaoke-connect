@@ -11,6 +11,17 @@ describe('mvScore', () => {
   it('puts clips under a minute last', () => expect(mvScore(v('a', 'Idol MV', 30))).toBeLessThan(0));
 });
 
+describe('a channel tick', () => {
+  const mv = 'Lady Gaga, Bruno Mars - Die With A Smile (Official Music Video)';
+  it('puts the artist\'s video above a re-upload with the same title', () => {
+    const lists = [[v('deparea', mv, 280), { ...v('gaga', mv, 252), badge: 'artist' as const }]];
+    expect(mixMvs(lists, 2).map((x) => x.videoId)).toEqual(['gaga', 'deparea']);
+  });
+  it('does not lift what is not a video', () => {
+    expect(mvScore({ ...v('a', 'Die With A Smile (Live)'), badge: 'artist' })).toBe(mvScore(v('a', 'Die With A Smile (Live)')));
+  });
+});
+
 describe('mixMvs', () => {
   it('takes turns, keeps each video once and moves videos up', () => {
     const lists = [[v('1', 'Idol MV'), v('2', 'Idol lyrics')], [v('3', 'Idol AMV'), v('1', 'Idol MV')], [v('4', 'Idol')]];
