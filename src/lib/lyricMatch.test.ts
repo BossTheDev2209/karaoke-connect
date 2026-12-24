@@ -105,6 +105,11 @@ describe('pickBest with parsed guesses (benchmark)', () => {
     expect(pickBest(cands, guesses)).toBeNull();
   });
 
+  it('REJECTS a Latin track that is only the subtitle of a Thai title', () => {
+    const wrong = [{ id: 9, artistName: '5 Seconds of Summer', trackName: 'Amnesia', syncedLyrics: '[00:01.0]x' }];
+    expect(pickBest(wrong, parseArtistTitle("แค่อีกวัน (Amnesia) - AYLA's [Official MV]", "AYLA's official"))).toBeNull();
+  });
+
   it('KEEPS a title-only match when the title is distinctive non-Latin (romanized-artist rescue)', () => {
     // FREEHAND (Latin channel) vs LRCLIB artist ฟรีแฮน (Thai) -> artist sim 0,
     // but the Thai title is distinctive enough to trust.

@@ -524,6 +524,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
                     <p className="text-xs text-muted-foreground truncate">
                       {result.channelTitle}
                     </p>
+                    {result.views !== undefined && <p className="text-xs text-muted-foreground">{t.songSearch.views(result.views)}</p>}
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-muted-foreground font-mono">

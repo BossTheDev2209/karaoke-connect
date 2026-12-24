@@ -68,7 +68,7 @@ describe('lyricsCache', () => {
 
     writeLyricsCache('vid1', value, store);
 
-    expect(readLyricsCache('vid1', NOW, store)).toEqual({ ...value, v: 5 });
+    expect(readLyricsCache('vid1', NOW, store)).toEqual({ ...value, v: 6 });
   });
 
   it('expires an entry older than the TTL and removes it', () => {

@@ -178,7 +178,8 @@ export function pickBest(
   }
   if (!best || bestParts.score < floor) return null;
   if (bestParts.title < 0.34) return null;
-  if (bestParts.artist <= 0 && !hasNonLatinLetters(bestParts.titleQuery)) return null;
+  // The track must carry those letters itself: "Amnesia" is only the subtitle of "แค่อีกวัน (Amnesia)".
+  if (bestParts.artist <= 0 && !(hasNonLatinLetters(bestParts.titleQuery) && hasNonLatinLetters(best.trackName || ''))) return null;
   return best;
 }
 
@@ -268,6 +269,8 @@ export function namedInTitle(c: Candidate, rawTitle: string, channel?: string, d
   const artists = (c.artistName || '').split(/[,;&/、]| et | x |\bfeat\.?|\bft\.?/i);
   if (artists.some((a) => words(a) !== words(track) && mentions(`${rawTitle} ${channel ?? ''}`, a))) return 2;
   // No artist anywhere: the track must be a whole word group, distinctive, and the same length.
+  // Nor may the words be in another script: an English song can share the subtitle and the length of a Thai one.
+  if (!scriptFits(rawTitle, c.syncedLyrics || c.plainLyrics)) return 0;
   const distinctive = words(track).length >= (hasNonLatinLetters(track) ? 3 : 5);
   const sameLength = !!durationSec && !!c.duration && Math.abs(c.duration - durationSec) <= 3;
   return distinctive && sameLength && titleChunks(rawTitle).some((chunk) => words(chunk) === words(track)) ? 1 : 0;
@@ -276,7 +279,14 @@ export function namedInTitle(c: Candidate, rawTitle: string, channel?: string, d
 // ---- language fit: the same song is often on LRCLIB in its own language and as an English version ----
 
 type Lang = 'english' | 'native';
+const SCRIPTS = [/[\u0E00-\u0E7F]/, /[\u3040-\u30FF\u3400-\u9FFF]/, /[\uAC00-\uD7AF]/]; // Thai, Japanese and Chinese, Korean
 const NON_LATIN = /[\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/; // Thai, kana, CJK, Hangul
+
+/** False when the title is written in a script that the lyrics do not use at all. */
+export function scriptFits(rawTitle: string, lyrics: string | null | undefined): boolean {
+  const used = SCRIPTS.filter((s) => s.test(rawTitle || ''));
+  return !lyrics || !used.length || used.some((s) => s.test(lyrics));
+}
 
 // What the video promises. An explicit "English" wins; romaji/romanized or a native-script title means the original.
 export function expectedLang(rawTitle: string): Lang | null {

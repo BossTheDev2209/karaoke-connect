@@ -3,6 +3,7 @@ import { Song, LyricLine } from '@/types/karaoke';
 import { supabase } from '@/integrations/supabase/client';
 import { parsePlainLyrics, parseSyncedLyrics } from '@/lib/lrc';
 import { lookupLrclib } from '@/lib/lrclib';
+import { scriptFits } from '../../supabase/functions/fetch-lyrics/lyricMatch';
 import { answers, readLyricsCache, writeLyricsCache } from '@/lib/lyricsCache';
 
 export type LyricStatus = 'pending' | 'loading' | 'loaded' | 'error' | 'not_found';
@@ -39,7 +40,9 @@ export const toPreloaded = (data: LyricsPayload): Loaded => {
 export async function loadLyrics(song: Song): Promise<Loaded | null> {
   const pick = song.lyricPick;
   const hit = song.videoId ? readLyricsCache(song.videoId) : null;
-  if (hit && answers(hit, pick?.at)) return toPreloaded(hit);
+  // Before version 6 a song of the same length could pass on its subtitle alone.
+  const suspect = !!hit && !hit.override && (hit.v ?? 1) < 6 && !scriptFits(song.title, hit.syncedLyrics || hit.plainLyrics);
+  if (hit && !suspect && answers(hit, pick?.at)) return toPreloaded(hit);
 
   let data: LyricsPayload & { attempts?: { status: string }[] };
   const query = pick?.title ? { title: pick.title, artist: pick.artist } : undefined;

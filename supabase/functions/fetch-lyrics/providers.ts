@@ -1,7 +1,7 @@
 // Pure provider helpers for fetch-lyrics. No Deno globals so Vitest can import it.
 // Shapes were probed on 2026-11-28, see docs/benchmarks/lyrics-probe/README.md.
 
-import { parseDurationSec, pickBest, type Query } from './lyricMatch.ts';
+import { parseDurationSec, pickBest, scriptFits, type Query } from './lyricMatch.ts';
 
 export type ProviderId = 'lyricsplus' | 'apple' | 'lrcmux' | 'lrclib';
 
@@ -128,7 +128,7 @@ export async function lookupEitherOrder<M extends Query>(
     const named = !title || !artist ||
       !!pickBest([{ trackName: title, artistName: artist, syncedLyrics: synced }], [...guesses, { title: m.title, artist: m.artist }]);
     if (named) return { synced, asked: m, reply: r! };
-    if (i === 0 && !strict) kept = { synced, asked: m, reply: r! };
+    if (i === 0 && !strict && scriptFits(m.title, synced)) kept = { synced, asked: m, reply: r! };
   }
   return kept;
 }

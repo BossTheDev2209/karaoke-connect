@@ -1,7 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { applyPlayableVideoFilters, filterEmbeddableVideoDetails, formatDuration } from "./videoSearchParams.ts";
-import { rankForKaraoke } from "./karaokeRank.ts";
-import { mixMvs, MV_WORDS } from "./mvRank.ts";
+import { karaokeScore } from "./karaokeRank.ts";
+import { mixMvs, MV_WORDS, mvScore } from "./mvRank.ts";
+import { rankByViews, viewsOf } from "./viewRank.ts";
 import { searchVideos as searchPublic } from "../playlist-import/innertube.ts";
 
 const corsHeaders = {
@@ -102,18 +103,22 @@ async function searchMvs(apiKey: string, query: string) {
 
   // 1 unit for all of them. Without an answer (quota used up) they are shown unchecked.
   const url = new URL('https://www.googleapis.com/youtube/v3/videos');
-  url.searchParams.set('part', 'status');
+  url.searchParams.set('part', 'status,statistics');
   url.searchParams.set('id', videos.map((v) => v.videoId).join(','));
   url.searchParams.set('key', apiKey);
   const checked = videos.length ? await fetch(url.toString()).then((r) => r.json()).catch(() => null) : null;
+  const views = new Map<string, number | undefined>((checked?.items ?? []).map((v: { id: string; statistics?: { viewCount?: string } }) => [v.id, viewsOf(v.statistics?.viewCount)]));
   const playable = checked?.items && new Set((filterEmbeddableVideoDetails(checked.items) as { id: string }[]).map((v) => v.id));
 
-  const results = videos.filter((v) => !playable || playable.has(v.videoId)).map((v) => ({
+  const usable = videos.filter((v) => !playable || playable.has(v.videoId)).map((v) => ({ ...v, views: views.get(v.videoId) }));
+  // Real videos, then the unclear ones, then audio, lyric uploads and the like.
+  const results = rankByViews(usable, query, (v) => Math.sign(Math.trunc(mvScore(v)))).map((v) => ({
     videoId: v.videoId,
     title: v.title,
     channelTitle: v.channelTitle,
     thumbnail: `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg`,
     duration: `${Math.floor(v.durationSec / 60)}:${String(v.durationSec % 60).padStart(2, '0')}`,
+    views: v.views,
   }));
   console.log(`Found ${results.length} MVs in ${lists.length} of ${MV_WORDS.length} searches`);
   return new Response(JSON.stringify({ results }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -155,7 +160,7 @@ async function searchVideos(apiKey: string, query: string, karaoke = false) {
 
   // Get video details including duration
   const detailsUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
-  detailsUrl.searchParams.set('part', 'contentDetails,snippet,status');
+  detailsUrl.searchParams.set('part', 'contentDetails,snippet,status,statistics');
   detailsUrl.searchParams.set('id', videoIds);
   detailsUrl.searchParams.set('key', apiKey);
 
@@ -171,10 +176,11 @@ async function searchVideos(apiKey: string, query: string, karaoke = false) {
     channelId: item.snippet.channelId,
     thumbnail: item.snippet.thumbnails.medium?.url || item.snippet.thumbnails.default?.url,
     duration: formatDuration(item.contentDetails!.duration),
+    views: viewsOf(item.statistics?.viewCount),
   })) || [];
 
-  // Karaoke mode: float known karaoke providers + karaoke/instrumental titles up.
-  const ranked = karaoke ? rankForKaraoke(results) : results;
+  // Karaoke mode: known karaoke providers and karaoke/instrumental titles stay in front.
+  const ranked = rankByViews(results, query, karaoke ? (v) => Number(karaokeScore(v) > 0) : undefined);
 
   console.log(`Dropped ${detailsItems.length - embeddableItems.length} non-embeddable video results`);
   console.log(`Found ${ranked.length} video results`);
@@ -276,7 +282,7 @@ async function fetchChannelVideos(apiKey: string, channelId: string) {
 
   // Get video details
   const detailsUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
-  detailsUrl.searchParams.set('part', 'contentDetails,snippet,status');
+  detailsUrl.searchParams.set('part', 'contentDetails,snippet,status,statistics');
   detailsUrl.searchParams.set('id', videoIds);
   detailsUrl.searchParams.set('key', apiKey);
 
@@ -292,6 +298,7 @@ async function fetchChannelVideos(apiKey: string, channelId: string) {
     channelId: item.snippet.channelId,
     thumbnail: item.snippet.thumbnails.medium?.url || item.snippet.thumbnails.default?.url,
     duration: formatDuration(item.contentDetails!.duration),
+    views: viewsOf(item.statistics?.viewCount),
   })) || [];
 
   console.log(`Dropped ${detailsItems.length - embeddableItems.length} non-embeddable channel videos`);

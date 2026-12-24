@@ -125,6 +125,8 @@ export interface YouTubeSearchResult {
   channelId?: string;
   thumbnail: string;
   duration: string;
+  /** Missing when YouTube did not say. */
+  views?: number;
 }
 
 export interface YouTubeChannel {

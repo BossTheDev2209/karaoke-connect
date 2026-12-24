@@ -37,6 +37,12 @@ describe('namedInTitle', () => {
   it('matches whole words only', () => {
     expect(namedInTitle(c('Go', 'Moby'), 'Google - Moby Dick', 'x', undefined)).toBe(0);
   });
+  it('does not take an English song for a Thai one by its subtitle and length', () => {
+    const wrong = { ...c('Amnesia', '5 Seconds of Summer', 237), syncedLyrics: '[00:01.00] I drove by all the places we used to hang out' };
+    expect(namedInTitle(wrong, 'แค่อีกวัน [Amnesia]', "AYLA's - Topic", 239)).toBe(0);
+    expect(namedInTitle({ ...wrong, syncedLyrics: '[00:01.00] かな' }, 'แค่อีกวัน [Amnesia]', "AYLA's - Topic", 239)).toBe(0);
+    expect(namedInTitle({ ...wrong, syncedLyrics: '[00:01.00] แค่อีกวัน' }, 'แค่อีกวัน [Amnesia]', "AYLA's - Topic", 239)).toBe(1);
+  });
   it('does not trust length alone for a short common title', () => {
     expect(namedInTitle(c('Love', 'Someone'), 'Love - Karaoke', 'x', 191)).toBe(0);
   });
