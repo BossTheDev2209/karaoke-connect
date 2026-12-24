@@ -258,6 +258,12 @@ export const en = {
     linkPlaceholder: 'Paste a playlist link',
     addSongs: 'Save playlist',
     unsupportedLink: 'That link is not a Spotify, YouTube or Apple Music playlist.',
+    linkProblem: {
+      mix: "YouTube mixes can't be saved. Paste a link to a normal playlist.",
+      album: "Albums can't be saved. Paste a playlist link.",
+      shortLink: "Short Spotify links can't be read. Open it, then copy the open.spotify.com link.",
+      private: 'That list is private to your account. Make a shared or public playlist and paste its link.',
+    },
     sources: 'Spotify, YouTube or Apple Music',
     saved: 'Saved on this device',
     searchPlaceholder: 'Search playlists',
@@ -291,6 +297,7 @@ export const en = {
   importing: {
     closeMessage: 'Close playlist import message',
     reading: 'Reading playlist…',
+    stillBusy: 'Another playlist is still loading. Wait for it, or cancel it.',
     progress: (done: number, total: number) => `${number(done)} of ${number(total)}`,
     addedFrom: (n: number) => `Added ${count(n, 'song', 'songs')} from`,
     missed: (n: number) => `${count(n, 'song', 'songs')} not found`,
@@ -691,6 +698,12 @@ export const th: Dict = {
     linkPlaceholder: 'วางลิงก์เพลย์ลิสต์',
     addSongs: 'บันทึก',
     unsupportedLink: 'ลิงก์นี้ไม่ใช่เพลย์ลิสต์ของ Spotify, YouTube หรือ Apple Music',
+    linkProblem: {
+      mix: 'บันทึกมิกซ์ของ YouTube ไม่ได้ ให้วางลิงก์เพลย์ลิสต์ปกติ',
+      album: 'บันทึกอัลบั้มไม่ได้ ให้วางลิงก์เพลย์ลิสต์',
+      shortLink: 'อ่านลิงก์ย่อของ Spotify ไม่ได้ เปิดลิงก์ก่อน แล้วคัดลอกลิงก์ open.spotify.com มาวาง',
+      private: 'ลิสต์นี้เป็นของส่วนตัวในบัญชีคุณ ให้สร้างเพลย์ลิสต์ที่แชร์หรือเป็นสาธารณะ แล้ววางลิงก์นั้น',
+    },
     sources: 'Spotify, YouTube หรือ Apple Music',
     saved: 'บันทึกไว้ในเครื่องนี้',
     searchPlaceholder: 'ค้นหาเพลย์ลิสต์',
@@ -724,6 +737,7 @@ export const th: Dict = {
   importing: {
     closeMessage: 'ปิดข้อความนำเข้าเพลย์ลิสต์',
     reading: 'กำลังอ่านเพลย์ลิสต์…',
+    stillBusy: 'ยังโหลดเพลย์ลิสต์ก่อนหน้าอยู่ รอให้เสร็จ หรือกดยกเลิก',
     progress: (done, total) => `${thaiNumber(done)} จาก ${thaiNumber(total)}`,
     addedFrom: (n) => `เพิ่ม ${thaiNumber(n)} เพลงจาก`,
     missed: (n) => `หาไม่เจอ ${thaiNumber(n)} เพลง`,

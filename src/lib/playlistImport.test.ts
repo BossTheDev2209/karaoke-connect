@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parsePlaylistLink } from '../../supabase/functions/playlist-import/link';
 import { parseApplePage, parseSpotifyEmbed } from '../../supabase/functions/playlist-import/sources';
 import { rankKaraoke, rankSongs } from '../../supabase/functions/playlist-import/match';
-import { addAll, createLookup, readPlaylist, type ImportCall } from './playlistImport';
+import { addAll, createLookup, findPlaylistLink, linkProblem, readPlaylist, type ImportCall } from './playlistImport';
 import type { BlockItem, TrackItem } from './playlistStore';
 import type { YouTubeSearchResult } from '@/types/karaoke';
 import { parseMusicSongs, parseVideos } from '../../supabase/functions/playlist-import/innertube';
@@ -61,6 +61,26 @@ describe.each([
 
 const t = (title: string, artist: string, durationSec: number) => ({ title, artist, durationSec });
 const c = (videoId: string, title: string, channelTitle: string, durationSec: number) => ({ videoId, title, channelTitle, durationSec });
+
+describe('pasted text', () => {
+  it('finds the link inside a share message', () => {
+    const link = 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc';
+    expect(findPlaylistLink(`Listen to this playlist\n${link}`)).toBe(link);
+    expect(findPlaylistLink('adele hello')).toBeNull();
+  });
+
+  it.each([
+    ['https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ', 'mix'],
+    ['https://open.spotify.com/intl-th/album/1DFixLWuPkv3KT3TnV35m3', 'album'],
+    ['https://music.apple.com/th/album/x/1440935467', 'album'],
+    ['https://spotify.link/abc123', 'shortLink'],
+    ['https://open.spotify.com/collection/tracks', 'private'],
+    ['https://music.apple.com/library/playlist/p.abc', 'private'],
+    ['https://music.youtube.com/playlist?list=LM', 'private'],
+    ['https://example.com/album/1', null],
+    ['adele hello', null],
+  ])('explains %s', (text, problem) => expect(linkProblem(text)).toBe(problem));
+});
 
 describe('rankSongs', () => {
   it('prefers the same title over a closer length', () => {

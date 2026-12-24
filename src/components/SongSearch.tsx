@@ -11,7 +11,7 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { toast } from '@/hooks/use-toast';
 import { YouTubeIcon } from '@/components/YouTubeIcon';
 import { isSearchLimit, searchLimitEnds } from '@/lib/searchLimit';
-import { parsePlaylistLink } from '@/lib/playlistImport';
+import { findPlaylistLink, linkProblem } from '@/lib/playlistImport';
 import { finalTranscriptFromSpeechEvent, type SpeechResultEventLike } from '@/lib/voiceSearch';
 
 interface SpeechRecognitionErrorLike extends Event {
@@ -48,7 +48,7 @@ interface SongSearchProps {
   /** The player removes vocals itself, so look for the original recording. */
   originals?: boolean;
   /** A pasted playlist link goes here instead of being searched for. */
-  onPlaylistLink?: (url: string) => void;
+  onPlaylistLink?: (url: string) => boolean;
 }
 
 type SearchTab = 'songs' | 'artists';
@@ -94,10 +94,18 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   const handleSearch = async (searchQuery = query, tab = activeTab, mv = mvOn) => {
     const trimmedQuery = searchQuery.trim();
     if (!trimmedQuery) return;
-    if (onPlaylistLink && parsePlaylistLink(trimmedQuery)) {
-      onPlaylistLink(trimmedQuery);
-      setQuery('');
-      return;
+    if (onPlaylistLink) {
+      const link = findPlaylistLink(trimmedQuery);
+      if (link) {
+        if (onPlaylistLink(link)) setQuery('');
+        return;
+      }
+      // A link to one video is still worth searching for, even inside a mix.
+      const problem = !/[?&]v=|youtu\.be\//.test(trimmedQuery) && linkProblem(trimmedQuery);
+      if (problem) {
+        toast({ title: strings().playlist.linkProblem[problem], variant: 'destructive' });
+        return;
+      }
     }
 
     const ticket = ++searchRef.current;

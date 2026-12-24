@@ -1,7 +1,34 @@
-export { parsePlaylistLink } from '../../supabase/functions/playlist-import/link';
+import { parsePlaylistLink } from '../../supabase/functions/playlist-import/link';
 import type { Song, YouTubeSearchResult } from '@/types/karaoke';
 import { isTrack, trackKey, type BlockItem, type SearchMode, type TrackItem } from '@/lib/playlistStore';
 import { strings } from '@/lib/i18n';
+
+/** The playlist link in pasted text, which may be a share message with words around it. */
+export const findPlaylistLink = (text: string) => text.split(/\s+/).find((word) => parsePlaylistLink(word)) ?? null;
+
+export type LinkProblem = 'mix' | 'album' | 'shortLink' | 'private';
+
+const problemOf = (word: string): LinkProblem | null => {
+  let url: URL;
+  try {
+    url = new URL(/^https?:\/\//i.test(word) ? word : `https://${word}`);
+  } catch {
+    return null;
+  }
+  const { hostname: host, pathname: path } = url;
+  if (host === 'spotify.link' || host === 'spotify.app.link') return 'shortLink';
+  if (host === 'open.spotify.com' || host === 'music.apple.com') {
+    if (/\/album\//.test(path)) return 'album';
+    return /\/(collection|library)\b/.test(path) ? 'private' : null;
+  }
+  if (!/^((www|m|music)\.)?youtube\.com$|^youtu\.be$/.test(host)) return null;
+  const list = url.searchParams.get('list') ?? '';
+  if (/^(LL|LM|WL)$/.test(list)) return 'private';
+  return list.startsWith('RD') ? 'mix' : null;
+};
+
+/** Why a link to a music service cannot be saved, when more can be said than "not a playlist". */
+export const linkProblem = (text: string) => text.split(/\s+/).map(problemOf).find(Boolean) ?? null;
 
 export const CHUNK = 10;
 // YouTube stops answering a server that asks in bursts.

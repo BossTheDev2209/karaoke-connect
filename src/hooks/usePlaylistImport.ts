@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { usePlaylists } from '@/hooks/usePlaylists';
+import { toast } from '@/hooks/use-toast';
+import { strings } from '@/lib/i18n';
 import { addAll, createLookup, forQueue, readPlaylist, type ImportCall, type ImportReply } from '@/lib/playlistImport';
 import { isTrack, type BlockItem, type SavedPlaylist, type SearchMode } from '@/lib/playlistStore';
 import type { Song } from '@/types/karaoke';
@@ -66,8 +68,7 @@ export function usePlaylistImport({ karaoke, userId, onSongs, onUndo, onBlock }:
     return queued;
   }, []);
 
-  const start = useCallback(async (url: string) => {
-    if (controllerRef.current) return;
+  const read = useCallback(async (url: string) => {
     const controller = new AbortController();
     controllerRef.current = controller;
     addedRef.current = [];
@@ -82,6 +83,8 @@ export function usePlaylistImport({ karaoke, userId, onSongs, onUndo, onBlock }:
       setOpenId(id);
       setState({ status: 'saved', name: list.name, total: list.total });
       latest.current.onBlock();
+      // The opened block alone did not read as "saved"; say it the way Save queue does.
+      toast({ title: strings().playlist.savedToast, description: strings().playlist.savedCount(list.items.length) });
     } catch (err) {
       if (controller.signal.aborted) setState({ status: 'idle' });
       else setState({ status: 'error', reason: REASONS[(err as Error).message] ?? 'failed', added: 0 });
@@ -89,6 +92,16 @@ export function usePlaylistImport({ karaoke, userId, onSongs, onUndo, onBlock }:
       controllerRef.current = null;
     }
   }, []);
+
+  /** False when another import is running, so the caller can keep the link. */
+  const start = useCallback((url: string) => {
+    if (controllerRef.current) {
+      toast({ title: strings().importing.stillBusy, variant: 'destructive' });
+      return false;
+    }
+    void read(url);
+    return true;
+  }, [read]);
 
   const addPlaylist = useCallback(async (playlist: SavedPlaylist) => {
     if (controllerRef.current || !playlist.songs.length) return;

@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { rowKey, type RowStatus, type usePlaylistImport } from '@/hooks/usePlaylistImport';
 import { filterPlaylists, isTrack, type BlockItem, type SavedPlaylist, type SearchMode } from '@/lib/playlistStore';
-import { parsePlaylistLink } from '@/lib/playlistImport';
+import { findPlaylistLink, linkProblem, type LinkProblem } from '@/lib/playlistImport';
 import { strings, useT } from '@/lib/i18n';
 import { Song } from '@/types/karaoke';
 import { toast } from '@/hooks/use-toast';
@@ -108,7 +108,7 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, importer }) => {
     if (saved && openRef.current) scrollRef.current?.scrollTo({ top: openRef.current.offsetTop });
   }, [saved, expandedId]);
   const [link, setLink] = useState('');
-  const [linkError, setLinkError] = useState(false);
+  const [linkError, setLinkError] = useState<LinkProblem | 'unsupported' | null>(null);
   const [query, setQuery] = useState('');
   const [newName, setNewName] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -122,13 +122,14 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, importer }) => {
 
   const importLink = (text: string) => {
     if (importing || !text.trim()) return;
-    if (!parsePlaylistLink(text)) {
-      setLinkError(true);
+    const found = findPlaylistLink(text);
+    if (!found) {
+      setLinkError(linkProblem(text) ?? 'unsupported');
       return;
     }
     setLink('');
-    setLinkError(false);
-    importer.start(text.trim());
+    setLinkError(null);
+    importer.start(found);
   };
 
   const showSaveFailure = () => {
@@ -189,18 +190,18 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, importer }) => {
               value={link}
               onChange={(event) => {
                 setLink(event.target.value);
-                setLinkError(false);
+                setLinkError(null);
               }}
               onPaste={(event) => {
                 const text = event.clipboardData.getData('text');
-                if (importing || !parsePlaylistLink(text)) return;
+                if (importing || !findPlaylistLink(text)) return;
                 event.preventDefault();
                 importLink(text);
               }}
               placeholder={t.playlist.linkPlaceholder}
               inputMode="url"
               className="h-11 min-w-0 rounded-control border-border bg-background/55 text-base md:text-sm"
-              aria-invalid={linkError}
+              aria-invalid={!!linkError}
               aria-describedby={linkError ? 'playlist-link-error' : 'playlist-link-hint'}
             />
             <Button type="submit" variant="secondary" disabled={importing || !link.trim()} className="h-11 shrink-0 rounded-control">
@@ -208,9 +209,14 @@ export const Playlists: React.FC<PlaylistsProps> = ({ queue, importer }) => {
             </Button>
           </div>
           {linkError ? (
-            <p id="playlist-link-error" role="alert" className="mt-2 text-xs text-destructive">{t.playlist.unsupportedLink}</p>
+            <p id="playlist-link-error" role="alert" className="mt-2 text-xs text-destructive">
+              {linkError === 'unsupported' ? t.playlist.unsupportedLink : t.playlist.linkProblem[linkError]}
+            </p>
           ) : (
-            <p id="playlist-link-hint" className="mt-2 text-xs text-muted-foreground">{t.playlist.sources}</p>
+            // the button is off while another import runs, so say why
+            <p id="playlist-link-hint" role="status" className="mt-2 text-xs text-muted-foreground">
+              {importing && link.trim() ? t.importing.stillBusy : t.playlist.sources}
+            </p>
           )}
         </form>
 
