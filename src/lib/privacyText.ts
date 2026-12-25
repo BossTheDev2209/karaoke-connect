@@ -17,7 +17,7 @@ const LINKS = {
 export const PRIVACY: Record<'en' | 'th', Policy> = {
   en: {
     title: 'Privacy',
-    updated: 'Last updated 24 December 2026',
+    updated: 'Last updated 25 December 2026',
     summary: [
       'KodHard has no accounts, no ads and no analytics.',
       'Your nickname and the songs you add are shared with your room, and a room is open to anyone who has its code.',
@@ -29,16 +29,17 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         body: [
           'When you enter a room, the people in it see your nickname, a random ID and picture made for this visit, and whether your device is the stage or a remote.',
           'The room code, the song queue with the nickname of whoever added each song, the playback position, lyrics someone chose for a song, and whether the next song plays by itself are saved in our database, so a room survives a reload. Anyone who types the code can see and change them. Codes have only four characters, so do not use a nickname you would not want a stranger to read.',
+          'When you set the lyric timing of a song, the timing is saved with the video ID, which lyrics it fits and the time you set it, and used in every room that plays that video with the same lyrics. Your nickname and room code are not saved with it, and anyone can change it.',
           'Saved rooms are not deleted automatically yet. You can take songs out of the queue at any time, or ask us to delete a room.',
         ],
       },
       {
         title: 'What stays on your device',
-        body: ['Your browser keeps the following for this site. Nothing in this list is sent to us. Clearing the site data in your browser removes it.'],
+        body: ['Your browser keeps the following for this site. Apart from lyric timing, nothing in this list is sent to us. Clearing the site data in your browser removes it.'],
         list: [
           'Your nickname and random ID, until you close the tab or leave the room.',
           'Language, volume, speaker, search, lyric and vocal settings, including how lyrics show for Thai songs and for other songs, and whether queue messages are on.',
-          'Playlists you saved, lyrics already loaded, and lyric timing you set.',
+          'Playlists you saved, lyrics already loaded, and a copy of lyric timing used in your rooms.',
         ],
       },
       {
@@ -93,7 +94,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
   },
   th: {
     title: 'ความเป็นส่วนตัว',
-    updated: 'แก้ไขล่าสุด 24 ธันวาคม 2026',
+    updated: 'แก้ไขล่าสุด 25 ธันวาคม 2026',
     summary: [
       'KodHard ไม่มีบัญชีผู้ใช้ ไม่มีโฆษณา และไม่มีระบบเก็บสถิติผู้ใช้',
       'ชื่อเล่นและเพลงที่คุณเพิ่มจะเห็นกันทั้งห้อง และใครก็ตามที่มีรหัสห้องเข้ามาได้',
@@ -105,16 +106,17 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         body: [
           'เมื่อคุณเข้าห้อง คนในห้องจะเห็นชื่อเล่น รหัสสุ่มกับรูปที่สร้างขึ้นสำหรับครั้งนี้ และเห็นว่าเครื่องของคุณเป็นจอหลักหรือรีโมต',
           'รหัสห้อง คิวเพลงพร้อมชื่อเล่นของคนที่เพิ่มแต่ละเพลง ตำแหน่งที่เล่นอยู่ เนื้อเพลงที่มีคนเลือกให้เพลง และการตั้งค่าเล่นเพลงถัดไปอัตโนมัติ จะเก็บในฐานข้อมูลของเรา เพื่อให้ห้องยังอยู่เมื่อโหลดหน้าใหม่ ใครที่พิมพ์รหัสห้องก็ดูและแก้ได้ รหัสมีแค่ 4 ตัว จึงไม่ควรใช้ชื่อเล่นที่ไม่อยากให้คนแปลกหน้าเห็น',
+          'เมื่อคุณปรับจังหวะเนื้อเพลง เราจะเก็บจังหวะนั้นพร้อมรหัสวิดีโอ ข้อมูลว่าใช้กับเนื้อเพลงชุดไหน และเวลาที่ปรับ แล้วใช้ในทุกห้องที่เปิดวิดีโอนั้นด้วยเนื้อเพลงชุดเดียวกัน เราไม่เก็บชื่อเล่นหรือรหัสห้องไว้ด้วย และใครก็แก้จังหวะได้',
           'ตอนนี้ยังไม่มีการลบห้องที่เก็บไว้โดยอัตโนมัติ คุณเอาเพลงออกจากคิวได้ตลอด หรือแจ้งให้เราลบห้องได้',
         ],
       },
       {
         title: 'สิ่งที่อยู่ในเครื่องของคุณ',
-        body: ['เบราว์เซอร์จะเก็บข้อมูลต่อไปนี้ไว้สำหรับเว็บนี้ ข้อมูลในรายการนี้ไม่ได้ส่งมาให้เรา ถ้าล้างข้อมูลเว็บไซต์ในเบราว์เซอร์ก็จะหายไป'],
+        body: ['เบราว์เซอร์จะเก็บข้อมูลต่อไปนี้ไว้สำหรับเว็บนี้ นอกจากจังหวะเนื้อเพลงแล้ว ข้อมูลในรายการนี้ไม่ได้ส่งมาให้เรา ถ้าล้างข้อมูลเว็บไซต์ในเบราว์เซอร์ก็จะหายไป'],
         list: [
           'ชื่อเล่นและรหัสสุ่ม จนกว่าจะปิดแท็บหรือออกจากห้อง',
           'การตั้งค่าภาษา เสียง ลำโพง การค้นหา เนื้อเพลง และการตัดเสียงร้อง รวมถึงวิธีแสดงเนื้อเพลงของเพลงไทยกับเพลงอื่น และการเปิดปิดข้อความแจ้งเรื่องคิว',
-          'เพลย์ลิสต์ที่บันทึกไว้ เนื้อเพลงที่เคยโหลด และจังหวะเนื้อเพลงที่คุณปรับ',
+          'เพลย์ลิสต์ที่บันทึกไว้ เนื้อเพลงที่เคยโหลด และสำเนาจังหวะเนื้อเพลงที่ใช้ในห้องของคุณ',
         ],
       },
       {

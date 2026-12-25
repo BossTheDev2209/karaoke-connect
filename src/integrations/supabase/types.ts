@@ -14,6 +14,27 @@ export type Database = {
   }
   public: {
     Tables: {
+      lyric_timings: {
+        Row: {
+          lyrics_key: string
+          offset_sec: number
+          updated_at: string
+          video_id: string
+        }
+        Insert: {
+          lyrics_key: string
+          offset_sec: number
+          updated_at?: string
+          video_id: string
+        }
+        Update: {
+          lyrics_key?: string
+          offset_sec?: number
+          updated_at?: string
+          video_id?: string
+        }
+        Relationships: []
+      }
       room_state: {
         Row: {
           code: string

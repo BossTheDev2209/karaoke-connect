@@ -41,6 +41,10 @@ interface LyricsDisplayProps extends Partial<LyricsSearchProps> {
   onOffsetChange?: (offset: number) => void;
   /** The chosen value, for the room. */
   onOffsetCommit?: (offset: number) => void;
+  /** The timing somebody synced, in use or not. 0: nothing to switch between. */
+  syncedOffset?: number;
+  originalTiming?: boolean;
+  onOriginalTiming?: (original: boolean) => void;
   /** Sync mode: the tapped line is being sung now. */
   onSync?: (lineTime: number) => void;
   karaokeHint?: boolean;
@@ -102,6 +106,9 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   offset = 0,
   onOffsetChange,
   onOffsetCommit,
+  syncedOffset = 0,
+  originalTiming = false,
+  onOriginalTiming,
   onSync,
   karaokeHint = false,
   onSeek,
@@ -408,18 +415,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
         <div className="shrink-0 border-t border-line pt-3">
           {timingOpen && onOffsetChange && (
           <div className="pb-3">
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-xs font-medium text-foreground">{t.lyricsPanel.timing}</span>
-              {offset !== 0 && (
-                <button
-                  type="button"
-                  onClick={() => onOffsetCommit?.(0)}
-                  className="text-xs font-medium text-primary transition-opacity hover:opacity-70"
-                >
-                  {t.lyricsPanel.reset}
-                </button>
-              )}
-            </div>
+            <p className="mb-1.5 text-xs font-medium text-foreground">{t.lyricsPanel.timing}</p>
             <p className="mb-2 text-center text-xs text-muted-foreground" aria-live="polite">
               {offset === 0
                 ? t.lyricsPanel.onTime
@@ -481,6 +477,15 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
               </Button>
             )}
           </div>
+          {syncedOffset !== 0 && onOriginalTiming && (
+            <button
+              type="button"
+              onClick={() => onOriginalTiming(!originalTiming)}
+              className="mx-auto mt-1 block min-h-11 px-3 text-xs text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
+            >
+              {originalTiming ? t.lyricsPanel.useSynced : t.lyricsPanel.useOriginal}
+            </button>
+          )}
         </div>
       )}
     </div>

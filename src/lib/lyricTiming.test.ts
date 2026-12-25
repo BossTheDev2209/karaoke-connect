@@ -4,6 +4,7 @@ import {
   LYRIC_OFFSETS_MAX,
   clampOffset,
   forgetLyricOffset,
+  lyricsKey,
   patchSong,
   readLyricOffset,
   resolveOffset,
@@ -26,11 +27,22 @@ describe('lyric offset', () => {
     expect(clampOffset('4')).toBe(0);
   });
 
-  it('prefers the room, then the device; an explicit 0 wins', () => {
+  it('prefers the room, then everyone, then the device; an explicit 0 wins', () => {
     expect(resolveOffset(undefined, null)).toBe(0);
     expect(resolveOffset(undefined, 7)).toBe(7);
     expect(resolveOffset(0, 7)).toBe(0);
     expect(resolveOffset(199, null)).toBe(120);
+    expect(resolveOffset(undefined, null, 5)).toBe(5);
+    expect(resolveOffset(undefined, 7, 5)).toBe(5);
+    expect(resolveOffset(undefined, 7, null)).toBe(7);
+  });
+
+  it('tells differently timed lyrics apart, in the form the database accepts', () => {
+    const key = lyricsKey([{ time: 0 }, { time: 12.34 }, { time: 201.5 }]);
+    expect(key).toBe('3:0.0:201.5');
+    expect(key).toMatch(/^[0-9]{1,5}:[0-9]{1,5}\.[0-9]:[0-9]{1,5}\.[0-9]$/);
+    expect(lyricsKey([{ time: 0 }, { time: 12.34 }, { time: 203 }])).not.toBe(key);
+    expect(lyricsKey([])).toBeNull();
   });
 
   it('remembers per video and forgets', () => {

@@ -57,7 +57,8 @@ import { queuePopupsOn } from '@/lib/queuePopups';
 import { HandCount } from '@/components/HandCount';
 import { Mascot } from '@/components/Mascot';
 import { PlainLyrics } from '@/components/PlainLyrics';
-import { clampOffset, forgetLyricOffset, patchSong, readLyricOffset, resolveOffset, syncOffset, writeLyricOffset } from '@/lib/lyricTiming';
+import { useSharedTiming } from '@/hooks/useSharedTiming';
+import { clampOffset, forgetLyricOffset, lyricsKey, patchSong, readLyricOffset, resolveOffset, syncOffset, writeLyricOffset } from '@/lib/lyricTiming';
 import { parseDurationSec } from '../../supabase/functions/fetch-lyrics/lyricMatch';
 import { StageBackground } from '@/components/StageBackground';
 import { connectionStatus } from '@/lib/connectionStatus';
@@ -544,11 +545,18 @@ const Room = () => {
     if (currentSong) updateSong(currentSong.id, { hasVocals });
   };
 
-  // Lyric timing: the room's value on the song, else what this device remembers for the video.
+  // Lyric timing: the room's value on the song, else what the last person in any room saved, else what
+  // this device remembers. The saved one stays out of the queue and of this device's memory, so a correction arrives.
   const [offsetDraft, setOffsetDraft] = useState<number | null>(null); // while the slider is held
   const [, setForgotten] = useState(0);
   const rememberedOffset = currentSong ? readLyricOffset(currentSong.videoId) : null;
-  const lyricsOffset = offsetDraft ?? resolveOffset(currentSong?.lyricOffset, rememberedOffset);
+  const { shared: sharedOffset, share: shareOffset } = useSharedTiming(
+    currentSong?.id,
+    currentSong?.videoId,
+    preloadedLyrics?.isSynced ? lyricsKey(preloadedLyrics.lyrics) : null,
+  );
+  const syncedOffset = resolveOffset(currentSong?.lyricOffset, rememberedOffset, sharedOffset);
+  const lyricsOffset = offsetDraft ?? (currentSong?.originalTiming ? 0 : syncedOffset);
   useEffect(() => setOffsetDraft(null), [currentSong?.id, currentSong?.lyricOffset]);
   const timingSeenRef = useRef<{ id: string; offset?: number }>();
   // Only the clock hands its memory to the room, and once per song, so two devices cannot fight.
@@ -565,17 +573,27 @@ const Room = () => {
       // cleared by someone who chose other lyrics
       forgetLyricOffset(videoId);
       setForgotten((n) => n + 1);
-    } else if (isClock && !timingFilledRef.current.has(id)) {
+    } else if (typeof sharedOffset === 'number') {
+      // newer than this device's, which may also belong to other lyrics
+      forgetLyricOffset(videoId);
+    } else if (sharedOffset === null && isClock && !timingFilledRef.current.has(id)) {
       timingFilledRef.current.add(id);
       const remembered = readLyricOffset(videoId);
       if (remembered !== null) updateSong(id, { lyricOffset: remembered });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentSong?.id, currentSong?.lyricOffset, isClock, updateSong]);
+  }, [currentSong?.id, currentSong?.lyricOffset, sharedOffset, isClock, updateSong]);
 
   const commitOffset = (offset: number) => {
     setOffsetDraft(null);
-    if (currentSong) updateSong(currentSong.id, { lyricOffset: clampOffset(offset) });
+    if (!currentSong) return;
+    updateSong(currentSong.id, { lyricOffset: clampOffset(offset), originalTiming: undefined });
+    shareOffset(offset);
+  };
+  // For this room only: nothing is sent to the server, so the synced timing stays for everyone.
+  const setOriginalTiming = (original: boolean) => {
+    setOffsetDraft(null);
+    if (currentSong) updateSong(currentSong.id, { originalTiming: original || undefined });
   };
   const syncLine = (lineTime: number) => {
     const position = role === 'remote' ? expectedPosition(playbackState, Date.now()) : effectiveTime;
@@ -589,7 +607,7 @@ const Room = () => {
     preloadedLyrics,
     lyricsOffset
   );
-  const karaokeHint = lyricsSynced && currentSong?.lyricOffset === undefined && rememberedOffset === null && hasOnScreenLyrics(currentSong);
+  const karaokeHint = lyricsSynced && currentSong?.lyricOffset === undefined && rememberedOffset === null && sharedOffset === null && hasOnScreenLyrics(currentSong);
   // useLyrics subtracts the same offset from the time it is given, so the sweep and the line highlight agree.
   const lyricTime = effectiveTime - lyricsOffset;
   const lyricsInitialSearch = currentSong ? lrclibSearchText(currentSong.title, currentSong.artist) : '';
@@ -598,7 +616,7 @@ const Room = () => {
     if (!currentSong) return;
     setOffsetDraft(null);
     forgetLyricOffset(currentSong.videoId);
-    updateSong(currentSong.id, { lyricPick: { ...pick, at: Date.now() }, lyricOffset: undefined });
+    updateSong(currentSong.id, { lyricPick: { ...pick, at: Date.now() }, lyricOffset: undefined, originalTiming: undefined });
   };
   const stageLine = lyricsSynced && currentLineIndex >= 0 ? lyrics[currentLineIndex] : null;
 
@@ -977,6 +995,9 @@ const Room = () => {
             offset={lyricsOffset}
             onOffsetChange={setOffsetDraft}
             onOffsetCommit={commitOffset}
+            syncedOffset={syncedOffset}
+            originalTiming={!!currentSong?.originalTiming}
+            onOriginalTiming={setOriginalTiming}
             onSync={syncLine}
             karaokeHint={karaokeHint}
             onSeek={handleSeek}
@@ -1232,6 +1253,9 @@ const Room = () => {
               offset={lyricsOffset}
               onOffsetChange={setOffsetDraft}
               onOffsetCommit={commitOffset}
+              syncedOffset={syncedOffset}
+              originalTiming={!!currentSong?.originalTiming}
+              onOriginalTiming={setOriginalTiming}
               onSync={syncLine}
               karaokeHint={karaokeHint}
               onSeek={handleSeek}

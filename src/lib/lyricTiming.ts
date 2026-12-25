@@ -1,4 +1,4 @@
-import type { Song } from '@/types/karaoke';
+import type { LyricLine, Song } from '@/types/karaoke';
 
 // Seconds, each way: a music video can tell a story for more than a minute before the song starts.
 export const MAX_LYRIC_OFFSET = 120;
@@ -15,9 +15,13 @@ export function clampOffset(seconds: unknown): number {
 /** The offset that makes the line timed at `lineTime` start at `position` in the video. */
 export const syncOffset = (position: number, lineTime: number): number => clampOffset(position - lineTime);
 
-/** The room's value, else this device's, else none. An explicit 0 is a value. */
-export const resolveOffset = (shared: number | undefined, remembered: number | null): number =>
-  clampOffset(shared ?? remembered ?? 0);
+/** The room's value, else the one saved for everyone, else this device's, else none. An explicit 0 is a value. */
+export const resolveOffset = (room: number | undefined, remembered: number | null, shared?: number | null): number =>
+  clampOffset(room ?? shared ?? remembered ?? 0);
+
+/** Tells lyrics apart by how they are timed: an offset made for one version is wrong for another. */
+export const lyricsKey = (lyrics: Pick<LyricLine, 'time'>[]): string | null =>
+  lyrics.length ? `${lyrics.length}:${lyrics[0].time.toFixed(1)}:${lyrics[lyrics.length - 1].time.toFixed(1)}` : null;
 
 type Entry = [videoId: string, offset: number];
 

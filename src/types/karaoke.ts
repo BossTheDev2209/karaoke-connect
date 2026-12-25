@@ -45,6 +45,8 @@ export interface Song {
   hasVocals?: boolean;
   /** Seconds the lyrics start later in this video than in the song they were timed to (a karaoke intro). Shared by the room. */
   lyricOffset?: number;
+  /** The room looks at the lyrics' own timing for now; the synced one is kept. */
+  originalTiming?: boolean;
   /** Lyrics someone in the room chose by hand; every device loads the same ones. */
   lyricPick?: LyricPick;
 }
