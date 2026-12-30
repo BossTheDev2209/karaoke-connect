@@ -4,6 +4,18 @@ export function applyPlayableVideoFilters(searchUrl: URL): URL {
   return searchUrl;
 }
 
+export function channelSearchUrl(channelId: string, query = ''): URL {
+  const url = new URL('https://www.googleapis.com/youtube/v3/search');
+  const term = query.trim();
+  url.searchParams.set('part', 'snippet');
+  url.searchParams.set('channelId', channelId);
+  url.searchParams.set('type', 'video');
+  url.searchParams.set('maxResults', '20');
+  url.searchParams.set('order', term ? 'relevance' : 'viewCount');
+  if (term) url.searchParams.set('q', term);
+  return applyPlayableVideoFilters(url);
+}
+
 interface VideoDetailsWithStatus {
   status?: {
     embeddable?: boolean;

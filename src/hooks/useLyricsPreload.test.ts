@@ -23,6 +23,18 @@ beforeEach(() => {
 });
 
 describe('loadLyrics', () => {
+  it('refreshes pre-catalog matches once and preserves manual choices', async () => {
+    const video = song({ title: 'Series EP: Song', artist: 'Series' });
+    const old = { ...reply('old').data, savedAt: Date.now(), v: 6 };
+    localStorage.setItem('kc:lyrics:v1:v', JSON.stringify(old));
+    invoke.mockResolvedValueOnce(reply('corrected'));
+    await loadLyrics(video);
+    expect((await loadLyrics(video))?.lyrics[0].text).toBe('corrected');
+    localStorage.setItem('kc:lyrics:v1:v', JSON.stringify({ ...old, override: { provider: 'apple' } }));
+    expect((await loadLyrics(video))?.lyrics[0].text).toBe('old');
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
   it('follows a choice once, then answers it from the cache', async () => {
     invoke.mockResolvedValueOnce(reply('[00:01.00]auto'));
     await loadLyrics(song());

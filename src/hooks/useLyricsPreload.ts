@@ -4,6 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { parsePlainLyrics, parseSyncedLyrics } from '@/lib/lrc';
 import { lookupLrclib } from '@/lib/lrclib';
 import { scriptFits } from '../../supabase/functions/fetch-lyrics/lyricMatch';
+import { recordingQuery } from '../../supabase/functions/fetch-lyrics/recording';
 import { answers, readLyricsCache, writeLyricsCache } from '@/lib/lyricsCache';
 
 export type LyricStatus = 'pending' | 'loading' | 'loaded' | 'error' | 'not_found';
@@ -40,11 +41,14 @@ export const toPreloaded = (data: LyricsPayload): Loaded => {
 export async function loadLyrics(song: Song): Promise<Loaded | null> {
   const pick = song.lyricPick;
   const hit = song.videoId ? readLyricsCache(song.videoId) : null;
-  // Before version 6 a song of the same length could pass on its subtitle alone.
-  const suspect = !!hit && !hit.override && (hit.v ?? 1) < 6 && !scriptFits(song.title, hit.syncedLyrics || hit.plainLyrics);
+  // Refresh automatic entries once when their video can use catalog matching.
+  const suspect = !!hit && !hit.override && (
+    ((hit.v ?? 1) < 7 && !!recordingQuery(song)) ||
+    ((hit.v ?? 1) < 6 && !scriptFits(song.title, hit.syncedLyrics || hit.plainLyrics))
+  );
   if (hit && !suspect && answers(hit, pick?.at)) return toPreloaded(hit);
 
-  let data: LyricsPayload & { attempts?: { status: string }[] };
+  let data: LyricsPayload & { catalogUnavailable?: boolean; attempts?: { status: string }[] };
   const query = pick?.title ? { title: pick.title, artist: pick.artist } : undefined;
   if (pick?.lrclibId !== undefined) {
     const [track] = await lookupLrclib({ id: pick.lrclibId });
@@ -69,14 +73,14 @@ export async function loadLyrics(song: Song): Promise<Loaded | null> {
   if (pick && found.status !== 'loaded') return null;
 
   // A miss caused by provider errors/timeouts is transient: don't pin it as "not found" for a day.
-  const providerDown = (data?.attempts ?? []).some((a) => a.status === 'error' || a.status === 'timeout');
+  const providerDown = data?.catalogUnavailable || (data?.attempts ?? []).some((a) => a.status === 'error' || a.status === 'timeout');
   const transientMiss = found.status !== 'loaded' && providerDown;
   if (song.videoId && !transientMiss) writeLyricsCache(song.videoId, {
     syncedLyrics: data?.syncedLyrics ?? null,
     plainLyrics: data?.plainLyrics ?? null,
     source: data?.source ?? null,
     override: pick ? { provider: pick.provider, query } : undefined,
-    provisional: (providerDown && !data?.syncedLyrics?.includes('<')) || undefined,
+    provisional: data?.catalogUnavailable || (providerDown && !data?.syncedLyrics?.includes('<')) || undefined,
     pick: pick?.at,
     savedAt: Date.now(),
   });

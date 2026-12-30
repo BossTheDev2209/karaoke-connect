@@ -2,7 +2,7 @@ import { similarity } from '../fetch-lyrics/lyricMatch.ts';
 import { karaokeScore, rankForKaraoke } from '../youtube-search/karaokeRank.ts';
 import type { ImportTrack } from './sources.ts';
 
-export interface VideoCandidate { videoId: string; title: string; channelTitle: string; durationSec: number; badge?: 'artist' | 'verified'; [k: string]: unknown }
+export interface VideoCandidate { videoId: string; album?: string; title: string; channelTitle: string; durationSec: number; badge?: 'artist' | 'verified'; [k: string]: unknown }
 
 const MIN_TITLE = 0.6;
 const KEEP = 3; // spares, in case the best one may not be embedded

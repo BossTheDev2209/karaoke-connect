@@ -48,6 +48,18 @@ describe('lineViews', () => {
     expect([main.text, sub?.text]).toEqual(['RAK', 'รัก']);
     expect(main.words).toEqual([{ text: 'RAK', time: 0, end: 2 }]);
   });
+  it.each([['ねこ', 'neko'], ['你好', 'nǐ hǎo'], ['한국', 'hanguk']])('shows only the timed reading for %s', (text, reading) => {
+    const source = { time: 0, text, words: [{ time: 0, end: 2, text }] };
+    const lines = lineViews(source, undefined, spacedChunks(reading), 'romanizedOnly');
+    expect(lines).toHaveLength(1);
+    expect(lines[0].text).toBe(reading);
+    expect(lines[0].words.at(-1)?.end).toBe(2);
+  });
+  it('stores the reading-only preference for foreign lyrics and keeps Latin lines', () => {
+    expect(storedView('foreign', () => 'romanizedOnly')).toBe('romanizedOnly');
+    expect(storedView('thai', () => 'romanizedOnly')).toBeNull();
+    expect(lineViews({ time: 0, text: 'hello' }, undefined, undefined, 'romanizedOnly')[0].text).toBe('hello');
+  });
   it('shows the original when a line cannot be romanized', () => {
     expect(lineViews(line, undefined, undefined, 'romanized')).toHaveLength(1);
   });

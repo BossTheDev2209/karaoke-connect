@@ -12,6 +12,7 @@ import { useVocalRemoval } from '@/hooks/useVocalRemoval';
 import { useYouTubeAccount } from '@/hooks/useYouTubeAccount';
 import { useDiscordPresence } from '@/hooks/useDiscordPresence';
 import { appReason, bridge as bridgeApi, clampSemitones, interpolateBridgeTime, isTrackFinished, isTrackLoaded, isTrackStalled, videoNeedsCorrection, desktopApp, soundArgs } from '@/lib/audioBridge';
+import { releaseTitle } from '../../supabase/functions/fetch-lyrics/recording';
 import { lrclibSearchText } from '@/lib/lrclib';
 import { initRomanization, containsJapanese } from '@/lib/romanization';
 import { usePlaylistImport } from '@/hooks/usePlaylistImport';
@@ -610,7 +611,7 @@ const Room = () => {
   const karaokeHint = lyricsSynced && currentSong?.lyricOffset === undefined && rememberedOffset === null && sharedOffset === null && hasOnScreenLyrics(currentSong);
   // useLyrics subtracts the same offset from the time it is given, so the sweep and the line highlight agree.
   const lyricTime = effectiveTime - lyricsOffset;
-  const lyricsInitialSearch = currentSong ? lrclibSearchText(currentSong.title, currentSong.artist) : '';
+  const lyricsInitialSearch = currentSong ? lrclibSearchText(releaseTitle(currentSong.title), currentSong.artist) : '';
   // A remembered offset belongs to the lyrics it was made for, so choosing others forgets it.
   const handlePickLyrics = (pick: Omit<LyricPick, 'at'>) => {
     if (!currentSong) return;

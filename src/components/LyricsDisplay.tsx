@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useLyricPrefs } from '@/hooks/useLyricPrefs';
 import { useRomanized } from '@/hooks/useRomanized';
-import { LYRIC_VIEWS, lineViews, lyricGroup, type LyricView } from '@/lib/lyricViews';
+import { lyricViews, lineViews, lyricGroup, type LyricView } from '@/lib/lyricViews';
 import { canRomanize } from '@/lib/romanChunks';
 import { PlainLyrics } from '@/components/PlainLyrics';
 import { useT } from '@/lib/i18n';
@@ -133,7 +133,8 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
   const [jump, setJump] = useState<{ from: number; at: number } | null>(null);
 
   const romanizable = canRomanize(lyrics);
-  const { view, setView } = useLyricPrefs(lyricGroup(lyrics));
+  const group = lyricGroup(lyrics);
+  const { view, setView } = useLyricPrefs(group);
   const { romanized, error: romajiError } = useRomanized(lyrics, romanizable && view !== 'original');
   const nextLine = lyrics[currentLineIndex + 1];
   const nextLineStartsInSec = nextLine ? nextLine.time - currentTime : null;
@@ -230,7 +231,7 @@ export const LyricsDisplay: React.FC<LyricsDisplayProps> = ({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="z-[70]">
         <DropdownMenuRadioGroup value={view} onValueChange={(v) => setView(v as LyricView)}>
-          {LYRIC_VIEWS.map((o) => (
+          {lyricViews(group).map((o) => (
             <DropdownMenuRadioItem key={o} value={o} className="min-h-11 text-sm">{t.lyricsPanel.view[o]}</DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

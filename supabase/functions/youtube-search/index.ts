@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { applyPlayableVideoFilters, filterEmbeddableVideoDetails, formatDuration } from "./videoSearchParams.ts";
+import { applyPlayableVideoFilters, channelSearchUrl, filterEmbeddableVideoDetails, formatDuration } from "./videoSearchParams.ts";
 import { karaokeScore } from "./karaokeRank.ts";
 import { mixMvs, mvQueries, mvScore } from "./mvRank.ts";
 import { rankByViews, viewsOf } from "./viewRank.ts";
@@ -60,7 +60,7 @@ serve(async (req) => {
     // If channelId provided, fetch videos from that channel
     if (channelId) {
       console.log('Fetching videos from channel:', channelId);
-      return await fetchChannelVideos(apiKey, channelId);
+      return await fetchChannelVideos(apiKey, channelId, query);
     }
 
     // Search for channels
@@ -247,15 +247,8 @@ async function searchChannels(apiKey: string, query: string) {
   );
 }
 
-async function fetchChannelVideos(apiKey: string, channelId: string) {
-  // Search for videos from this channel
-  const searchUrl = new URL('https://www.googleapis.com/youtube/v3/search');
-  searchUrl.searchParams.set('part', 'snippet');
-  searchUrl.searchParams.set('channelId', channelId);
-  searchUrl.searchParams.set('type', 'video');
-  searchUrl.searchParams.set('order', 'viewCount'); // Most popular first
-  searchUrl.searchParams.set('maxResults', '20');
-  applyPlayableVideoFilters(searchUrl);
+async function fetchChannelVideos(apiKey: string, channelId: string, query?: string) {
+  const searchUrl = channelSearchUrl(channelId, query);
   searchUrl.searchParams.set('key', apiKey);
 
   const searchResponse = await fetch(searchUrl.toString());
@@ -289,8 +282,13 @@ async function fetchChannelVideos(apiKey: string, channelId: string) {
   const detailsResponse = await fetch(detailsUrl.toString());
   const detailsData = await detailsResponse.json();
 
+  if (detailsData.error) {
+    return new Response(JSON.stringify({ error: detailsData.error.message }), {
+      status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
   const detailsItems = (detailsData.items || []) as YtSearchItem[];
-  const embeddableItems = filterEmbeddableVideoDetails(detailsItems);
+  const embeddableItems = filterEmbeddableVideoDetails(detailsItems).filter(item => item.snippet.channelId === channelId);
   const results = embeddableItems.map((item: YtSearchItem) => ({
     videoId: item.id,
     title: item.snippet.title,

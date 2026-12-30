@@ -2,10 +2,12 @@ import type { LyricLine } from '@/types/karaoke';
 import { timedWords, type TimedWord } from '@/lib/karaokeWords';
 import { isThaiSong, timeChunks, type RomanChunk } from '@/lib/romanChunks';
 
-export type LyricView = 'original' | 'both' | 'romanized';
+export type LyricView = 'original' | 'both' | 'romanized' | 'romanizedOnly';
 
 /** In menu order; their names are in the dictionary under `lyricsPanel.view`. */
-export const LYRIC_VIEWS: LyricView[] = ['original', 'both', 'romanized'];
+const standard: LyricView[] = ['original', 'both', 'romanized'];
+const foreign: LyricView[] = [...standard, 'romanizedOnly'];
+export const lyricViews = (group: LyricGroup) => group === 'thai' ? standard : foreign;
 
 /** Thai songs and the rest keep their own choice: romaji for Japanese says nothing about Thai. */
 export type LyricGroup = 'thai' | 'foreign';
@@ -18,7 +20,7 @@ const OLD_KEY = 'kc:lyric-view';
 /** The stored choice for a group, or null. `get` is localStorage's getItem. */
 export function storedView(group: LyricGroup, get: (key: string) => string | null): LyricView | null {
   const v = get(viewKey(group)) ?? (group === 'foreign' ? get(OLD_KEY) : null);
-  return LYRIC_VIEWS.find((view) => view === v) ?? null;
+  return lyricViews(group).find((view) => view === v) ?? null;
 }
 
 /** Until someone chooses: Thai stays as written, other scripts get the romanized line too. */
@@ -32,5 +34,6 @@ export function lineViews(line: LyricLine, nextLineTime: number | undefined, chu
   const original: LineText = { text: line.text, words, roman: false };
   if (view === 'original' || !chunks?.length) return [original];
   const roman: LineText = { text: chunks.map((c) => c.text).join(''), words: timeChunks(chunks, words), roman: true };
+  if (view === 'romanizedOnly') return [roman];
   return view === 'both' ? [original, roman] : [roman, original];
 }

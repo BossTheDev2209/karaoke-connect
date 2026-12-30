@@ -207,8 +207,8 @@ describe('rankOfficial', () => {
 describe('parseMusicSongs', () => {
   it('reads the song, artist and length of each YouTube Music row', () => {
     expect(parseMusicSongs(musicFixture)).toEqual([
-      { videoId: 'WACNkH7JdHg', title: 'Airdrop', channelTitle: 'BLVCKHEART', durationSec: 182 },
-      { videoId: 'EG3OcyL-nmk', title: 'ไม่ได้ตั้งตัว (Without Goodbye)', channelTitle: 'BLVCKHEART', durationSec: 237 },
+      { videoId: 'WACNkH7JdHg', album: 'Airdrop', title: 'Airdrop', channelTitle: 'BLVCKHEART', durationSec: 182 },
+      { videoId: 'EG3OcyL-nmk', album: 'BLOOD', title: 'ไม่ได้ตั้งตัว (Without Goodbye)', channelTitle: 'BLVCKHEART', durationSec: 237 },
     ]);
   });
 });

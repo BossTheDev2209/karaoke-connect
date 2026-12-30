@@ -26,10 +26,12 @@ export function parseMusicSongs(json: Json): VideoCandidate[] {
       const cols: string[][] = (item.flexColumns ?? []).map((c: Json) =>
         (c.musicResponsiveListItemFlexColumnRenderer?.text?.runs ?? []).map((r: Json) => String(r.text)));
       const info = cols[1] ?? [];
+      const album = info.join('').split(/\s*•\s*/)[1];
       return {
         videoId: String(item.playlistItemData?.videoId ?? ''),
         title: (cols[0] ?? []).join(''),
         channelTitle: info[0] ?? '',
+        ...(album && !seconds(album) ? { album } : {}),
         durationSec: seconds(info.find((x) => /^\d+(:\d\d)+$/.test(x))),
       };
     })

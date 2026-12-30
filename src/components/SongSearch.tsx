@@ -78,6 +78,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<SearchTab>('songs');
   const [selectedChannel, setSelectedChannel] = useState<YouTubeChannel | null>(null);
+  const [channelQuery, setChannelQuery] = useState('');
   const [channelVideos, setChannelVideos] = useState<YouTubeSearchResult[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
@@ -98,12 +99,17 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   }, []);
   const canUseVoiceSearch = voiceSearch && speechRecognitionCtor !== null;
 
-  const handleSearch = async (searchQuery = query, tab = activeTab, mv = mvOn, karaoke = karaokeOn) => {
+  const inputValue = selectedChannel ? channelQuery : query;
+  const channelLabel = selectedChannel && t.songSearch.searchChannel(selectedChannel.title);
+
+  const handleSearch = async (searchQuery = inputValue, {
+    tab = activeTab, mv = mvOn, karaoke = karaokeOn, channel = selectedChannel,
+  }: { tab?: SearchTab; mv?: boolean; karaoke?: boolean; channel?: YouTubeChannel } = {}) => {
     const signal = live.start();
     setIsLoading(false);
     const trimmedQuery = searchQuery.trim();
-    if (!trimmedQuery) return;
-    if (onPlaylistLink) {
+    if (!trimmedQuery && !channel) return;
+    if (!channel && onPlaylistLink) {
       const link = findPlaylistLink(trimmedQuery);
       if (link) {
         if (onPlaylistLink(link)) setQuery('');
@@ -123,13 +129,20 @@ export const SongSearch: React.FC<SongSearchProps> = ({
     setError(null);
     setHasSearched(true);
     setResults([]);
-    setChannels([]);
+    if (!channel) setChannels([]);
     setIsOpen(true);
-    setSelectedChannel(null);
     setChannelVideos([]);
     
     try {
-      if (tab === 'songs') {
+      if (channel) {
+        const { data, error } = await supabase.functions.invoke('youtube-search', {
+          signal,
+          body: { channelId: channel.channelId, query: trimmedQuery },
+        });
+        if (signal.aborted) return;
+        if (error) throw error;
+        setChannelVideos(data.results || []);
+      } else if (tab === 'songs') {
         // The edge function biases the query and re-ranks known karaoke
         // providers to the top when the karaoke flag is set.
         const { data, error } = await supabase.functions.invoke('youtube-search', {
@@ -162,7 +175,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
       if (signal.aborted) return;
       console.error('Search error:', err);
       setResults([]);
-      setChannels([]);
+      if (!channel) setChannels([]);
       const words = strings().songSearch;
       const limit = await isSearchLimit(err);
       if (signal.aborted) return;
@@ -190,7 +203,8 @@ export const SongSearch: React.FC<SongSearchProps> = ({
     recognition.onresult = (event) => {
       const transcript = finalTranscriptFromSpeechEvent(event);
       if (transcript) {
-        setQuery(transcript);
+        if (selectedChannel) setChannelQuery(transcript);
+        else setQuery(transcript);
         void handleSearch(transcript);
       }
       recognition.stop();
@@ -225,30 +239,22 @@ export const SongSearch: React.FC<SongSearchProps> = ({
     }
   };
 
-  const handleSelectChannel = async (channel: YouTubeChannel) => {
-    const signal = live.start();
-    setIsLoading(true);
+  const handleSelectChannel = (channel: YouTubeChannel) => {
     setSelectedChannel(channel);
-    
-    try {
-      const { data, error } = await supabase.functions.invoke('youtube-search', {
-        signal,
-        body: { channelId: channel.channelId },
-      });
-      if (error) throw error;
-      if (!signal.aborted) setChannelVideos(data.results || []);
-    } catch (err) {
-      if (!signal.aborted) console.error('Error fetching channel videos:', err);
-    } finally {
-      if (!signal.aborted) setIsLoading(false);
-    }
+    setChannelQuery('');
+    void handleSearch('', { channel });
+    inputRef.current?.focus();
   };
 
   const handleBackToChannels = () => {
     live.cancel();
     setIsLoading(false);
+    setError(null);
     setSelectedChannel(null);
+    setChannelQuery('');
     setChannelVideos([]);
+    listRef.current?.scrollTo(0, 0);
+    inputRef.current?.focus();
   };
 
   const handleAddSong = (result: YouTubeSearchResult) => {
@@ -297,6 +303,15 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   }, [live]);
 
   const editQuery = (value: string) => {
+    if (selectedChannel) {
+      setChannelQuery(value);
+      live.cancel();
+      setError(null);
+      setChannelVideos([]);
+      setIsLoading(true);
+      if (!composing.current) live.schedule(() => void handleSearch(value));
+      return;
+    }
     setQuery(value);
     if (!value.trim()) return handleClose();
     live.cancel();
@@ -322,7 +337,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
     setMvOn(mv);
     if (!mv) setKaraokeFilter(filterMode, karaoke);
     if (activeTab === 'songs' && query.trim() && !findPlaylistLink(query) && !linkProblem(query)) {
-      void handleSearch(query, 'songs', mv, karaoke);
+      void handleSearch(query, { mv, karaoke });
     }
   };
 
@@ -332,7 +347,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
     setChannels([]);
     setSelectedChannel(null);
     setChannelVideos([]);
-    void handleSearch(query, tab);
+    void handleSearch(query, { tab });
   };
 
   const videos = selectedChannel ? channelVideos : results;
@@ -396,8 +411,8 @@ export const SongSearch: React.FC<SongSearchProps> = ({
           <div className="relative min-w-0 flex-1">
             <Input
               ref={inputRef}
-              aria-label={activeTab === 'songs' ? t.songSearch.songsLabel : t.songSearch.artistsLabel}
-              value={query}
+              aria-label={channelLabel || (activeTab === 'songs' ? t.songSearch.songsLabel : t.songSearch.artistsLabel)}
+              value={inputValue}
               onChange={(e) => editQuery(e.target.value)}
               onCompositionStart={() => { composing.current = true; live.cancel(); setIsLoading(false); }}
               onCompositionEnd={(e) => { composing.current = false; editQuery(e.currentTarget.value); }}
@@ -405,15 +420,15 @@ export const SongSearch: React.FC<SongSearchProps> = ({
                 if (e.key === 'Enter' && !e.nativeEvent.isComposing && !composing.current) void handleSearch();
                 if (e.key === 'Escape') handleClose();
               }}
-              placeholder={activeTab === 'songs' ? t.songSearch.songsPlaceholder : t.songSearch.artistsPlaceholder}
+              placeholder={channelLabel || (activeTab === 'songs' ? t.songSearch.songsPlaceholder : t.songSearch.artistsPlaceholder)}
               enterKeyHint="search"
               inputMode="search"
               className="h-12 rounded-control border-border bg-background/60 pl-4 pr-14 text-base md:text-base"
             />
             <Button
               size="icon"
-              variant={query.trim() ? 'default' : 'ghost'}
-              onClick={() => (query.trim() ? handleSearch() : inputRef.current?.focus())}
+              variant={inputValue.trim() ? 'default' : 'ghost'}
+              onClick={() => (inputValue.trim() ? handleSearch() : inputRef.current?.focus())}
               disabled={isLoading}
               aria-label={t.search}
               className="absolute right-0.5 top-0.5"
@@ -437,7 +452,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
           )}
         </div>
         {/* what kind of video to look for; one at a time */}
-        <div className="mt-2 flex gap-2">
+        {!selectedChannel && <div className="mt-2 flex gap-2">
           {([
             { on: karaokeOn, Icon: Guitar, label: t.songSearch.instrumental, hint: t.songSearch.instrumentalHint, toggle: () => changeFilter(false, !karaokeOn) },
             { on: mvOn, Icon: Clapperboard, label: t.songSearch.mv, hint: t.songSearch.mvHint, toggle: () => changeFilter(!mvOn, mvOn && karaokeFilter[filterMode]) },
@@ -459,7 +474,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
               {label}
             </button>
           ))}
-        </div>
+        </div>}
       </div>
 
       {showResults && (

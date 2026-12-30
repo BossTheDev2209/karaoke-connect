@@ -23,7 +23,7 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { appReason, desktopApp, type SpeakerMode } from '@/lib/audioBridge';
 import { useLyricPrefs, type LyricGroup } from '@/hooks/useLyricPrefs';
 import { useQueuePopups } from '@/lib/queuePopups';
-import { LYRIC_VIEWS, type LyricView } from '@/lib/lyricViews';
+import { lyricViews, type LyricView } from '@/lib/lyricViews';
 import { useT } from '@/lib/i18n';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { AppVersion } from '@/components/AppVersion';
@@ -39,7 +39,7 @@ const LyricViewChoice = ({ group, title }: { group: LyricGroup; title: string })
     <div className="space-y-2 border-t border-line py-4">
       <div id={`lyric-view-${group}`} className="text-sm font-medium leading-normal">{title}</div>
       <RadioGroupPrimitive.Root aria-labelledby={`lyric-view-${group}`} value={view} onValueChange={(v) => setView(v as LyricView)}>
-        {LYRIC_VIEWS.map((o) => (
+        {lyricViews(group).map((o) => (
           <label key={o} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
             <RadioGroupPrimitive.Item value={o} className={radio}>
               <RadioGroupPrimitive.Indicator className="block h-2 w-2 rounded-full bg-primary" />
