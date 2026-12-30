@@ -3,7 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { User, Song, PlaybackState, PlayerCommand, RealtimePayload, RoomRole, StageState } from '@/types/karaoke';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { detectDefaultRole, readDeviceEnv } from '@/lib/deviceRole';
-import { canBroadcastClockState, electClock } from '@/lib/playbackClock';
+import { canBroadcastClockState, electClock, receiveLivePlayback } from '@/lib/playbackClock';
 import { fromSnapshotRow } from '@/lib/roomSnapshot';
 import { dedupePresence, noteRefs, pickStage, withoutDeparted } from '@/lib/presence';
 import { anchorPlayback, nextPlayback, resolvePlayback } from '@/lib/queuePlayback';
@@ -143,11 +143,11 @@ export const useRoom = (
         switch (data.type) {
           case 'playback_update':
             if (data.senderId !== user.id) markAuthoritativeState();
-            applyPlayback(data.payload as PlaybackState);
+            applyPlayback(receiveLivePlayback(data.payload as PlaybackState, Date.now()));
             break;
           case 'queue_update':
             applyQueue(data.payload as Song[]);
-            if (data.playback) applyPlayback(data.playback);
+            if (data.playback) applyPlayback(receiveLivePlayback(data.playback, Date.now()));
             break;
           case 'player_command':
             if (data.senderId !== user.id && roleRef.current !== 'remote') {

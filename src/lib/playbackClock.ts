@@ -3,6 +3,12 @@ import type { PlaybackState, User } from "@/types/karaoke";
 /** Seek correction fires once a follower drifts more than this many seconds. */
 export const DRIFT_THRESHOLD_SEC = 0.35;
 
+/** Live positions use the receiver's clock because device wall clocks can differ.
+ * Saved snapshots retain their original timestamp so their age is preserved. */
+export function receiveLivePlayback(state: PlaybackState, receivedAt: number): PlaybackState {
+  return { ...state, lastUpdate: receivedAt };
+}
+
 /** Where playback *should* be right now, projecting from the last authoritative anchor. */
 export function expectedPosition(state: PlaybackState, now: number): number {
   if (!state.isPlaying) return state.currentTime;

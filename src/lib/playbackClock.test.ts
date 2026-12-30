@@ -1,6 +1,35 @@
 import { describe, it, expect } from "vitest";
-import { canBroadcastClockState, expectedPosition, shouldCorrect, electClock } from "./playbackClock";
+import { canBroadcastClockState, expectedPosition, receiveLivePlayback, shouldCorrect, electClock } from "./playbackClock";
 import type { PlaybackState, User } from "@/types/karaoke";
+
+describe("receiveLivePlayback", () => {
+  it.each([-8000, 8000])("avoids repeated seeks with %i ms guest clock skew", (skew) => {
+    for (const elapsed of [0, 5, 10, 15]) {
+      const live = {
+        ...baseState,
+        currentTime: baseState.currentTime + elapsed,
+        lastUpdate: baseState.lastUpdate + elapsed * 1000,
+      };
+      const receivedAt = live.lastUpdate + skew;
+      const local = receiveLivePlayback(live, receivedAt);
+      expect(local).toEqual({ ...live, lastUpdate: receivedAt });
+      for (let tick = 1; tick <= 5; tick++) {
+        const expected = expectedPosition(local, receivedAt + tick * 1000);
+        expect(shouldCorrect(live.currentTime + tick, expected)).toBe(false);
+      }
+    }
+  });
+
+  it("keeps paused playback frozen after receipt", () => {
+    const paused = receiveLivePlayback({ ...baseState, isPlaying: false }, 992_000);
+    expect(expectedPosition(paused, 995_000)).toBe(30);
+  });
+
+  it("still corrects real playback drift", () => {
+    const local = receiveLivePlayback(baseState, 992_000);
+    expect(shouldCorrect(30, expectedPosition(local, 993_000))).toBe(true);
+  });
+});
 
 const baseState: PlaybackState = {
   isPlaying: true,
