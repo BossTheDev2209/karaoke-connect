@@ -1,5 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Plus, X, Loader2, Music, User, ArrowLeft, Clapperboard, Guitar, Check, Mic } from 'lucide-react';
+import { createLiveSearch } from '@/lib/liveSearch';
+import { rankByViews } from '../../supabase/functions/youtube-search/viewRank';
+import { mvScore } from '../../supabase/functions/youtube-search/mvRank';
+import { karaokeScore } from '../../supabase/functions/youtube-search/karaokeRank';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { Button } from '@/components/ui/button';
@@ -80,8 +84,11 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   const [isListening, setIsListening] = useState(false);
   const [addedVideoIds, setAddedVideoIds] = useState<Set<string>>(() => new Set());
   const inputRef = useRef<HTMLInputElement>(null);
-  // Counts searches: only the last one may show its answer.
-  const searchRef = useRef(0);
+  const [live] = useState(createLiveSearch);
+  const composing = useRef(false);
+  const [mostViewed, setMostViewed] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const voiceErrorToastShownRef = useRef(false);
   const addedTimersRef = useRef<Record<string, number>>({});
@@ -91,7 +98,9 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   }, []);
   const canUseVoiceSearch = voiceSearch && speechRecognitionCtor !== null;
 
-  const handleSearch = async (searchQuery = query, tab = activeTab, mv = mvOn) => {
+  const handleSearch = async (searchQuery = query, tab = activeTab, mv = mvOn, karaoke = karaokeOn) => {
+    const signal = live.start();
+    setIsLoading(false);
     const trimmedQuery = searchQuery.trim();
     if (!trimmedQuery) return;
     if (onPlaylistLink) {
@@ -108,11 +117,13 @@ export const SongSearch: React.FC<SongSearchProps> = ({
       }
     }
 
-    const ticket = ++searchRef.current;
+    listRef.current?.scrollTo(0, 0);
     setAddedVideoIds(new Set());
     setIsLoading(true);
     setError(null);
     setHasSearched(true);
+    setResults([]);
+    setChannels([]);
     setIsOpen(true);
     setSelectedChannel(null);
     setChannelVideos([]);
@@ -122,34 +133,44 @@ export const SongSearch: React.FC<SongSearchProps> = ({
         // The edge function biases the query and re-ranks known karaoke
         // providers to the top when the karaoke flag is set.
         const { data, error } = await supabase.functions.invoke('youtube-search', {
-          body: { query: trimmedQuery, type: 'video', karaoke: karaokeOn && !mv, mv },
+          signal,
+          body: { query: trimmedQuery, type: 'video', karaoke: karaoke && !mv, mv },
         });
-        if (searchRef.current !== ticket) return;
+        if (signal.aborted) return;
         if (error) throw error;
-        setResults(data.results || []);
+        // Rank locally too so older edge functions give the same order.
+        const videos: YouTubeSearchResult[] = data.results || [];
+        setResults(rankByViews(videos, trimmedQuery, (video) => {
+          if (mv) {
+            const durationSec = video.duration?.split(':').reduce((total, part) => total * 60 + Number(part), 0);
+            return Math.sign(Math.trunc(mvScore({ ...video, durationSec })));
+          }
+          return karaoke ? Number(karaokeScore({ ...video }) > 0) : 0;
+        }));
         setChannels([]);
       } else {
         const { data, error } = await supabase.functions.invoke('youtube-search', {
+          signal,
           body: { query: trimmedQuery, type: 'channel' },
         });
-        if (searchRef.current !== ticket) return;
+        if (signal.aborted) return;
         if (error) throw error;
         setChannels(data.channels || []);
         setResults([]);
       }
     } catch (err) {
-      if (searchRef.current !== ticket) return;
+      if (signal.aborted) return;
       console.error('Search error:', err);
       setResults([]);
       setChannels([]);
       const words = strings().songSearch;
       const limit = await isSearchLimit(err);
-      if (searchRef.current !== ticket) return;
+      if (signal.aborted) return;
       const text = limit ? words.limitHelp(searchLimitEnds(Date.now())) : words.failed;
       setError(text);
       if (limit) toast({ title: <span className="flex items-center gap-2"><YouTubeIcon />{words.limit}</span>, description: text });
     } finally {
-      if (searchRef.current === ticket) setIsLoading(false);
+      if (!signal.aborted) setIsLoading(false);
     }
   };
 
@@ -205,23 +226,27 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   };
 
   const handleSelectChannel = async (channel: YouTubeChannel) => {
+    const signal = live.start();
     setIsLoading(true);
     setSelectedChannel(channel);
     
     try {
       const { data, error } = await supabase.functions.invoke('youtube-search', {
+        signal,
         body: { channelId: channel.channelId },
       });
       if (error) throw error;
-      setChannelVideos(data.results || []);
+      if (!signal.aborted) setChannelVideos(data.results || []);
     } catch (err) {
-      console.error('Error fetching channel videos:', err);
+      if (!signal.aborted) console.error('Error fetching channel videos:', err);
     } finally {
-      setIsLoading(false);
+      if (!signal.aborted) setIsLoading(false);
     }
   };
 
   const handleBackToChannels = () => {
+    live.cancel();
+    setIsLoading(false);
     setSelectedChannel(null);
     setChannelVideos([]);
   };
@@ -257,8 +282,8 @@ export const SongSearch: React.FC<SongSearchProps> = ({
     // Results stay open so more songs can be added; the room offers Undo.
   };
 
-  const handleClose = () => {
-    searchRef.current += 1;
+  const handleClose = useCallback(() => {
+    live.cancel();
     setIsLoading(false);
     setIsOpen(false);
     setSelectedChannel(null);
@@ -269,6 +294,36 @@ export const SongSearch: React.FC<SongSearchProps> = ({
     setError(null);
     setHasSearched(false);
     setAddedVideoIds(new Set());
+  }, [live]);
+
+  const editQuery = (value: string) => {
+    setQuery(value);
+    if (!value.trim()) return handleClose();
+    live.cancel();
+    setIsLoading(false);
+    setError(null);
+    // Pasted links can start an import. Only submit those explicitly.
+    if (composing.current || value.trim().length < 2 || /https?:\/\/|youtu\.be|youtube\.com/i.test(value)
+      || findPlaylistLink(value) || linkProblem(value)) {
+      setIsOpen(false);
+      return;
+    }
+    if (isOpen) {
+      setIsLoading(true);
+      setResults([]);
+      setChannels([]);
+      setSelectedChannel(null);
+      setChannelVideos([]);
+    }
+    live.schedule(() => void handleSearch(value));
+  };
+
+  const changeFilter = (mv: boolean, karaoke: boolean) => {
+    setMvOn(mv);
+    if (!mv) setKaraokeFilter(filterMode, karaoke);
+    if (activeTab === 'songs' && query.trim() && !findPlaylistLink(query) && !linkProblem(query)) {
+      void handleSearch(query, 'songs', mv, karaoke);
+    }
   };
 
   const handleTabChange = (tab: SearchTab) => {
@@ -280,7 +335,8 @@ export const SongSearch: React.FC<SongSearchProps> = ({
     void handleSearch(query, tab);
   };
 
-  const videosToShow = selectedChannel ? channelVideos : results;
+  const videos = selectedChannel ? channelVideos : results;
+  const videosToShow = useMemo(() => mostViewed ? rankByViews(videos, '') : videos, [videos, mostViewed]);
   const hasResults = activeTab === 'songs' 
     ? videosToShow.length > 0 
     : (selectedChannel ? channelVideos.length > 0 : channels.length > 0);
@@ -291,6 +347,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
   useEffect(() => {
     const addedTimers = addedTimersRef.current;
     return () => {
+      live.cancel();
       const recognition = recognitionRef.current;
       if (recognition) {
         recognition.onresult = null;
@@ -300,7 +357,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
       }
       Object.values(addedTimers).forEach((timer) => window.clearTimeout(timer));
     };
-  }, []);
+  }, [live]);
 
   const rootRef = useRef<HTMLDivElement>(null);
   // Closing from a button removes it, so focus goes to the search field; not on touch, where that opens the keyboard.
@@ -325,7 +382,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
     };
     window.addEventListener('keydown', onEscape, true);
     return () => window.removeEventListener('keydown', onEscape, true);
-  }, [showResults]);
+  }, [showResults, handleClose]);
 
   return (
     <div
@@ -341,8 +398,13 @@ export const SongSearch: React.FC<SongSearchProps> = ({
               ref={inputRef}
               aria-label={activeTab === 'songs' ? t.songSearch.songsLabel : t.songSearch.artistsLabel}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
+              onChange={(e) => editQuery(e.target.value)}
+              onCompositionStart={() => { composing.current = true; live.cancel(); setIsLoading(false); }}
+              onCompositionEnd={(e) => { composing.current = false; editQuery(e.currentTarget.value); }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && !composing.current) void handleSearch();
+                if (e.key === 'Escape') handleClose();
+              }}
               placeholder={activeTab === 'songs' ? t.songSearch.songsPlaceholder : t.songSearch.artistsPlaceholder}
               enterKeyHint="search"
               inputMode="search"
@@ -377,9 +439,8 @@ export const SongSearch: React.FC<SongSearchProps> = ({
         {/* what kind of video to look for; one at a time */}
         <div className="mt-2 flex gap-2">
           {([
-            { on: karaokeOn, Icon: Guitar, label: t.songSearch.instrumental, hint: t.songSearch.instrumentalHint, toggle: () => { setMvOn(false); setKaraokeFilter(filterMode, !karaokeOn); } },
-            // costs no search quota, so results on screen are looked up again at once
-            { on: mvOn, Icon: Clapperboard, label: t.songSearch.mv, hint: t.songSearch.mvHint, toggle: () => { setMvOn(!mvOn); if (!mvOn && hasSearched && activeTab === 'songs') void handleSearch(query, 'songs', true); } },
+            { on: karaokeOn, Icon: Guitar, label: t.songSearch.instrumental, hint: t.songSearch.instrumentalHint, toggle: () => changeFilter(false, !karaokeOn) },
+            { on: mvOn, Icon: Clapperboard, label: t.songSearch.mv, hint: t.songSearch.mvHint, toggle: () => changeFilter(!mvOn, mvOn && karaokeFilter[filterMode]) },
           ]).map(({ on, Icon, label, hint, toggle }) => (
             <button
               key={label}
@@ -402,7 +463,7 @@ export const SongSearch: React.FC<SongSearchProps> = ({
       </div>
 
       {showResults && (
-        <div className={cn(
+        <div ref={listRef} className={cn(
           'scrollbar-karaoke z-50 mt-2 overflow-x-hidden overflow-y-auto pr-1',
           !ownsPanel && 'rounded-card border border-line bg-surface shadow-float',
           fill || ownsPanel ? 'min-h-0 flex-1' : 'max-h-96',
@@ -436,6 +497,16 @@ export const SongSearch: React.FC<SongSearchProps> = ({
               </Button>
             )}
           </div>
+
+          {videos.length > 1 && (
+            <div className="flex justify-end px-2 pt-2">
+              <Button type="button" size="sm" variant={mostViewed ? 'secondary' : 'ghost'}
+                aria-pressed={mostViewed} onClick={() => setMostViewed(!mostViewed)}>
+                {mostViewed && <Check className="size-4" />}
+                {t.songSearch.mostViewed}
+              </Button>
+            </div>
+          )}
 
           {/* Channel Profile Header */}
           {selectedChannel && (

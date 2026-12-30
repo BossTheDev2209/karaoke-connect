@@ -4,6 +4,7 @@ import type { UseAudioBridge } from '@/hooks/useAudioBridge';
 import { bridge } from '@/lib/audioBridge';
 import { isVocalsPending, isVocalsReady, playingQuality, qualityToAsk, replyFor, VOCALS_HOLD_MS, vocalsLabel, vocalsNotice, vocalsPollDelay, wantedVideoIds, type VocalQuality, type VocalsEngine, type VocalsReply, type VocalsSong } from '@/lib/vocals';
 
+const QUALITIES: VocalQuality[] = ['fast', 'high', 'best', 'ultimate'];
 const QUALITY_KEY = 'kc:vocals:quality';
 
 export interface UseVocalRemoval {
@@ -13,6 +14,7 @@ export interface UseVocalRemoval {
   needsUpdate: boolean;
   enabled: boolean;
   setEnabled: (v: boolean) => void;
+  qualities: VocalQuality[];
   quality: VocalQuality;
   setQuality: (q: VocalQuality) => void;
   /** The level whose file is played; see `playingQuality`. */
@@ -101,6 +103,7 @@ export function useVocalRemoval(bridgeState: UseAudioBridge, queue: Song[], inde
     needsUpdate,
     enabled,
     setEnabled: setVocalsEnabled,
+    qualities: QUALITIES.filter(q => features.vocalQualities.includes(q)),
     quality,
     setQuality,
     playing: playingQuality(quality, replyFor(quality, reply)),

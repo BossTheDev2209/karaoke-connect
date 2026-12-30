@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { applyPlayableVideoFilters, filterEmbeddableVideoDetails, formatDuration } from "./videoSearchParams.ts";
 import { karaokeScore } from "./karaokeRank.ts";
-import { mixMvs, MV_WORDS, mvScore } from "./mvRank.ts";
+import { mixMvs, mvQueries, mvScore } from "./mvRank.ts";
 import { rankByViews, viewsOf } from "./viewRank.ts";
 import { searchVideos as searchPublic } from "../playlist-import/innertube.ts";
 
@@ -93,7 +93,7 @@ const MAX_MVS = 30;
 // YouTube's own web search: search.list would cost 100 quota units for each of these words, and its
 // music category leaves out most AMVs and fan videos.
 async function searchMvs(apiKey: string, query: string) {
-  const found = await Promise.allSettled(MV_WORDS.map((word) => searchPublic(`${query} ${word}`)));
+  const found = await Promise.allSettled(mvQueries(query).map(searchPublic));
   const lists = found.flatMap((f) => (f.status === 'fulfilled' ? [f.value] : []));
   if (!lists.length) {
     console.error('MV search got no answer:', (found[0] as PromiseRejectedResult).reason);
@@ -120,7 +120,7 @@ async function searchMvs(apiKey: string, query: string) {
     duration: `${Math.floor(v.durationSec / 60)}:${String(v.durationSec % 60).padStart(2, '0')}`,
     views: v.views,
   }));
-  console.log(`Found ${results.length} MVs in ${lists.length} of ${MV_WORDS.length} searches`);
+  console.log(`Found ${results.length} MVs in ${lists.length} of ${found.length} searches`);
   return new Response(JSON.stringify({ results }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 }
 

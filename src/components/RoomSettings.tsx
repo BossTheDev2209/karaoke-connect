@@ -5,7 +5,8 @@ import type { UseAudioBridge } from '@/hooks/useAudioBridge';
 import type { UseVocalRemoval } from '@/hooks/useVocalRemoval';
 import type { UseYouTubeAccount } from '@/hooks/useYouTubeAccount';
 import { cn } from '@/lib/utils';
-import { isBackingTrack, type VocalQuality } from '@/lib/vocals';
+import { VocalQualityPicker } from '@/components/VocalQualityPicker';
+import { isBackingTrack } from '@/lib/vocals';
 import type { Song } from '@/types/karaoke';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,8 +28,6 @@ import { useT } from '@/lib/i18n';
 import { LanguageSwitch } from '@/components/LanguageSwitch';
 import { AppVersion } from '@/components/AppVersion';
 import { CopyLog, type LogSource } from '@/components/CopyLog';
-
-const QUALITIES: VocalQuality[] = ['fast', 'high', 'best', 'ultimate'];
 
 const radio = 'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-line-strong data-[state=checked]:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
 
@@ -131,7 +130,6 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
   const filterMode = originals ? 'vocalsRemoved' : 'normal';
   const [copied, setCopied] = useState(false);
   const engine = vocalRemoval?.engine;
-  const qualities = audioBridge?.features.vocalQualities ?? [];
   const popups = useQueuePopups();
   const account = youtube?.status;
   const accountRef = useRef<HTMLDivElement>(null);
@@ -292,33 +290,7 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                   {isBackingTrack(song) ? t.vocals.thisSongHasVocals : t.vocals.thisSongHasNone}
                 </Button>
               )}
-              {qualities.length > 0 && (
-                <div className="space-y-2">
-                  <div id="vocals-quality-label" className="text-xs text-muted-foreground">{t.settings.quality}</div>
-                  <RadioGroupPrimitive.Root
-                    aria-labelledby="vocals-quality-label"
-                    value={vocalRemoval.quality}
-                    onValueChange={(v) => vocalRemoval.setQuality(v as VocalQuality)}
-                    className="space-y-2"
-                  >
-                    {QUALITIES.filter((q) => qualities.includes(q)).map((q) => (
-                      <div key={q} className="flex items-start gap-3">
-                        <RadioGroupPrimitive.Item
-                          id={`vocals-quality-${q}`}
-                          value={q}
-                          className={cn(radio, 'mt-0.5')}
-                        >
-                          <RadioGroupPrimitive.Indicator className="block h-2 w-2 rounded-full bg-primary" />
-                        </RadioGroupPrimitive.Item>
-                        <label htmlFor={`vocals-quality-${q}`} className="cursor-pointer space-y-0.5">
-                          <span className="block text-sm font-medium">{t.settings.qualities[q].name}</span>
-                          <span className="block text-xs text-muted-foreground">{t.settings.qualities[q].hint}</span>
-                        </label>
-                      </div>
-                    ))}
-                  </RadioGroupPrimitive.Root>
-                </div>
-              )}
+              {audioBridge && <VocalQualityPicker vocals={vocalRemoval} />}
             </div>
           )}
 

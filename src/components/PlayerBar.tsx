@@ -3,6 +3,9 @@ import { Ellipsis, ListEnd, ListMusic, Maximize2, Mic2, MicOff, Minimize2, Pause
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Switch } from '@/components/ui/switch';
+import { VocalQualityPicker } from '@/components/VocalQualityPicker';
+import type { UseVocalRemoval } from '@/hooks/useVocalRemoval';
 import { Slider } from '@/components/ui/slider';
 import { cn } from '@/lib/utils';
 import { useT } from '@/lib/i18n';
@@ -22,7 +25,7 @@ interface PlayerBarProps {
   fullscreen: boolean;
   autoNext: boolean;
   /** Vocal removal, where this player can do it. */
-  vocals?: { on: boolean; onToggle: () => void };
+  vocals?: Pick<UseVocalRemoval, 'enabled' | 'setEnabled' | 'quality' | 'qualities' | 'setQuality'>;
   onAutoNextToggle: () => void;
   onPlayPause: () => void;
   onPrevious: () => void;
@@ -115,10 +118,18 @@ export const PlayerBar = (props: PlayerBarProps) => {
                 <Ellipsis className="h-5 w-5" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" side="top" className="w-64">
+            <DropdownMenuContent align="end" side="top" className="scrollbar-karaoke max-h-[var(--radix-dropdown-menu-content-available-height)] w-64 overflow-y-auto">
               <DropdownMenuItem disabled={!canPrevious} onSelect={props.onPrevious}><SkipBack className="mr-2 h-4 w-4" />{t.player.previous}</DropdownMenuItem>
               <DropdownMenuCheckboxItem checked={autoNext} onCheckedChange={props.onAutoNextToggle} className="min-h-11">{t.player.autoNext}</DropdownMenuCheckboxItem>
-              {vocals && <DropdownMenuCheckboxItem checked={vocals.on} onCheckedChange={vocals.onToggle} className="min-h-11">{t.settings.removeVocals}</DropdownMenuCheckboxItem>}
+              {vocals && (
+                <>
+                  <DropdownMenuCheckboxItem checked={vocals.enabled} onCheckedChange={vocals.setEnabled} className="min-h-11"
+                    onSelect={(event) => { if (vocals.qualities.length) event.preventDefault(); }}>
+                    {t.settings.removeVocals}
+                  </DropdownMenuCheckboxItem>
+                  <VocalQualityPicker vocals={vocals} menu />
+                </>
+              )}
               <DropdownMenuItem onSelect={props.onBigLyricsToggle}><Mic2 className="mr-2 h-4 w-4" />{bigLyrics ? t.room.backToVideo : t.player.bigLyrics}</DropdownMenuItem>
               <DropdownMenuItem onSelect={props.onSubtitlesToggle}><Subtitles className="mr-2 h-4 w-4" />{subtitles ? t.player.hideLyrics : t.player.showLyrics}</DropdownMenuItem>
               <DropdownMenuItem onSelect={props.onFullscreenToggle}><Maximize2 className="mr-2 h-4 w-4" />{t.fullscreen}</DropdownMenuItem>
@@ -138,9 +149,23 @@ export const PlayerBar = (props: PlayerBarProps) => {
           <Mic2 className="h-5 w-5" />
         </Button>
         {vocals && (
-          <Button variant="ghost" size="icon" onClick={vocals.onToggle} className={toggle(vocals.on)} aria-pressed={vocals.on} aria-label={t.settings.removeVocals} title={vocals.on ? t.settings.removeVocals : `${t.settings.removeVocals}. ${t.vocals.about}`}>
-            <MicOff className="h-5 w-5" />
-          </Button>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="ghost" size="icon" className={toggle(vocals.enabled)}
+                aria-label={t.settings.removeVocals} title={t.settings.removeVocals}>
+                <MicOff className="h-5 w-5" />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent side="top" align="end" collisionPadding={12} aria-label={t.settings.removeVocals}
+              className="scrollbar-karaoke max-h-[var(--radix-popover-content-available-height)] w-80 space-y-3 overflow-y-auto pt-2">
+              <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm font-medium">
+                {t.settings.removeVocals}
+                <Switch checked={vocals.enabled} onCheckedChange={vocals.setEnabled} aria-label={t.settings.removeVocals} />
+              </label>
+              {!vocals.enabled && <p className="text-xs leading-relaxed text-muted-foreground">{t.vocals.about}</p>}
+              <VocalQualityPicker vocals={vocals} />
+            </PopoverContent>
+          </Popover>
         )}
         <Button variant="ghost" size="icon" onClick={props.onSubtitlesToggle} className={toggle(subtitles)} aria-pressed={subtitles} aria-label={t.player.lyricsOnVideo} title={t.player.lyricsOnVideo}>
           <Subtitles className="h-5 w-5" />

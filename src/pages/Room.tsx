@@ -1512,7 +1512,7 @@ const Room = () => {
           fullscreen={isVideoFullscreen}
           autoNext={autoNext}
           onAutoNextToggle={toggleAutoNext}
-          vocals={vocalRemoval.supported ? { on: vocalRemoval.enabled, onToggle: () => vocalRemoval.setEnabled(!vocalRemoval.enabled) } : undefined}
+          vocals={vocalRemoval.supported ? vocalRemoval : undefined}
           onPlayPause={handlePlayPause}
           onPrevious={handlePrevious}
           onNext={handleNext}

@@ -13,8 +13,8 @@ export function rankByViews<T extends ViewedItem>(items: T[], query: string, kin
     return words.every((w) => text.includes(w)) ? 1 : 0;
   };
   return items
-    .map((item) => ({ item, kind: kind(item), named: named(item), views: item.views ?? 0 }))
-    .sort((a, b) => b.kind - a.kind || b.named - a.named || b.views - a.views)
+    .map((item) => ({ item, kind: kind(item), named: named(item), views: item.views ?? -1 }))
+    .sort((a, b) => b.named - a.named || b.kind - a.kind || b.views - a.views)
     .map((x) => x.item);
 }
 

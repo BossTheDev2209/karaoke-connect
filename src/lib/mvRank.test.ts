@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { mixMvs, mvScore } from '../../supabase/functions/youtube-search/mvRank';
+import { mixMvs, mvQueries, mvScore } from '../../supabase/functions/youtube-search/mvRank';
 
 const v = (videoId: string, title: string, durationSec = 200) => ({ videoId, title, channelTitle: '', durationSec });
 
+it('keeps the original title in the three MV searches', () => {
+  expect(mvQueries('Ex nihilo')).toEqual(['Ex nihilo', 'Ex nihilo official MV', 'Ex nihilo AMV']);
+});
+
 describe('mvScore', () => {
-  it.each(['YOASOBI「アイドル」Official Music Video', '[AMV] Oshi no Ko', 'แสงสุดท้าย - bodyslam [OFFICIAL MV]', 'IU M/V', 'Idol EP 1 scene', 'เอ็มวี แสงสุดท้าย'])('likes %s', (t) =>
+  it.each(['Honkai: Star Rail EP: Ex Nihilo', 'Artist EP：Song', 'YOASOBI「アイドル」Official Music Video', '[AMV] Oshi no Ko', 'แสงสุดท้าย - bodyslam [OFFICIAL MV]', 'IU M/V', 'Idol EP 1 scene', 'เอ็มวี แสงสุดท้าย'])('likes %s', (t) =>
     expect(mvScore(v('a', t))).toBe(1));
   it.each(['Idol (Official Audio)', 'Idol lyrics', 'Idol karaoke', 'Idol MV reaction', 'เนื้อเพลง แสงสุดท้าย'])('puts %s last', (t) =>
     expect(mvScore(v('a', t))).toBeLessThan(0));

@@ -1,7 +1,7 @@
 // "MV" search mode: several searches at once, mixed, with real videos before audio and lyric uploads.
 
-/** What is added to the typed words, one search each. */
-export const MV_WORDS = ['official MV', 'AMV', 'fanmade MV'];
+// Plain search also finds official uploads labeled EP or PV instead of MV.
+export const mvQueries = (query: string) => [query, `${query} official MV`, `${query} AMV`];
 
 export interface MvItem {
   videoId: string; title: string; channelTitle: string; durationSec?: number;
@@ -10,7 +10,7 @@ export interface MvItem {
 }
 
 // \b never matches next to Thai or Japanese letters, so those words sit outside it.
-const VIDEO = /\b(?:MV|M\/V|AMV|PV|MAD|music video|official video|fan[ -]?made|anim(?:e|ated|ation)|EP\.? ?\d+|episode)\b|เอ็มวี|ミュージックビデオ/i;
+const VIDEO = /\b(?:MV|M\/V|AMV|PV|MAD|music video|official video|fan[ -]?made|anim(?:e|ated|ation)|EP\.? ?\d+|EP(?=\s*[:：])|episode)\b|เอ็มวี|ミュージックビデオ/i;
 const NOT_VIDEO = /\b(?:karaoke|instrumental|off vocal|lyrics?|lyric video|audio|visuali[sz]er|reaction|8d|nightcore|sped up|slowed|\d+ hours?)\b|คาราโอเกะ|เนื้อเพลง/i;
 const TOO_SHORT_SEC = 60; // Shorts and teasers
 
