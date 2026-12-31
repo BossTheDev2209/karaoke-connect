@@ -16,6 +16,8 @@ export interface BridgeFeatures { vocals: boolean; exclusiveToggle: boolean; vid
 const NO_FEATURES: BridgeFeatures = { vocals: false, exclusiveToggle: false, video: false, vocalsMax: 5, vocalQualities: [], youtubeSignIn: false, speakers: [], dolby: false, speakerTest: false, discord: false };
 
 export interface UseAudioBridge {
+  /** Shared duet audio is active, so exclusive output modes are temporarily disabled. */
+  duetActive: boolean;
   /** The player role and the app answered /health. */
   connected: boolean;
   /** The first /health has been answered or refused (always true in a browser): the stage knows which player to build. */
@@ -53,15 +55,18 @@ function readSpeakers(): SpeakerMode {
   try { return parseSpeakerMode(localStorage.getItem(SPEAKERS_KEY)); } catch { return 'stereo'; }
 }
 
-export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioBridge {
+export function useAudioBridge(role: RoomRole, onFailure: () => void, duet = false): UseAudioBridge {
   const isPlayer = role === 'player';
   const [connected, setConnected] = useState(false);
   const [checked, setChecked] = useState(() => !desktopApp());
   const [features, setFeatures] = useState<BridgeFeatures>(NO_FEATURES);
-  const [exclusive, setExclusiveState] = useState(() => readFlag(ENABLED_KEY, true));
+  const [preferredExclusive, setExclusiveState] = useState(() => readFlag(ENABLED_KEY, true));
+  // Shared mode leaves the output available for the peer's voice. Keep the saved choice intact.
+  const exclusive = preferredExclusive && !duet;
   const [vocalsEnabled, setVocalsState] = useState(() => readFlag(VOCALS_KEY, false));
   const [speakers, setSpeakersState] = useState(() => readSpeakers());
-  const [dolby, setDolbyState] = useState(() => readFlag(DOLBY_KEY, false));
+  const [preferredDolby, setDolbyState] = useState(() => readFlag(DOLBY_KEY, false));
+  const dolby = preferredDolby && !duet;
   const [status, setStatus] = useState<BridgeStatus | null>(null);
   const [polledAt, setPolledAt] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -127,11 +132,13 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
     const tick = () => {
       if (pending) return;
       pending = true;
+      const sent = performance.now();
       bridge.status().then((s) => {
         if (cancelled) return;
         failures = 0;
         setStatus(s);
-        setPolledAt(Date.now());
+        // Sampled by mpv between the request and reply, including local IPC time.
+        setPolledAt(Date.now() - Math.min(100, (performance.now() - sent) / 2));
       }).catch((e) => {
         if (cancelled) return;
         if (++failures >= MAX_FAILURES) {
@@ -151,7 +158,7 @@ export function useAudioBridge(role: RoomRole, onFailure: () => void): UseAudioB
   }, [active]);
 
   return {
-    connected: isPlayer && connected, checked, exclusive, setExclusive, vocalsEnabled, setVocalsEnabled,
+    duetActive: duet, connected: isPlayer && connected, checked, exclusive, setExclusive, vocalsEnabled, setVocalsEnabled,
     speakers, setSpeakers, dolby, setDolby, testSpeakers, features, active, status, polledAt, error,
   };
 }

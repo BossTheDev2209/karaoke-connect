@@ -81,9 +81,9 @@ const Speakers = ({ audioBridge: b }: { audioBridge: UseAudioBridge }) => {
         <div className="flex items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="text-sm font-medium">Dolby Digital</div>
-            <p className="text-xs leading-relaxed text-muted-foreground">{t.settings.dolbyHint}</p>
+            <p className="text-xs leading-relaxed text-muted-foreground">{b.duetActive ? t.duet.sharedOutput : t.settings.dolbyHint}</p>
           </div>
-          <Switch checked={b.dolby} onCheckedChange={b.setDolby} aria-label="Dolby Digital" />
+          <Switch disabled={b.duetActive} checked={b.dolby} onCheckedChange={b.setDolby} aria-label="Dolby Digital" />
         </div>
       )}
       {b.speakers !== 'stereo' && b.status?.outputChannels === 2 && !test && (
@@ -248,6 +248,7 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                 </div>
                 {desktopApp() && (
                   <Switch
+                    disabled={audioBridge.duetActive}
                     checked={audioBridge.exclusive && audioBridge.connected}
                     onCheckedChange={audioBridge.setExclusive}
                     aria-label={t.settings.toggleBitPerfect}
@@ -256,7 +257,7 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
               </div>
               {desktopApp() && (
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  {t.settings.bitPerfectHint}
+                  {audioBridge.duetActive ? t.duet.sharedOutput : t.settings.bitPerfectHint}
                 </p>
               )}
             </div>

@@ -17,7 +17,7 @@ const LINKS = {
 export const PRIVACY: Record<'en' | 'th', Policy> = {
   en: {
     title: 'Privacy',
-    updated: 'Last updated 25 December 2026',
+    updated: 'Last updated 30 December 2026',
     summary: [
       'KodHard has no accounts, no ads and no analytics.',
       'Your nickname and the songs you add are shared with your room, and a room is open to anyone who has its code.',
@@ -34,8 +34,16 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         ],
       },
       {
+        title: 'Optional duets',
+        body: [
+          'The room shares your singer or listener role and playback timing to keep music together. Listening to the backing track does not turn on your microphone.',
+          'Start or join a duet to share microphone audio with one partner. Share the duet code privately. Anyone in the room with that code could join first. Mute stops sending your voice. Leave the duet to release the microphone.',
+          'The app uses WebRTC. Supabase carries encrypted connection messages. A connection service such as Google STUN sees your IP address. Your partner may see it too. If a relay is configured, it can carry encrypted audio. KodHard does not record your duet.',
+        ],
+      },
+      {
         title: 'What stays on your device',
-        body: ['Your browser keeps the following for this site. Apart from lyric timing, nothing in this list is sent to us. Clearing the site data in your browser removes it.'],
+        body: ['Your browser keeps the following for this site. Clearing the site data in your browser removes it.'],
         list: [
           'Your nickname and random ID, until you close the tab or leave the room.',
           'Language, volume, speaker, search, lyric and vocal settings, including how lyrics show for Thai songs and for other songs, and whether queue messages are on.',
@@ -46,7 +54,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         title: 'Search, lyrics and playlists',
         body: [
           'What you type in song search goes to our server and from there to the YouTube API. The words also appear in our server logs, without your nickname or room code.',
-          'To find lyrics, we send the song title, channel name, length and video ID to our server, which asks LyricsPlus, Paxsenix (Apple Music), lrcmux and LRCLIB. If you search for lyrics yourself, your browser asks LRCLIB directly, and our server asks the other sources with the song and artist names of what LRCLIB found, or the ones you typed.',
+          'To find lyrics, we send the song title, channel name, length and video ID to our server, which can look up the recording on YouTube Music and asks LyricsPlus, Paxsenix (Apple Music), lrcmux and LRCLIB. If you search for lyrics yourself, your browser asks LRCLIB directly, and our server asks the other sources with the song and artist names of what LRCLIB found, or the ones you typed.',
           'If you paste a playlist link, our server reads that public playlist from Spotify, Apple Music or YouTube, and searches YouTube for the songs you add.',
           'Voice search uses the speech recognition of your browser. Depending on the browser, its maker may receive the recording. We only get the words.',
         ],
@@ -70,7 +78,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
           'The app shows this same site, so everything above applies. It also plays sound and removes vocals on your own PC.',
         ],
         list: [
-          'Songs are loaded from YouTube straight to your PC. Removing vocals happens there, and no sound is uploaded.',
+          'Songs are loaded from YouTube straight to your PC. Vocal removal processes the song locally.',
           'Finished instrumentals (up to about 4 GB), settings and a short technical log are kept in the app’s folder on your PC.',
           'The app downloads its updates and vocal models from GitHub, and checks YouTube’s download tool for updates. GitHub receives your IP address.',
           'Signing in to YouTube is optional. You type your password on Google’s own page, the sign-in stays on your PC, and it is used only when YouTube refuses a song. You can sign out in Room settings.',
@@ -80,7 +88,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
       },
       {
         title: 'What we do not do',
-        body: ['We do not sell your data, show ads, or build a profile of you. We ask for the microphone only when you press voice search.'],
+        body: ['We do not sell your data, show ads, or build a profile of you. We ask for the microphone for voice search and when you start or join a duet.'],
       },
       {
         title: 'Questions and deletion',
@@ -94,7 +102,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
   },
   th: {
     title: 'ความเป็นส่วนตัว',
-    updated: 'แก้ไขล่าสุด 25 ธันวาคม 2026',
+    updated: 'แก้ไขล่าสุด 30 ธันวาคม 2026',
     summary: [
       'KodHard ไม่มีบัญชีผู้ใช้ ไม่มีโฆษณา และไม่มีระบบเก็บสถิติผู้ใช้',
       'ชื่อเล่นและเพลงที่คุณเพิ่มจะเห็นกันทั้งห้อง และใครก็ตามที่มีรหัสห้องเข้ามาได้',
@@ -111,6 +119,14 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         ],
       },
       {
+        title: 'ร้องคู่',
+        body: [
+          'ห้องแชร์บทบาทผู้ร้องหรือผู้ฟังและตำแหน่งเล่นเพลงเพื่อให้จังหวะตรงกัน การฟังเพลงอย่างเดียวไม่เปิดไมโครโฟน',
+          'เมื่อกดเริ่มหรือเข้าร่วมร้องคู่ คุณจะแชร์เสียงไมโครโฟนกับอีกคนเดียว ส่งรหัสร้องคู่ให้เพื่อนทางข้อความส่วนตัว เพราะใครในห้องที่มีรหัสก็อาจเข้ามาก่อนได้ กดปิดไมค์เพื่อหยุดส่งเสียง หรือออกจากการร้องคู่เพื่อเลิกใช้ไมโครโฟน',
+          'แอปใช้ WebRTC และส่งข้อมูลเชื่อมต่อที่เข้ารหัสผ่าน Supabase บริการช่วยเชื่อมต่อ เช่น Google STUN จะเห็น IP address ของคุณ และคู่ร้องอาจเห็นด้วย หากตั้งค่าเซิร์ฟเวอร์ส่งต่อไว้ เสียงที่เข้ารหัสอาจผ่านเซิร์ฟเวอร์นั้น KodHard ไม่บันทึกเสียงร้องคู่',
+        ],
+      },
+      {
         title: 'สิ่งที่อยู่ในเครื่องของคุณ',
         body: ['เบราว์เซอร์จะเก็บข้อมูลต่อไปนี้ไว้สำหรับเว็บนี้ นอกจากจังหวะเนื้อเพลงแล้ว ข้อมูลในรายการนี้ไม่ได้ส่งมาให้เรา ถ้าล้างข้อมูลเว็บไซต์ในเบราว์เซอร์ก็จะหายไป'],
         list: [
@@ -123,7 +139,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         title: 'การค้นหา เนื้อเพลง และเพลย์ลิสต์',
         body: [
           'คำที่พิมพ์ค้นหาเพลงจะส่งไปที่เซิร์ฟเวอร์ของเรา แล้วส่งต่อไปที่ YouTube API คำค้นจะอยู่ในบันทึกของเซิร์ฟเวอร์ด้วย แต่ไม่มีชื่อเล่นหรือรหัสห้อง',
-          'ตอนหาเนื้อเพลง เราส่งชื่อเพลง ชื่อช่อง ความยาว และรหัสวิดีโอไปที่เซิร์ฟเวอร์ของเรา แล้วเซิร์ฟเวอร์ไปถาม LyricsPlus, Paxsenix (Apple Music), lrcmux และ LRCLIB ถ้าคุณค้นเนื้อเพลงเอง เบราว์เซอร์จะถาม LRCLIB โดยตรง และเซิร์ฟเวอร์ของเราจะถามแหล่งอื่นด้วย โดยใช้ชื่อเพลงและชื่อศิลปินจากผลที่ LRCLIB พบ หรือที่คุณพิมพ์',
+          'ตอนหาเนื้อเพลง เราส่งชื่อเพลง ชื่อช่อง ความยาว และรหัสวิดีโอไปที่เซิร์ฟเวอร์ของเรา แล้วเซิร์ฟเวอร์อาจค้นหาเพลงใน YouTube Music และสอบถาม LyricsPlus, Paxsenix (Apple Music), lrcmux และ LRCLIB ถ้าคุณค้นเนื้อเพลงเอง เบราว์เซอร์จะถาม LRCLIB โดยตรง และเซิร์ฟเวอร์ของเราจะถามแหล่งอื่นด้วย โดยใช้ชื่อเพลงและชื่อศิลปินจากผลที่ LRCLIB พบ หรือที่คุณพิมพ์',
           'ถ้าคุณวางลิงก์เพลย์ลิสต์ เซิร์ฟเวอร์ของเราจะอ่านเพลย์ลิสต์สาธารณะนั้นจาก Spotify, Apple Music หรือ YouTube แล้วค้นหาเพลงที่คุณเพิ่มใน YouTube',
           'การค้นหาด้วยเสียงใช้ระบบฟังเสียงของเบราว์เซอร์ ผู้พัฒนาเบราว์เซอร์บางรายอาจได้รับเสียงที่บันทึก เราได้เฉพาะข้อความ',
         ],
@@ -147,7 +163,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
           'แอปเปิดเว็บเดียวกันนี้ ทุกข้อด้านบนจึงใช้กับแอปด้วย และแอปยังเล่นเสียงกับตัดเสียงร้องในเครื่องของคุณเอง',
         ],
         list: [
-          'เพลงโหลดจาก YouTube มาที่เครื่องของคุณโดยตรง การตัดเสียงร้องทำในเครื่อง ไม่มีการอัปโหลดเสียง',
+          'เพลงโหลดจาก YouTube มาที่เครื่องของคุณโดยตรง การตัดเสียงร้องทำในเครื่อง',
           'เพลงที่ตัดเสียงร้องแล้ว (สูงสุดประมาณ 4 GB) การตั้งค่า และบันทึกทางเทคนิคสั้น ๆ เก็บอยู่ในโฟลเดอร์ของแอปในเครื่อง',
           'แอปดาวน์โหลดอัปเดตและโมเดลตัดเสียงร้องจาก GitHub และตรวจอัปเดตของเครื่องมือโหลด YouTube ดังนั้น GitHub จะได้รับ IP address ของคุณ',
           'การเข้าสู่ระบบ YouTube ไม่บังคับ คุณพิมพ์รหัสผ่านในหน้าของ Google เอง การเข้าสู่ระบบเก็บอยู่ในเครื่องของคุณ และใช้เฉพาะตอนที่ YouTube ไม่ยอมให้โหลดเพลง ออกจากระบบได้ในการตั้งค่าห้อง',
@@ -157,7 +173,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
       },
       {
         title: 'สิ่งที่เราไม่ทำ',
-        body: ['เราไม่ขายข้อมูลของคุณ ไม่แสดงโฆษณา และไม่สร้างโปรไฟล์ของคุณ เราขอใช้ไมโครโฟนเฉพาะตอนที่คุณกดค้นหาด้วยเสียง'],
+        body: ['เราไม่ขายข้อมูลของคุณ ไม่แสดงโฆษณา และไม่สร้างโปรไฟล์ของคุณ เราขอใช้ไมโครโฟนเมื่อคุณค้นหาด้วยเสียงหรือเริ่มหรือเข้าร่วมร้องคู่'],
       },
       {
         title: 'คำถามและการขอลบข้อมูล',

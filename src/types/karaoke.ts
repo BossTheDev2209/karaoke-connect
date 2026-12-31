@@ -13,6 +13,8 @@ export interface User {
   role?: RoomRole;
   joinedAt?: number;
   hasAuthoritativeState?: boolean;
+  /** Listeners follow a singer's timing and may delay their own output. */
+  listener?: boolean;
   /** This player removes vocals itself, so searches in the room should return originals. */
   vocalRemoval?: boolean;
   stage?: StageState;

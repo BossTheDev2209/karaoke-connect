@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { User, Song, PlaybackState, PlayerCommand, RealtimePayload, RoomRole, StageState } from '@/types/karaoke';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { detectDefaultRole, readDeviceEnv } from '@/lib/deviceRole';
+import { measurePlayback, type TimingSample } from '@/lib/playbackTiming';
 import { canBroadcastClockState, electClock, receiveLivePlayback } from '@/lib/playbackClock';
 import { fromSnapshotRow } from '@/lib/roomSnapshot';
 import { dedupePresence, noteRefs, pickStage, withoutDeparted } from '@/lib/presence';
@@ -29,6 +30,9 @@ interface UseRoomReturn {
   setRole: (role: RoomRole) => void;
   setVocalRemoval: (on: boolean) => void;
   isClock: boolean;
+  listener: boolean;
+  setListener: (next: boolean) => void;
+  timing: TimingSample | null;
 }
 
 const DEFAULT_PLAYBACK: PlaybackState = {
@@ -69,6 +73,11 @@ export const useRoom = (
   const channelRef = useRef<RealtimeChannel | null>(null);
   const [role, setRoleState] = useState<RoomRole>(() => initialRole ?? detectDefaultRole(readDeviceEnv()));
   const roleRef = useRef(role);
+  const [listener, setListenerState] = useState(false);
+  const listenerRef = useRef(false);
+  const pendingProbe = useRef<{ clockId: string; nonce: string; sent: number } | null>(null);
+  const [timing, setTiming] = useState<TimingSample | null>(null);
+  const timingRef = useRef<TimingSample | null>(null);
   const isClockRef = useRef(false);
   const hasAuthoritativeStateRef = useRef(false);
   const vocalRemovalRef = useRef(false);
@@ -101,11 +110,18 @@ export const useRoom = (
     await channelRef.current.track({
       ...user,
       role: roleRef.current,
+      listener: listenerRef.current,
       hasAuthoritativeState: hasAuthoritativeStateRef.current,
       vocalRemoval: vocalRemovalRef.current,
       stage: stageRef.current,
     });
   }, [user]);
+
+  const setListener = useCallback((next: boolean) => {
+    listenerRef.current = next;
+    setListenerState(next);
+    void trackPresence();
+  }, [trackPresence]);
 
   const markAuthoritativeState = useCallback(() => {
     if (hasAuthoritativeStateRef.current) return;
@@ -138,13 +154,41 @@ export const useRoom = (
         const state = channel.presenceState<User>();
         setUsers(dedupePresence(withoutDeparted(state as Record<string, User[]>, presenceRefs)));
       })
+      // Probes are read-only. Never turn them into a playback or presence update.
+      .on('broadcast', { event: 'timing_ping' }, ({ payload }) => {
+        if (payload?.to !== user.id || !isClockRef.current || !hasAuthoritativeStateRef.current
+          || typeof payload.from !== 'string' || typeof payload.nonce !== 'string' || payload.nonce.length > 64) return;
+        const live = getClockPlaybackRef.current?.();
+        if (!live) return;
+        void channel.send({
+          type: 'broadcast',
+          event: 'timing_pong',
+          payload: {
+            to: payload.from, from: user.id, nonce: payload.nonce,
+            time: live.currentTime, playing: live.isPlaying, songId: queueRef.current[live.currentSongIndex]?.id,
+          },
+        });
+      })
+      .on('broadcast', { event: 'timing_pong' }, ({ payload }) => {
+        if (payload?.to !== user.id || payload.from !== clockIdRef.current || !pendingProbe.current) return;
+        const local = getClockPlaybackRef.current?.();
+        if (!local) return;
+        const sample = measurePlayback(pendingProbe.current, payload, performance.now(), anchorPlayback(queueRef.current, local));
+        if (!sample) return;
+        pendingProbe.current = null;
+        timingRef.current = sample;
+        setTiming(sample);
+      })
       .on('broadcast', { event: 'room_event' }, ({ payload }) => {
         const data = payload as RealtimePayload;
         switch (data.type) {
-          case 'playback_update':
+          case 'playback_update': {
             if (data.senderId !== user.id) markAuthoritativeState();
-            applyPlayback(receiveLivePlayback(data.payload as PlaybackState, Date.now()));
+            const sample = timingRef.current;
+            const transit = sample && sample.clockId === data.senderId ? Math.min(250, sample.rttMs / 2) : 0;
+            applyPlayback(receiveLivePlayback(data.payload as PlaybackState, Date.now(), transit));
             break;
+          }
           case 'queue_update':
             applyQueue(data.payload as Song[]);
             if (data.playback) applyPlayback(receiveLivePlayback(data.playback, Date.now()));
@@ -289,6 +333,30 @@ export const useRoom = (
     clockIdRef.current = electedClockId;
   }, [electedClockId]);
   useEffect(() => {
+    timingRef.current = null;
+    setTiming(null);
+    if (!isConnected || !user || !electedClockId || isElectedClock || role !== 'player') return;
+    const probe = () => {
+      if (pendingProbe.current) {
+        timingRef.current = null;
+        setTiming(null);
+      }
+      const nonce = crypto.randomUUID();
+      pendingProbe.current = { clockId: electedClockId, nonce, sent: performance.now() };
+      void channelRef.current?.send({
+        type: 'broadcast',
+        event: 'timing_ping',
+        payload: { to: electedClockId, from: user.id, nonce },
+      });
+    };
+    probe();
+    const id = window.setInterval(probe, 2500);
+    return () => {
+      window.clearInterval(id);
+      pendingProbe.current = null;
+    };
+  }, [isConnected, user, electedClockId, isElectedClock, role, roomCode]);
+  useEffect(() => {
     if (!user || hasAuthoritativeStateRef.current) return;
     const players = users.filter((candidate) => (candidate.role ?? 'player') === 'player');
     if (players.length !== 1 || players[0].id !== user.id) return;
@@ -364,6 +432,9 @@ export const useRoom = (
     setVocalRemoval,
     setStageState,
     stage,
+    listener,
+    setListener,
+    timing,
     isClock,
   };
 };

@@ -30,6 +30,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { PlaylistImportStatus } from '@/components/PlaylistImportStatus';
 import { UserAvatars } from '@/components/ui/user-avatars';
 import { RoomCodeDisplay } from '@/components/RoomCodeDisplay';
+import { DuetPanel } from '@/components/DuetPanel';
 import { RoomTimer } from '@/components/RoomTimer';
 import { RoomSettings } from '@/components/RoomSettings';
 import { StageCover } from '@/components/StageCover';
@@ -38,6 +39,7 @@ import { YouTubeIcon } from '@/components/YouTubeIcon';
 import { Captions, Ellipsis, Library, ListMusic, Loader2, LogOut, Maximize2, Minimize2, Monitor, Plus, QrCode, RefreshCw, Settings, SkipForward, Smartphone, Subtitles, Volume2, VolumeX, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
+import { clampDelayMs, fineCorrection, localPosition, transportPosition } from '@/lib/playbackTiming';
 import { expectedPosition, shouldCorrect } from '@/lib/playbackClock';
 import {
   moveUpcoming,
@@ -135,6 +137,9 @@ const Room = () => {
     setRole,
     setVocalRemoval,
     isClock,
+    listener,
+    setListener,
+    timing,
     sendPlayerCommand,
     setStageState,
     stage,
@@ -142,6 +147,14 @@ const Room = () => {
 
   const currentSong = queue[playbackState.currentSongIndex];
   const status = connectionStatus(isConnected);
+  const [delayMs, setDelayMs] = useState(() => {
+    try { return clampDelayMs(Number(localStorage.getItem('karaoke_listener_delay'))); } catch { return 0; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('karaoke_listener_delay', String(delayMs)); } catch { /* private mode */ }
+  }, [delayMs]);
+  const personalDelay = role === 'player' && listener && !isClock ? delayMs : 0;
+  const [duetActive, setDuetActive] = useState(false);
   // Undo and queue menus run later, so they read the room as it is then.
   const latestQueueRef = useRef({ queue, playbackState, time: 0 });
 
@@ -228,7 +241,7 @@ const Room = () => {
   const playerVideoId = role === 'remote' ? null : (currentSong?.videoId || null);
   const audioBridge = useAudioBridge(role, () => {
     toast({ title: strings().toast.bridgeLost, description: strings().toast.browserAudio });
-  });
+  }, duetActive);
   // A song mpv could not play stays on browser audio; the next song tries the bridge again.
   const [failedSongId, setFailedSongId] = useState<string | null>(null);
   const bridgeOn = audioBridge.active && !(currentSong && currentSong.id === failedSongId);
@@ -247,7 +260,7 @@ const Room = () => {
   const bridgeSongIdRef = useRef<string | null>(null);
   const vocalRemoval = useVocalRemoval(audioBridge, queue, playbackState.currentSongIndex, () =>
     // until this song is in the player, its position is the room's, not the previous song's
-    currentSong && bridgeSongIdRef.current === currentSong.id ? bridgeStartRef.current?.time ?? currentTimeRef.current : expectedPosition(playbackState, Date.now()));
+    currentSong && bridgeSongIdRef.current === currentSong.id ? bridgeStartRef.current?.time ?? currentTimeRef.current : localPosition(expectedPosition(playbackState, Date.now()), personalDelay, songDuration));
   const removingVocals = vocalRemoval.supported && vocalRemoval.enabled;
   useEffect(() => { setVocalRemoval(removingVocals); }, [removingVocals, setVocalRemoval]);
   // Phones search too, so they follow whichever player is in the room.
@@ -354,7 +367,7 @@ const Room = () => {
     if (swap && (bridgeEndedRef.current || (bridgeInstrumentalRef.current === vocalRemoval.ready && (!vocalRemoval.ready || bridgeQualityRef.current === vocalRemoval.playing) && sameOutput))) return;
     // Another quality is being made: the version playing now stays until the new one can take over.
     if (swap && bridgeInstrumentalRef.current && vocalRemoval.enabled && !vocalRemoval.ready && currentSong.hasVocals !== false && sameOutput) return;
-    const start = sameSong ? bridgeStartRef.current?.time ?? currentTimeRef.current : expectedPosition(playbackState, Date.now());
+    const start = sameSong ? bridgeStartRef.current?.time ?? currentTimeRef.current : localPosition(expectedPosition(playbackState, Date.now()), personalDelay, songDuration);
     bridgeSongIdRef.current = currentSong?.id ?? null;
     if (currentSong) bridgeStartRef.current = { songId: currentSong.id, time: start };
     if (!swap && vocalRemoval.hold) { // silent until its first seconds have no vocals
@@ -453,7 +466,10 @@ const Room = () => {
   const currentTimeRef = useRef(currentTime);
   livePlaybackRef.current = () => ({
     ...playbackState,
-    currentTime: resumeRef.current ?? currentTimeRef.current,
+    // Probe the player now instead of using the most recent React render.
+    currentTime: resumeRef.current ?? (bridgeOn
+      ? bridgeStartRef.current?.time ?? interpolateBridgeTime(bridgeStatus?.timePos ?? null, bridgeStatus?.paused ?? true, audioBridge.polledAt, Date.now())
+      : player?.getCurrentTime?.()) ?? currentTimeRef.current,
     lastUpdate: Date.now(),
   });
 
@@ -474,13 +490,14 @@ const Room = () => {
     ? expectedPosition(playbackState, Date.now())
     : audioTime;
   const effectiveIsPlaying = role === 'remote' || testing ? playbackState.isPlaying : isPlaying; // a test only holds the picture
-  latestQueueRef.current = { queue, playbackState, time: effectiveTime };
+  const sharedTime = transportPosition(effectiveTime, expectedPosition(playbackState, Date.now()), personalDelay);
+  latestQueueRef.current = { queue, playbackState, time: sharedTime };
 
   // A song can become current part-way through (Undo, a reload): the player starts it at
   // zero, so seek once it is running. mpv is given the position when it starts.
   const resumeRef = useRef<number | null>(null);
   useEffect(() => {
-    const at = expectedPosition(playbackState, Date.now());
+    const at = localPosition(expectedPosition(playbackState, Date.now()), personalDelay, songDuration);
     resumeRef.current = role !== 'remote' && at > 3 ? at : null;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSong?.id, role]);
@@ -512,19 +529,71 @@ const Room = () => {
     if (!playbackState.isPlaying && isPlaying) audioPause();
   }, [role, isReady, testing, playbackState.isPlaying, isPlaying, audioPlay, audioPause]);
 
-  // Followers: seek back onto the shared timeline when drift is audible.
+  const lastCorrection = useRef(-Infinity);
+  const previousSkew = useRef<number | null>(null);
+  const awaitingSettle = useRef(false);
+  const applied = useRef({ id: currentSong?.id, delay: personalDelay });
+  // Apply even a small slider adjustment, including when paused. On election, undo
+  // our offset before sending the next authoritative anchor.
+  useEffect(() => {
+    previousSkew.current = null;
+    awaitingSettle.current = false;
+    const previous = applied.current;
+    const next = { id: currentSong?.id, delay: personalDelay };
+    if (!next.id || next.id !== previous.id || role === 'remote') {
+      applied.current = next;
+      return;
+    }
+    if (!isReady || testing || previous.delay === next.delay) return;
+    const apply = () => {
+      const target = localPosition(expectedPosition(latestQueueRef.current.playbackState, Date.now()), next.delay, songDuration);
+      applied.current = next;
+      lastCorrection.current = performance.now();
+      if (resumeRef.current !== null) resumeRef.current = target;
+      audioSeek(target);
+    };
+    if (isClock) return apply();
+    const id = window.setTimeout(apply, 180);
+    return () => window.clearTimeout(id);
+  }, [currentSong?.id, role, personalDelay, isReady, testing, isClock, audioSeek, songDuration]);
+
+  const skewMs = timing?.leadMs != null && timing.songId === currentSong?.id && playbackState.isPlaying
+    && isReady && !testing && !isClock ? timing.leadMs - personalDelay : null;
+  const lastSample = useRef<typeof timing>(null);
+  useEffect(() => {
+    if (lastSample.current === timing) return;
+    lastSample.current = timing;
+    const prior = previousSkew.current;
+    previousSkew.current = skewMs;
+    if (skewMs === null || role === 'remote' || !isPlaying || bridgeStartRef.current || resumeRef.current !== null) return;
+    if (Math.abs(skewMs) < 65) awaitingSettle.current = false;
+    const now = performance.now();
+    // Some players seek imprecisely. Never keep nudging them after an unsuccessful fine seek.
+    if (awaitingSettle.current || !fineCorrection(prior, skewMs, now - lastCorrection.current)) return;
+    const target = localPosition(getClockPlayback().currentTime, -skewMs, songDuration);
+    if (target < 1 || (songDuration > 0 && target > songDuration - 1)) return;
+    awaitingSettle.current = true;
+    lastCorrection.current = now;
+    audioSeek(target);
+  }, [timing, skewMs, role, isPlaying, songDuration, getClockPlayback, audioSeek]);
+
+  // Legacy clocks and large jumps still use the normal shared timeline.
   useEffect(() => {
     if (isClock || role === 'remote' || !isReady || testing || !playbackState.isPlaying) return;
     const id = window.setInterval(() => {
-      const expected = expectedPosition(playbackState, Date.now());
-      const local = bridgeActiveRef.current ? currentTimeRef.current : (player?.getCurrentTime?.() ?? currentTimeRef.current);
+      const now = performance.now();
+      if (now - lastCorrection.current < 2000 || bridgeStartRef.current || resumeRef.current !== null) return;
+      const expected = localPosition(expectedPosition(playbackState, Date.now()), personalDelay, songDuration);
+      const local = getClockPlayback().currentTime;
       const buffering = player?.getPlayerState?.() === CLIP_STATE.BUFFERING;
       if (!buffering && shouldCorrect(local, expected)) {
+        previousSkew.current = null;
+        lastCorrection.current = now;
         audioSeek(expected);
       }
     }, 1000);
     return () => clearInterval(id);
-  }, [isClock, role, isReady, testing, playbackState, player, audioSeek]);
+  }, [isClock, role, isReady, testing, playbackState, player, audioSeek, personalDelay, songDuration, getClockPlayback]);
 
   const discord = useDiscordPresence(role === 'player' && audioBridge.features.discord, currentSong, effectiveIsPlaying, effectiveTime, songDuration);
 
@@ -708,7 +777,7 @@ const Room = () => {
 
   const applyPlayerCommand = (cmd: PlayerCommand) => {
     if (cmd.action === 'seek_to' && typeof cmd.value === 'number') {
-      audioSeek(cmd.value);
+      audioSeek(localPosition(cmd.value, personalDelay, songDuration));
       if (isClock) updatePlayback({ currentTime: cmd.value });
     } else if (cmd.action === 'cinema') {
       setCinema(!!cmd.value);
@@ -725,14 +794,14 @@ const Room = () => {
     if (!currentSong) return; // nothing to play with an empty queue
     if (effectiveIsPlaying) {
       audioPause();
-      updatePlayback({ isPlaying: false, currentTime: effectiveTime });
+      updatePlayback({ isPlaying: false, currentTime: sharedTime });
     } else {
       audioPlay();
       // a finished song starts over
-      const over = songDuration > 0 && effectiveTime >= songDuration - 1.5;
-      updatePlayback({ isPlaying: true, currentTime: over ? 0 : effectiveTime });
+      const over = songDuration > 0 && sharedTime >= songDuration - 1.5;
+      updatePlayback({ isPlaying: true, currentTime: over ? 0 : sharedTime });
     }
-  }, [currentSong, effectiveIsPlaying, effectiveTime, songDuration, audioPause, audioPlay, updatePlayback]);
+  }, [currentSong, effectiveIsPlaying, sharedTime, songDuration, audioPause, audioPlay, updatePlayback]);
 
   const handleSeek = useCallback((time: number) => {
     if (!currentSong) return;
@@ -1282,10 +1351,10 @@ const Room = () => {
         </div>
       )}
       <header
-        className="relative z-40 flex h-16 shrink-0 items-center justify-between border-b border-line bg-background/95 px-3 sm:px-5"
+        className="relative z-40 flex min-h-16 shrink-0 flex-wrap md:flex-nowrap items-center justify-between border-b border-line bg-background/95 px-1 min-[370px]:px-3 sm:px-5"
         style={{ display: cinema ? 'none' : undefined }}
       >
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center sm:gap-1.5">
           <h1 className="sr-only">{t.room.heading(code)}</h1>
           <RoomCodeDisplay code={code} />
           <Popover>
@@ -1301,13 +1370,13 @@ const Room = () => {
               <p className="mt-2 max-w-[160px] text-center text-xs text-muted-foreground">{t.room.qrHint}</p>
             </PopoverContent>
           </Popover>
-          <span className={cn(youtube.notice && 'hidden sm:block')}><RoomTimer users={users} /></span>
+          <span className={cn('hidden', youtube.notice ? 'lg:block' : 'sm:block')}><RoomTimer users={users} /></span>
         </div>
         {/* in the header, so it never covers the stage or the lyrics */}
         {youtube.notice && (
-          <div role="status" className="mx-2 flex min-w-0 items-center gap-1 rounded-full border border-line bg-surface pl-3 text-xs">
+          <div role="status" className="order-last mx-2 mb-1 flex min-w-0 grow basis-full items-center justify-end gap-1 rounded-full border border-line bg-surface pl-3 text-xs md:order-none md:mb-0 md:grow-0 md:basis-auto">
             <YouTubeIcon className="h-4 w-4" />
-            <span className="hidden truncate leading-normal text-muted-foreground sm:block">{t.youtube.limited}</span>
+            <span className="mr-auto truncate leading-normal text-muted-foreground">{t.youtube.limited}</span>
             <Button variant="link" size="sm" className="h-11 shrink-0 px-2 text-xs" onClick={() => { setFocusYouTube(true); setSettingsOpen(true); }}>
               {t.youtube.show}
             </Button>
@@ -1316,8 +1385,8 @@ const Room = () => {
             </Button>
           </div>
         )}
-        <div className="flex min-w-0 items-center gap-1 sm:gap-2">
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <div className="flex shrink-0 items-center min-[370px]:gap-1 sm:gap-2">
+          <span className="sr-only flex items-center gap-1.5 text-xs text-muted-foreground sm:not-sr-only">
             <span
               className={cn('h-1.5 w-1.5 rounded-full', status.tone === 'ok' ? 'bg-success' : 'bg-destructive')}
               aria-hidden="true"
@@ -1325,10 +1394,23 @@ const Room = () => {
             {t.room[status.label]} · {users.length}
           </span>
           {users.length > 0 && (
-            <div className="hidden sm:block">
+            <div className="hidden lg:block">
               <UserAvatars size={26} maxVisible={5} overlap={36} users={avatarUsers} />
             </div>
           )}
+          <DuetPanel
+            key={code}
+            roomCode={code}
+            listener={listener}
+            setListener={setListener}
+            delayMs={delayMs}
+            setDelayMs={ms => setDelayMs(clampDelayMs(ms))}
+            skewMs={skewMs}
+            rttMs={timing?.rttMs ?? null}
+            isClock={isClock}
+            cinema={cinema}
+            onDuetActiveChange={setDuetActive}
+          />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" className="rounded-full" aria-label={t.room.menu}>

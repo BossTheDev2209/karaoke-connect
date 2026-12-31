@@ -1,6 +1,12 @@
 # KodHard Karaoke
 
-Sing karaoke together in real-time rooms. One person creates a room and gets a 4-character code; everyone who joins shares the same song queue, the same YouTube playback position, and live timed lyrics (with romanization for Japanese/Korean/Chinese). Voice chat happens wherever you like (e.g. Discord) — this app keeps the **music** in sync.
+Sing karaoke together in real-time rooms. One person creates a room and gets a 4-character code; everyone who joins shares the same song queue, the same YouTube playback position, and live timed lyrics (with romanization for Japanese/Korean/Chinese). Open **Sing together** to adjust timing or start a private voice duet.
+
+### Singing with a friend
+
+- **Discord** — Pick **Singer** on the lead device. Pick **Listener** on the other device and move the backing track later until it matches the incoming voice. The adjustment changes only that device’s music and lyrics. The timing readout estimates player position, excluding Discord and hardware latency.
+- **Duet audio** — Both singers wear headphones and deafen Discord. In the same room, one selects **Start duet** and privately shares the two-minute code. The other pastes it and selects **Join duet**. Closing the panel keeps the microphone live. Use **Mute mic** or **Leave duet** to stop sharing.
+- The direct WebRTC path uses 48 kHz mono PCM at about 1 Mbps each way with an Opus fallback. Network distance, jitter and hardware still add delay. Direct connections may expose your IP address to your partner. Networks blocking peer connections may need a TURN server. Operators can set `VITE_DUET_ICE_URL` to an HTTPS endpoint returning `{ "iceServers": [...] }` with temporary credentials.
 
 ## Tech stack
 

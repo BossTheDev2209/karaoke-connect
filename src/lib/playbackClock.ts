@@ -5,8 +5,9 @@ export const DRIFT_THRESHOLD_SEC = 0.35;
 
 /** Live positions use the receiver's clock because device wall clocks can differ.
  * Saved snapshots retain their original timestamp so their age is preserved. */
-export function receiveLivePlayback(state: PlaybackState, receivedAt: number): PlaybackState {
-  return { ...state, lastUpdate: receivedAt };
+export function receiveLivePlayback(state: PlaybackState, receivedAt: number, transitMs = 0): PlaybackState {
+  // Backdate a live anchor by the measured one-way estimate. Never compare remote wall clocks.
+  return { ...state, lastUpdate: receivedAt - (state.isPlaying ? transitMs : 0) };
 }
 
 /** Where playback *should* be right now, projecting from the last authoritative anchor. */
@@ -40,8 +41,8 @@ export function canBroadcastClockState({
  * Established and legacy players beat fresh clients, so a joiner cannot become
  * clock until it has received or originated authoritative playback state.
  *
- * The election is *sticky*: once a player holds the clock it keeps it for as
- * long as it stays present, so a later joiner with a lexically lower id can
+ * Singers lead when possible. Within that pool the election is sticky,
+ * so a later joiner with a lexically lower id can
  * never yank playback away from the device that's actually driving the video.
  * `previousClockId` is the id currently believed to be the clock; pass it to
  * preserve stickiness. When it's absent (initial election) or has left the
@@ -51,7 +52,9 @@ export function electClock(users: User[], previousClockId?: string | null): stri
   const players = users.filter((u) => (u.role ?? "player") === "player");
   if (players.length === 0) return null;
   const established = players.filter((u) => u.hasAuthoritativeState !== false);
-  const candidates = established.length > 0 ? established : players;
+  const ready = established.length > 0 ? established : players;
+  const singers = ready.filter((u) => !u.listener);
+  const candidates = singers.length ? singers : ready;
   if (previousClockId && candidates.some((u) => u.id === previousClockId)) {
     return previousClockId;
   }
