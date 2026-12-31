@@ -43,7 +43,7 @@ export async function loadLyrics(song: Song): Promise<Loaded | null> {
   const hit = song.videoId ? readLyricsCache(song.videoId) : null;
   // Refresh automatic entries once when their video can use catalog matching.
   const suspect = !!hit && !hit.override && (
-    ((hit.v ?? 1) < 7 && !!recordingQuery(song)) ||
+    ((hit.v ?? 1) < 8 && !!recordingQuery(song)) ||
     ((hit.v ?? 1) < 6 && !scriptFits(song.title, hit.syncedLyrics || hit.plainLyrics))
   );
   if (hit && !suspect && answers(hit, pick?.at)) return toPreloaded(hit);

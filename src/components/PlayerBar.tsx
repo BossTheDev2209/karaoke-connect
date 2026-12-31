@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Ellipsis, ListEnd, ListMusic, Maximize2, Mic2, MicOff, Minimize2, Pause, Play, SkipBack, SkipForward, Subtitles, Volume2, VolumeX } from 'lucide-react';
+import { Ellipsis, ListEnd, Maximize2, Mic2, MicOff, Minimize2, Pause, Play, SkipBack, SkipForward, Subtitles, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -36,7 +36,6 @@ interface PlayerBarProps {
   onBigLyricsToggle: () => void;
   onSubtitlesToggle: () => void;
   onFullscreenToggle: () => void;
-  onOpenPanel: () => void;
 }
 
 const formatTime = (seconds: number) => {
@@ -78,9 +77,13 @@ export const PlayerBar = (props: PlayerBarProps) => {
   return (
     <footer
       aria-label={t.player.label}
-      className="relative z-40 grid h-16 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-t border-line bg-surface px-3 pb-[env(safe-area-inset-bottom)] box-content md:h-[5.5rem] md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-[minmax(12rem,1fr)_minmax(0,1.6fr)_minmax(20rem,1fr)] md:gap-6 md:px-5"
+      className="relative z-40 grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-t border-line bg-surface px-3 pt-7 md:pt-0 lg:pb-[env(safe-area-inset-bottom)] box-content md:h-[5.5rem] md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-[minmax(12rem,1fr)_minmax(0,1.6fr)_minmax(20rem,1fr)] md:gap-6 md:px-5"
     >
-      <div className="absolute inset-x-0 -top-2 md:hidden">{seekSlider('cursor-pointer')}</div>
+      <div className="absolute inset-x-3 top-0 flex h-8 items-center gap-2 text-xs tabular-nums text-muted-foreground md:hidden">
+        <span>{formatTime(time)}</span>
+        {seekSlider('min-h-11 flex-1 cursor-pointer')}
+        <span>{formatTime(duration)}</span>
+      </div>
 
       <div className="flex min-w-0 items-center gap-3">
         {song ? (
@@ -98,7 +101,7 @@ export const PlayerBar = (props: PlayerBarProps) => {
 
       <div className="flex min-w-0 flex-col items-center md:gap-1">
         <div className="flex items-center gap-1 md:gap-3">
-          <Button variant="ghost" size="icon" onClick={props.onPrevious} disabled={!canPrevious} className={cn(iconButton, 'hidden text-foreground md:inline-flex')} aria-label={t.player.previous}>
+          <Button variant="ghost" size="icon" onClick={props.onPrevious} disabled={!canPrevious} className={cn(iconButton, 'text-foreground')} aria-label={t.player.previous}>
             <SkipBack className="h-5 w-5 fill-current" />
           </Button>
           <Button
@@ -116,9 +119,6 @@ export const PlayerBar = (props: PlayerBarProps) => {
           <Button variant="ghost" size="icon" onClick={props.onAutoNextToggle} className={cn(toggle(autoNext), 'hidden md:-mr-14 md:inline-flex')} aria-pressed={autoNext} aria-label={t.player.autoNext} title={t.player.autoNext}>
             <ListEnd className="h-5 w-5" />
           </Button>
-          <Button variant="ghost" size="icon" onClick={props.onOpenPanel} className={cn(iconButton, 'md:hidden')} aria-label={t.player.openPanel}>
-            <ListMusic className="h-5 w-5" />
-          </Button>
           <DropdownMenu onOpenChange={(open) => { if (!open) setQualityOpen(null); }}>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" className={cn(iconButton, 'md:hidden')} aria-label={t.player.more}>
@@ -126,7 +126,6 @@ export const PlayerBar = (props: PlayerBarProps) => {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top" className="scrollbar-karaoke max-h-[var(--radix-dropdown-menu-content-available-height)] w-64 overflow-y-auto">
-              <DropdownMenuItem disabled={!canPrevious} onSelect={props.onPrevious}><SkipBack className="mr-2 h-4 w-4" />{t.player.previous}</DropdownMenuItem>
               <DropdownMenuCheckboxItem checked={autoNext} onCheckedChange={props.onAutoNextToggle} className="min-h-11">{t.player.autoNext}</DropdownMenuCheckboxItem>
               {vocals && (
                 <>

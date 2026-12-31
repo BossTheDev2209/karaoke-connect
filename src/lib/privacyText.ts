@@ -34,19 +34,11 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         ],
       },
       {
-        title: 'Optional duets',
-        body: [
-          'The room shares your singer or listener role and playback timing to keep music together. Listening to the backing track does not turn on your microphone.',
-          'Start or join a duet to share microphone audio with one partner. Share the duet code privately. Anyone in the room with that code could join first. Mute stops sending your voice. Leave the duet to release the microphone.',
-          'The app uses WebRTC. Supabase carries encrypted connection messages. A connection service such as Google STUN sees your IP address. Your partner may see it too. If a relay is configured, it can carry encrypted audio. KodHard does not record your duet.',
-        ],
-      },
-      {
         title: 'What stays on your device',
         body: ['Your browser keeps the following for this site. Clearing the site data in your browser removes it.'],
         list: [
           'Your nickname and random ID, until you close the tab or leave the room.',
-          'Language, volume, speaker, search, lyric and vocal settings, including how lyrics show for Thai songs and for other songs, and whether queue messages are on.',
+          'Language, volume, speaker, guest timing, search, lyric and vocal settings, including how lyrics show for Thai songs and for other songs, and whether queue messages are on.',
           'Playlists you saved, lyrics already loaded, and a copy of lyric timing used in your rooms.',
         ],
       },
@@ -88,7 +80,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
       },
       {
         title: 'What we do not do',
-        body: ['We do not sell your data, show ads, or build a profile of you. We ask for the microphone for voice search and when you start or join a duet.'],
+        body: ['We do not sell your data, show ads, or build a profile of you. We ask for the microphone only when you press voice search.'],
       },
       {
         title: 'Questions and deletion',
@@ -119,19 +111,11 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
         ],
       },
       {
-        title: 'ร้องคู่',
-        body: [
-          'ห้องแชร์บทบาทผู้ร้องหรือผู้ฟังและตำแหน่งเล่นเพลงเพื่อให้จังหวะตรงกัน การฟังเพลงอย่างเดียวไม่เปิดไมโครโฟน',
-          'เมื่อกดเริ่มหรือเข้าร่วมร้องคู่ คุณจะแชร์เสียงไมโครโฟนกับอีกคนเดียว ส่งรหัสร้องคู่ให้เพื่อนทางข้อความส่วนตัว เพราะใครในห้องที่มีรหัสก็อาจเข้ามาก่อนได้ กดปิดไมค์เพื่อหยุดส่งเสียง หรือออกจากการร้องคู่เพื่อเลิกใช้ไมโครโฟน',
-          'แอปใช้ WebRTC และส่งข้อมูลเชื่อมต่อที่เข้ารหัสผ่าน Supabase บริการช่วยเชื่อมต่อ เช่น Google STUN จะเห็น IP address ของคุณ และคู่ร้องอาจเห็นด้วย หากตั้งค่าเซิร์ฟเวอร์ส่งต่อไว้ เสียงที่เข้ารหัสอาจผ่านเซิร์ฟเวอร์นั้น KodHard ไม่บันทึกเสียงร้องคู่',
-        ],
-      },
-      {
         title: 'สิ่งที่อยู่ในเครื่องของคุณ',
         body: ['เบราว์เซอร์จะเก็บข้อมูลต่อไปนี้ไว้สำหรับเว็บนี้ นอกจากจังหวะเนื้อเพลงแล้ว ข้อมูลในรายการนี้ไม่ได้ส่งมาให้เรา ถ้าล้างข้อมูลเว็บไซต์ในเบราว์เซอร์ก็จะหายไป'],
         list: [
           'ชื่อเล่นและรหัสสุ่ม จนกว่าจะปิดแท็บหรือออกจากห้อง',
-          'การตั้งค่าภาษา เสียง ลำโพง การค้นหา เนื้อเพลง และการตัดเสียงร้อง รวมถึงวิธีแสดงเนื้อเพลงของเพลงไทยกับเพลงอื่น และการเปิดปิดข้อความแจ้งเรื่องคิว',
+          'การตั้งค่าภาษา เสียง ลำโพง จังหวะของผู้เข้าร่วม การค้นหา เนื้อเพลง และการตัดเสียงร้อง รวมถึงวิธีแสดงเนื้อเพลงของเพลงไทยกับเพลงอื่น และการเปิดปิดข้อความแจ้งเรื่องคิว',
           'เพลย์ลิสต์ที่บันทึกไว้ เนื้อเพลงที่เคยโหลด และสำเนาจังหวะเนื้อเพลงที่ใช้ในห้องของคุณ',
         ],
       },
@@ -173,7 +157,7 @@ export const PRIVACY: Record<'en' | 'th', Policy> = {
       },
       {
         title: 'สิ่งที่เราไม่ทำ',
-        body: ['เราไม่ขายข้อมูลของคุณ ไม่แสดงโฆษณา และไม่สร้างโปรไฟล์ของคุณ เราขอใช้ไมโครโฟนเมื่อคุณค้นหาด้วยเสียงหรือเริ่มหรือเข้าร่วมร้องคู่'],
+        body: ['เราไม่ขายข้อมูลของคุณ ไม่แสดงโฆษณา และไม่สร้างโปรไฟล์ของคุณ เราขอใช้ไมโครโฟนเมื่อคุณค้นหาด้วยเสียง'],
       },
       {
         title: 'คำถามและการขอลบข้อมูล',

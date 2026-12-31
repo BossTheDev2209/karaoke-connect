@@ -109,6 +109,16 @@ describe("electClock", () => {
     expect(electClock([host, joiner], "zzzz")).toBe("zzzz");
   });
 
+  it("converges on a ready creator even if a guest elected itself first", () => {
+    const host = { ...user("zzzz"), roomCreator: true, hasAuthoritativeState: true };
+    const guest = { ...user("aaaa"), hasAuthoritativeState: true };
+    expect(electClock([guest, host], guest.id)).toBe(host.id);
+    expect(electClock([host, guest], host.id)).toBe(host.id);
+    expect(electClock([guest, { ...host, hasAuthoritativeState: false }], guest.id)).toBe(guest.id);
+    expect(electClock([guest, { ...host, role: "remote" }], host.id)).toBe(guest.id);
+    expect(electClock([guest], host.id)).toBe(guest.id);
+  });
+
   it("re-elects the lowest id only when the sticky clock has left", () => {
     const joiner = { ...user("aaaa"), hasAuthoritativeState: true };
     const other = { ...user("mmmm"), hasAuthoritativeState: true };

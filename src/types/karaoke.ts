@@ -13,8 +13,9 @@ export interface User {
   role?: RoomRole;
   joinedAt?: number;
   hasAuthoritativeState?: boolean;
-  /** Listeners follow a singer's timing and may delay their own output. */
-  listener?: boolean;
+  /** Clock preference only. Grants no permissions. */
+  roomCreator?: boolean;
+  clockQuality?: import('@/lib/clockQuality').ClockQuality;
   /** This player removes vocals itself, so searches in the room should return originals. */
   vocalRemoval?: boolean;
   stage?: StageState;
@@ -165,6 +166,8 @@ export type RealtimePayload = {
     | 'player_command';
   payload: unknown;
   senderId?: string;
+  /** Periodic clock anchor or sync response. User commands remain independent. */
+  clockAnchor?: boolean;
   /** On `queue_update`: the playback that goes with this queue, so both apply at once. */
   playback?: PlaybackState;
 };

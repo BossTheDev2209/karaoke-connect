@@ -1,4 +1,5 @@
 import { cleanText, parseDurationSec, titleChunks } from './lyricMatch.ts';
+import type { Fetcher, ChainOutcome } from './providers.ts';
 import type { VideoCandidate } from '../playlist-import/match.ts';
 
 interface Upload { title: string; artist?: string; duration?: string | number }
@@ -39,4 +40,54 @@ export function matchRecording(upload: Upload, songs: VideoCandidate[]): VideoCa
   });
   if (new Set(matches.map(song => JSON.stringify([key(song.channelTitle), key(song.title)]))).size !== 1) return null;
   return matches.sort((a, b) => Math.abs(seconds - a.durationSec) - Math.abs(seconds - b.durationSec))[0];
+}
+
+// The Songs shelf already supplies artist names without the Topic suffix.
+// A video search fallback must prove it is an auto-generated Topic upload.
+export function topicVideos(videos: VideoCandidate[]) {
+  return videos.filter(v => /\s*-\s*Topic\s*$/i.test(v.channelTitle))
+    .map(v => ({ ...v, channelTitle: v.channelTitle.replace(/\s*-\s*Topic\s*$/i, '').trim() }));
+}
+
+export type LookupMeta = { title: string; artist: string; duration?: number };
+
+// Apply the identity check before provider selection so a wrong first
+// hit cannot hide a correct result from another provider.
+export const forRecording = (fetcher: Fetcher, recording: LookupMeta, requireNames = false): Fetcher =>
+  async signal => {
+    const hit = await fetcher(signal);
+    if (!hit || hit === 'skipped') return hit;
+    if (requireNames && (!hit.trackName || !hit.artistName)) return null;
+    if (hit.trackName && key(hit.trackName) !== key(recording.title)) return null;
+    if (hit.artistName && key(hit.artistName) !== key(recording.artist)) {
+      const credits = hit.artistName.split(/[,;&]|\s+(?:feat\.?|ft\.?)\s+/i).map(key);
+      if (!credits.includes(key(recording.artist))) return null;
+    }
+    return hit;
+  };
+
+/** Query the same providers a direct Topic selection would use. Only run
+ * the upload fallback for distinct queries, and cancel it on a timed hit. */
+export async function lookupWithCounterpart(
+  upload: LookupMeta,
+  counterpart: LookupMeta | null,
+  lookup: (meta: LookupMeta, exact: boolean, signal?: AbortSignal) => Promise<ChainOutcome>,
+): Promise<ChainOutcome> {
+  if (!counterpart) return lookup(upload, false);
+  const same = key(upload.title) === key(counterpart.title) && key(upload.artist) === key(counterpart.artist)
+    && upload.duration === counterpart.duration;
+  if (same) return lookup(counterpart, true);
+  const stop = new AbortController();
+  const original = lookup(upload, false, stop.signal).catch(() => null);
+  const topic = await lookup(counterpart, true);
+  if (topic.result?.synced) {
+    stop.abort();
+    return topic;
+  }
+  const fallback = await original;
+  if (!fallback) return topic;
+  return {
+    result: fallback.result?.synced ? fallback.result : topic.result ?? fallback.result,
+    attempts: [...topic.attempts, ...fallback.attempts],
+  };
 }

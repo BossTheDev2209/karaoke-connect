@@ -112,7 +112,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+      <div className={cn('grid items-center gap-2', showVolume ? 'grid-cols-[1fr_auto_1fr]' : 'grid-cols-[2.75rem_1fr]')}>
         {/* left: secondary action */}
         <div className="flex items-center justify-start">
           <Button
@@ -128,9 +128,9 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
         </div>
 
         {/* center: primary transport, always optically centered */}
-        <div className="flex items-center justify-center gap-1 sm:gap-3">
+        <div className={cn('flex items-center', showVolume ? 'justify-center gap-1 sm:gap-3' : 'justify-evenly')}>
           {/* as wide as the autoplay button, so play stays in the middle */}
-          <span className="w-11 shrink-0" aria-hidden="true" />
+          {showVolume && <span className="w-11 shrink-0" aria-hidden="true" />}
           <Button
             variant="ghost"
             size="icon"
@@ -191,7 +191,7 @@ export const PlayerControls: React.FC<PlayerControlsProps> = ({
         </div>
 
         {/* right: volume */}
-        <div className="flex items-center justify-end gap-2">
+        <div className={cn("items-center justify-end gap-2", showVolume ? "flex" : "hidden")}>
           {showVolume && (
             <div className="hidden items-center gap-2 sm:flex">
               <Button

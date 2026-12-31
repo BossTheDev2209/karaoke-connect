@@ -25,7 +25,7 @@ beforeEach(() => {
 describe('loadLyrics', () => {
   it('refreshes pre-catalog matches once and preserves manual choices', async () => {
     const video = song({ title: 'Series EP: Song', artist: 'Series' });
-    const old = { ...reply('old').data, savedAt: Date.now(), v: 6 };
+    const old = { ...reply('old').data, savedAt: Date.now(), v: 7 };
     localStorage.setItem('kc:lyrics:v1:v', JSON.stringify(old));
     invoke.mockResolvedValueOnce(reply('corrected'));
     await loadLyrics(video);

@@ -1,5 +1,5 @@
-import { searchSongs } from '../playlist-import/innertube.ts';
-import { matchRecording, recordingQuery } from './recording.ts';
+import { searchSongs, searchVideos } from '../playlist-import/innertube.ts';
+import { forRecording, lookupWithCounterpart, matchRecording, recordingQuery, topicVideos } from './recording.ts';
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import {
   parseArtistTitle,
@@ -96,7 +96,7 @@ const fetchLyricsPlus = (meta: Meta, guesses: Query[], timeoutMs: number, strict
   if (!found) return null;
   // Ends before the provider's own timeout, which would throw the first answer away.
   const synced = await preferApple(found, ask('apple'), guesses, meta.duration, signal, Math.min(APPLE_MS, timeoutMs - (Date.now() - t0) - 500));
-  return { synced, plain: null, trackName: found.asked.title, artistName: found.asked.artist };
+  return { synced, plain: null, trackName: found.reply.metadata?.title || found.asked.title, artistName: found.reply.metadata?.artist || found.asked.artist };
 };
 
 const fetchPaxsenix = (meta: Meta): Fetcher => async (signal) => {
@@ -252,31 +252,40 @@ serve(async (req) => {
     // must never prevent the original provider chain from running.
     const search = body.query || (body.provider && body.provider !== 'auto') ? null : recordingQuery(body);
     const songs = search ? await searchSongs(search).catch(() => null) : [];
-    const recording = songs?.length ? matchRecording(body, songs) : null;
-    // Catalog titles are already separate from the artist. Do not split them on dashes again.
-    const exactMeta = recording
+    let recording = songs?.length ? matchRecording(body, songs) : null;
+    // Keep all candidates in the ambiguity check. A second source must
+    // never resolve two conflicting artists by merely appearing first.
+    if (search && !recording) {
+      const videos = await searchVideos(search + ' - Topic').catch(() => []);
+      recording = matchRecording(body, [...(songs ?? []), ...topicVideos(videos)]);
+    }
+    const counterpart = recording && recording.videoId !== body.videoId
       ? { title: recording.title, artist: recording.channelTitle, duration: recording.durationSec }
-      : body.query && { title: body.query.title, artist: body.query.artist ?? '', duration: parseDurationSec(body.duration) };
-    const meta: Meta = exactMeta ?? sanitizeYouTubeMeta(body.title, body.artist, body.duration);
-    const guesses: Query[] = exactMeta
-      ? [{ title: meta.title, artist: meta.artist }]
-      : parseArtistTitle(body.title, body.artist);
-    const rawTitle = exactMeta ? meta.title : body.title;
-    const rawArtist = exactMeta ? meta.artist : (body.artist ?? '');
-
-    const fetchers: Record<ProviderId, Fetcher> = {
-      lyricsplus: fetchLyricsPlus(meta, guesses, timeoutMs),
-      apple: fetchPaxsenix(meta),
-      lrcmux: fetchLrcmux(meta, guesses, rawTitle),
-      lrclib: fetchLrclib(meta, guesses, rawArtist, rawTitle),
-    };
-    const order: ProviderId[] =
-      body.provider && body.provider !== 'auto' && Object.hasOwn(fetchers, body.provider)
-        ? [body.provider]
-        : ['lyricsplus', 'apple', 'lrcmux', 'lrclib'];
-
+      : null;
+    const upload = body.query
+      ? { title: body.query.title, artist: body.query.artist ?? '', duration: parseDurationSec(body.duration) }
+      : sanitizeYouTubeMeta(body.title, body.artist, body.duration);
+    const meta = counterpart ?? upload;
+    const rawTitle = counterpart || body.query ? meta.title : body.title;
     const log = (a: { provider: string; status: string; ms: number }) => console.log(`${a.provider} ${a.status} ${a.ms}ms`);
-    const chain = await runChain(order, fetchers, timeoutMs, log);
+    const chain = await lookupWithCounterpart(upload, counterpart, (target, exact, signal) => {
+      const named = exact || !!body.query;
+      const guesses: Query[] = named ? [target] : parseArtistTitle(body.title, body.artist);
+      const title = named ? target.title : body.title;
+      const artist = named ? target.artist : (body.artist ?? '');
+      const guard = (fetcher: Fetcher) => counterpart ? forRecording(fetcher, counterpart, !exact) : fetcher;
+      const fetchers: Record<ProviderId, Fetcher> = {
+        lyricsplus: guard(fetchLyricsPlus(target, guesses, timeoutMs, !!counterpart)),
+        apple: guard(fetchPaxsenix(target)),
+        lrcmux: guard(fetchLrcmux(target, guesses, title)),
+        lrclib: guard(fetchLrclib(target, guesses, artist, title)),
+      };
+      const order: ProviderId[] =
+        body.provider && body.provider !== 'auto' && Object.hasOwn(fetchers, body.provider)
+          ? [body.provider]
+          : ['lyricsplus', 'apple', 'lrcmux', 'lrclib'];
+      return runChain(order, fetchers, timeoutMs, log, signal);
+    });
     let result = chain.result;
 
     // A line-timed hit names the song exactly, and by those names word timing is often there after all.
@@ -285,10 +294,12 @@ serve(async (req) => {
       const exact = { ...names, duration: meta.duration };
       // The language is judged by the video's own title, not by the names just found.
       const fits = (lrc: string) => langFits(rawTitle, lrc);
+      const guard = (f: Fetcher) => counterpart ? forRecording(f, counterpart) : f;
       const better = await runChain(['lyricsplus', 'lrcmux'], {
-        ...fetchers,
-        lyricsplus: onlyWords(fetchLyricsPlus(exact, [names], UPGRADE_MS, true), fits),
-        lrcmux: onlyWords(fetchLrcmux(exact, [names], rawTitle), fits),
+        apple: async () => 'skipped',
+        lrclib: async () => 'skipped',
+        lyricsplus: guard(onlyWords(fetchLyricsPlus(exact, [names], UPGRADE_MS, true), fits)),
+        lrcmux: guard(onlyWords(fetchLrcmux(exact, [names], rawTitle), fits)),
       }, UPGRADE_MS, log);
       // Its attempts are not reported: a slow second look must not mark this answer as provisional.
       result = better.result ?? result;
@@ -301,7 +312,7 @@ serve(async (req) => {
       trackName: result?.trackName,
       artistName: result?.artistName,
       attempts: chain.attempts,
-      catalogUnavailable: songs === null || undefined,
+      catalogUnavailable: (!recording && songs === null) || undefined,
     });
   } catch (err) {
     const error = err as Error;

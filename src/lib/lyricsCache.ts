@@ -5,7 +5,7 @@ export interface CachedLyrics {
   override?: { provider?: string; query?: { title: string; artist?: string } };
   savedAt: number;
   /** Written since the second look for word timing exists: line-only entries from before are asked for once more. */
-  v?: 2 | 3 | 4 | 5 | 6 | 7;
+  v?: 2 | 3 | 4 | 5 | 6 | 7 | 8;
   /** A better source was down, so look again tomorrow. */
   provisional?: boolean;
   /** `at` of the hand-made choice this answers. */
@@ -128,7 +128,7 @@ export function writeLyricsCache(videoId: string, value: CachedLyrics, store?: S
   const target = resolveStore(store);
   if (!target) return;
 
-  const payload = JSON.stringify({ ...value, v: 7 });
+  const payload = JSON.stringify({ ...value, v: 8 });
   try {
     try {
       target.setItem(entryKey(videoId), payload);

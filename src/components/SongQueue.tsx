@@ -24,6 +24,7 @@ export interface QueueActions {
 }
 
 interface SongQueueProps {
+  hideCurrent?: boolean;
   queue: Song[];
   currentIndex: number;
   users: User[];
@@ -71,6 +72,7 @@ export const SongQueue = React.memo(function SongQueue({
   userId,
   actions,
   getLyricStatus,
+  hideCurrent,
 }: SongQueueProps) {
   const t = useT();
   const [openId, setOpenId] = useState<string | null>(null);
@@ -210,7 +212,7 @@ export const SongQueue = React.memo(function SongQueue({
 
   return (
     <div>
-      {current && (
+      {current && !hideCurrent && (
         // stays in view while a long queue scrolls under it
         <section className="sticky top-0 z-10 border-b border-line bg-surface pb-1">
           <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t.queue.now}</h2>

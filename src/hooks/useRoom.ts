@@ -3,8 +3,9 @@ import { supabase } from '@/integrations/supabase/client';
 import { User, Song, PlaybackState, PlayerCommand, RealtimePayload, RoomRole, StageState } from '@/types/karaoke';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { detectDefaultRole, readDeviceEnv } from '@/lib/deviceRole';
-import { measurePlayback, type TimingSample } from '@/lib/playbackTiming';
-import { canBroadcastClockState, electClock, receiveLivePlayback } from '@/lib/playbackClock';
+import { estimateLead, leadFromRoundTrip, measurePlayback, type TimingSample } from '@/lib/playbackTiming';
+import { monitorConnection, PROBE_DEADLINE, PROBE_INTERVAL, validQuality, type ClockQuality } from '@/lib/clockQuality';
+import { canBroadcastClockState, electClock, roomReference, receiveLivePlayback } from '@/lib/playbackClock';
 import { fromSnapshotRow } from '@/lib/roomSnapshot';
 import { dedupePresence, noteRefs, pickStage, withoutDeparted } from '@/lib/presence';
 import { anchorPlayback, nextPlayback, resolvePlayback } from '@/lib/queuePlayback';
@@ -30,8 +31,8 @@ interface UseRoomReturn {
   setRole: (role: RoomRole) => void;
   setVocalRemoval: (on: boolean) => void;
   isClock: boolean;
-  listener: boolean;
-  setListener: (next: boolean) => void;
+  isGuest: boolean;
+  estimatedLead: number;
   timing: TimingSample | null;
 }
 
@@ -50,6 +51,7 @@ export const useRoom = (
   getClockPlayback?: () => PlaybackState,
   initialRole?: RoomRole,
   onPlayerCommand?: (cmd: PlayerCommand) => void,
+  getLocalPlayback = getClockPlayback,
 ): UseRoomReturn => {
   const [users, setUsers] = useState<User[]>([]);
   const [queue, setQueue] = useState<Song[]>([]);
@@ -73,8 +75,10 @@ export const useRoom = (
   const channelRef = useRef<RealtimeChannel | null>(null);
   const [role, setRoleState] = useState<RoomRole>(() => initialRole ?? detectDefaultRole(readDeviceEnv()));
   const roleRef = useRef(role);
-  const [listener, setListenerState] = useState(false);
-  const listenerRef = useRef(false);
+  const qualityRef = useRef<ClockQuality>();
+  const referenceRef = useRef<string | null>(null);
+  const recentRtts = useRef<number[]>([]);
+  const [estimatedLead, setEstimatedLead] = useState(() => estimateLead([]));
   const pendingProbe = useRef<{ clockId: string; nonce: string; sent: number } | null>(null);
   const [timing, setTiming] = useState<TimingSample | null>(null);
   const timingRef = useRef<TimingSample | null>(null);
@@ -110,18 +114,13 @@ export const useRoom = (
     await channelRef.current.track({
       ...user,
       role: roleRef.current,
-      listener: listenerRef.current,
+      clockQuality: qualityRef.current,
+      roomCreator: sessionStorage.getItem('karaoke_created_room') === roomCode,
       hasAuthoritativeState: hasAuthoritativeStateRef.current,
       vocalRemoval: vocalRemovalRef.current,
       stage: stageRef.current,
     });
-  }, [user]);
-
-  const setListener = useCallback((next: boolean) => {
-    listenerRef.current = next;
-    setListenerState(next);
-    void trackPresence();
-  }, [trackPresence]);
+  }, [user, roomCode]);
 
   const markAuthoritativeState = useCallback(() => {
     if (hasAuthoritativeStateRef.current) return;
@@ -135,13 +134,15 @@ export const useRoom = (
     isClockRef.current = false;
     hasAuthoritativeStateRef.current = false;
     clockIdRef.current = null;
+    qualityRef.current = undefined;
+    referenceRef.current = null;
 
     const channel = supabase.channel(`room:${roomCode}`, {
       config: {
         presence: { key: user.id },
         // No echo: every change is applied here first, and an echo of an older one arriving
         // after a newer one would set the room switching between two songs.
-        broadcast: { self: false },
+        broadcast: { self: false, ack: true },
       },
     });
 
@@ -171,11 +172,16 @@ export const useRoom = (
       })
       .on('broadcast', { event: 'timing_pong' }, ({ payload }) => {
         if (payload?.to !== user.id || payload.from !== clockIdRef.current || !pendingProbe.current) return;
-        const local = getClockPlaybackRef.current?.();
+        const local = getLocalPlayback?.();
         if (!local) return;
         const sample = measurePlayback(pendingProbe.current, payload, performance.now(), anchorPlayback(queueRef.current, local));
         if (!sample) return;
         pendingProbe.current = null;
+        recentRtts.current = [...recentRtts.current.slice(-6), sample.rttMs];
+        const windowMs = recentRtts.current;
+        if (sample.clockId === referenceRef.current && windowMs.length >= 3) {
+          setEstimatedLead(previous => estimateLead(windowMs, previous));
+        }
         timingRef.current = sample;
         setTiming(sample);
       })
@@ -183,7 +189,13 @@ export const useRoom = (
         const data = payload as RealtimePayload;
         switch (data.type) {
           case 'playback_update': {
-            if (data.senderId !== user.id) markAuthoritativeState();
+            if (data.clockAnchor && hasAuthoritativeStateRef.current && clockIdRef.current &&
+                data.senderId !== clockIdRef.current) return;
+            if (data.senderId !== user.id) {
+              // A fresh join can receive the clock snapshot before its first presence sync.
+              if (!hasAuthoritativeStateRef.current && data.senderId) clockIdRef.current = data.senderId;
+              markAuthoritativeState();
+            }
             const sample = timingRef.current;
             const transit = sample && sample.clockId === data.senderId ? Math.min(250, sample.rttMs / 2) : 0;
             applyPlayback(receiveLivePlayback(data.payload as PlaybackState, Date.now(), transit));
@@ -212,7 +224,7 @@ export const useRoom = (
                   type: 'broadcast',
                   event: 'room_event',
                   payload: {
-                    type: 'playback_update',
+                    type: 'playback_update', clockAnchor: true,
                     payload: { ...live, lastUpdate: Date.now() },
                     senderId: user.id,
                   },
@@ -251,7 +263,7 @@ export const useRoom = (
       channel.unsubscribe();
       channelRef.current = null;
     };
-  }, [applyPlayback, applyQueue, markAuthoritativeState, roomCode, trackPresence, user]);
+  }, [applyPlayback, applyQueue, markAuthoritativeState, roomCode, trackPresence, user, getLocalPlayback]);
 
   const sendPlayback = useCallback((next: PlaybackState) => {
     channelRef.current?.send({
@@ -304,6 +316,7 @@ export const useRoom = (
   }, [user]);
 
   const setRole = useCallback((next: RoomRole) => {
+    if (next !== roleRef.current) qualityRef.current = undefined;
     setRoleState(next);
     roleRef.current = next;
     void trackPresence();
@@ -322,17 +335,60 @@ export const useRoom = (
     stageTimerRef.current = window.setTimeout(() => void trackPresence(), 300);
   }, [trackPresence]);
 
+  // Measure independently of the current clock. A guest-to-host RTT would
+  // penalize every guest for a bad host and cannot rank their connections.
+  useEffect(() => {
+    const channel = channelRef.current;
+    if (!channel || !user || !isConnected || role !== 'player') return;
+    const observe = monitorConnection();
+    let stopped = false;
+    let busy = false;
+    const measure = async () => {
+      if (busy || channel.state !== 'joined') return;
+      busy = true;
+      const start = performance.now();
+      const result = await channel.send({ type: 'broadcast', event: 'clock_probe', payload: {} },
+        { timeout: PROBE_DEADLINE }).catch(() => 'error');
+      busy = false;
+      if (stopped || channel !== channelRef.current) return;
+      const end = performance.now();
+      const quality = observe(result === 'ok' && end - start < PROBE_DEADLINE ? end - start : null, end);
+      if (!quality) return;
+      const order = qualityRef.current?.order ?? 1 + Math.max(0, ...usersRef.current.map(u =>
+        validQuality(u.clockQuality) ? u.clockQuality.order : 0));
+      qualityRef.current = { ...quality, order };
+      void trackPresence();
+    };
+    void measure();
+    const interval = window.setInterval(measure, PROBE_INTERVAL);
+    return () => { stopped = true; window.clearInterval(interval); };
+  }, [isConnected, role, roomCode, trackPresence, user]);
+
+  const reference = roomReference(users, referenceRef.current);
+  useEffect(() => { referenceRef.current = reference; }, [reference]);
   const electedClockId = electClock(users, clockIdRef.current);
   const isElectedClock = !!user && electedClockId === user.id;
   const isClock = canBroadcastClockState({
     isClock: isElectedClock,
     hasAuthoritativeState: hasAuthoritativeStateRef.current,
   });
-  const stage = useMemo(() => pickStage(users, electedClockId), [users, electedClockId]);
+  // After a handoff, the new clock path is useful for playback drift but
+  // tells us nothing about the guest-to-creator voice path. Reconstruct the
+  // latter from the two relay legs, excluding jitter/timeout penalties.
+  const hostQuality = users.find(u => u.id === reference)?.clockQuality;
+  const myQuality = users.find(u => u.id === user?.id)?.clockQuality;
+  useEffect(() => {
+    if (reference === electedClockId || reference === user?.id ||
+        !validQuality(hostQuality) || !validQuality(myQuality)) return;
+    setEstimatedLead(previous => leadFromRoundTrip(hostQuality.rttMs + myQuality.rttMs, previous));
+  }, [reference, electedClockId, user, hostQuality, myQuality]);
+  const stage = useMemo(() => pickStage(users, reference), [users, reference]);
   useEffect(() => {
     clockIdRef.current = electedClockId;
   }, [electedClockId]);
   useEffect(() => {
+    recentRtts.current = [];
+    // Keep the last estimate across handoffs until the new path has enough samples.
     timingRef.current = null;
     setTiming(null);
     if (!isConnected || !user || !electedClockId || isElectedClock || role !== 'player') return;
@@ -350,8 +406,13 @@ export const useRoom = (
       });
     };
     probe();
+    // Collect a baseline while the guest is picking a song. Never overlap slow replies.
+    const warmup = [700, 1400].map(ms => window.setTimeout(() => {
+      if (!pendingProbe.current) probe();
+    }, ms));
     const id = window.setInterval(probe, 2500);
     return () => {
+      warmup.forEach(timer => window.clearTimeout(timer));
       window.clearInterval(id);
       pendingProbe.current = null;
     };
@@ -383,7 +444,7 @@ export const useRoom = (
           type: 'broadcast',
           event: 'room_event',
           payload: {
-            type: 'playback_update',
+            type: 'playback_update', clockAnchor: true,
             payload: { ...live, lastUpdate: Date.now() },
             senderId: user?.id,
           },
@@ -432,9 +493,9 @@ export const useRoom = (
     setVocalRemoval,
     setStageState,
     stage,
-    listener,
-    setListener,
     timing,
     isClock,
+    estimatedLead,
+    isGuest: role === 'player' && !!reference && reference !== user?.id,
   };
 };

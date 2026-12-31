@@ -39,6 +39,9 @@ const RoomEntry = ({ mode }: RoomEntryProps) => {
     if (next.nickname) return nicknameRef.current?.focus();
     if (next.code) return codeRef.current?.focus();
 
+    const code = mode === 'create' ? generateRoomCode() : roomCode.toUpperCase();
+    if (mode === 'create') sessionStorage.setItem('karaoke_created_room', code);
+    else sessionStorage.removeItem('karaoke_created_room');
     sessionStorage.setItem('karaoke_user', JSON.stringify({
       id: crypto.randomUUID(),
       nickname: nickname.trim(),
@@ -46,7 +49,7 @@ const RoomEntry = ({ mode }: RoomEntryProps) => {
       isSpeaking: false,
       joinedAt: Date.now(),
     }));
-    navigate(`/room/${mode === 'create' ? generateRoomCode() : roomCode.toUpperCase()}${asRemote ? '?role=remote' : ''}`);
+    navigate(`/room/${code}${asRemote ? '?role=remote' : ''}`);
   };
 
   return (

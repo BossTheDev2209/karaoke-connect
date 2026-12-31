@@ -1,3 +1,4 @@
+import { Slider } from '@/components/ui/slider';
 import React, { useRef, useState } from 'react';
 import * as RadioGroupPrimitive from '@radix-ui/react-radio-group';
 import { Loader2, Minus, Plus, Search, Settings } from 'lucide-react';
@@ -81,9 +82,9 @@ const Speakers = ({ audioBridge: b }: { audioBridge: UseAudioBridge }) => {
         <div className="flex items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="text-sm font-medium">Dolby Digital</div>
-            <p className="text-xs leading-relaxed text-muted-foreground">{b.duetActive ? t.duet.sharedOutput : t.settings.dolbyHint}</p>
+            <p className="text-xs leading-relaxed text-muted-foreground">{t.settings.dolbyHint}</p>
           </div>
-          <Switch disabled={b.duetActive} checked={b.dolby} onCheckedChange={b.setDolby} aria-label="Dolby Digital" />
+          <Switch checked={b.dolby} onCheckedChange={b.setDolby} aria-label="Dolby Digital" />
         </div>
       )}
       {b.speakers !== 'stereo' && b.status?.outputChannels === 2 && !test && (
@@ -103,6 +104,11 @@ const Speakers = ({ audioBridge: b }: { audioBridge: UseAudioBridge }) => {
 };
 
 interface RoomSettingsProps {
+  prepMs?: number;
+  onPreparationChange?: (ms: number) => void;
+  leadMs?: number;
+  autoLead?: boolean;
+  onLeadChange?: (ms: number | null) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   showTrigger?: boolean;
@@ -124,7 +130,7 @@ interface RoomSettingsProps {
   log: LogSource;
 }
 
-export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, showTrigger = true, audioBridge, vocalRemoval, song, onHasVocals, youtube, focusYouTube = false, pitch = 0, onPitchChange, originals = false, discord, log }) => {
+export const RoomSettings: React.FC<RoomSettingsProps> = ({ prepMs, onPreparationChange, leadMs, autoLead, onLeadChange, open, onOpenChange, showTrigger = true, audioBridge, vocalRemoval, song, onHasVocals, youtube, focusYouTube = false, pitch = 0, onPitchChange, originals = false, discord, log }) => {
   const t = useT();
   const { karaokeFilter, setKaraokeFilter } = useTheme();
   const filterMode = originals ? 'vocalsRemoved' : 'normal';
@@ -209,6 +215,33 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
             <Switch checked={popups.on} onCheckedChange={popups.setOn} aria-label={t.settings.queuePopups} />
           </div>
 
+          {leadMs != null && onLeadChange && (
+            <div className="space-y-1 border-t border-line py-4">
+              <div className="flex justify-between gap-2 text-sm font-medium">
+                <span>{t.settings.guestLead}</span>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="ghost" className="h-7 px-2" disabled={autoLead} onClick={() => onLeadChange(null)}>{t.settings.autoLead}</Button>
+                  <output className="tabular-nums text-primary">{leadMs} ms</output>
+                </div>
+              </div>
+              <p className="text-xs leading-relaxed text-muted-foreground">{t.settings.guestLeadHint}</p>
+              <Slider className="min-h-9" min={0} max={500} step={10} value={[leadMs]}
+                aria-label={t.settings.guestLead} getValueText={ms => ms + ' ms'}
+                onValueChange={([ms]) => onLeadChange(ms)} />
+              {leadMs > 0 && prepMs != null && onPreparationChange && (
+                <>
+                  <div className="flex justify-between gap-2 pt-2 text-sm font-medium">
+                    <span>{t.settings.preparation}</span>
+                    <output className="tabular-nums text-primary">{prepMs} ms</output>
+                  </div>
+                  <p className="text-xs leading-relaxed text-muted-foreground">{t.settings.preparationHint}</p>
+                  <Slider className="min-h-9" min={0} max={400} step={10} value={[prepMs]}
+                    aria-label={t.settings.preparation} getValueText={ms => ms + ' ms'}
+                    onValueChange={([ms]) => onPreparationChange(ms)} />
+                </>
+              )}
+            </div>
+          )}
           {discord?.offered && (
             <div className="flex items-center justify-between gap-4 border-t border-line py-4">
               <div className="space-y-1">
@@ -248,7 +281,6 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
                 </div>
                 {desktopApp() && (
                   <Switch
-                    disabled={audioBridge.duetActive}
                     checked={audioBridge.exclusive && audioBridge.connected}
                     onCheckedChange={audioBridge.setExclusive}
                     aria-label={t.settings.toggleBitPerfect}
@@ -257,7 +289,7 @@ export const RoomSettings: React.FC<RoomSettingsProps> = ({ open, onOpenChange, 
               </div>
               {desktopApp() && (
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  {audioBridge.duetActive ? t.duet.sharedOutput : t.settings.bitPerfectHint}
+                  {t.settings.bitPerfectHint}
                 </p>
               )}
             </div>

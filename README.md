@@ -1,12 +1,10 @@
 # KodHard Karaoke
 
-Sing karaoke together in real-time rooms. One person creates a room and gets a 4-character code; everyone who joins shares the same song queue, the same YouTube playback position, and live timed lyrics (with romanization for Japanese/Korean/Chinese). Open **Sing together** to adjust timing or start a private voice duet.
+Sing karaoke together in real-time rooms. One person creates a room and gets a 4-character code; everyone who joins shares the same song queue, the same YouTube playback position, and live timed lyrics (with romanization for Japanese/Korean/Chinese). Voice chat happens wherever you like (e.g. Discord) — this app keeps the **music** in sync.
 
-### Singing with a friend
+The room creator stays the reference for Discord timing and remote controls. The playback clock can move to a better-connected player. Players measure relay latency and jitter every three seconds, count missed acknowledgements and discard the worst sample. After five samples, a player publishes a score. Further changes require three consistent readings and at least 30 seconds since that player’s last score. Remote controls never lead playback.
 
-- **Discord** — Pick **Singer** on the lead device. Pick **Listener** on the other device and move the backing track later until it matches the incoming voice. The adjustment changes only that device’s music and lyrics. The timing readout estimates player position, excluding Discord and hardware latency.
-- **Duet audio** — Both singers wear headphones and deafen Discord. In the same room, one selects **Start duet** and privately shares the two-minute code. The other pastes it and selects **Join duet**. Closing the panel keeps the microphone live. Use **Mute mic** or **Leave duet** to stop sharing.
-- The direct WebRTC path uses 48 kHz mono PCM at about 1 Mbps each way with an Opus fallback. Network distance, jitter and hardware still add delay. Direct connections may expose your IP address to your partner. Networks blocking peer connections may need a TURN server. Operators can set `VITE_DUET_ICE_URL` to an HTTPS endpoint returning `{ "iceServers": [...] }` with temporary credentials.
+When you join as a player, your music and lyrics run ahead of the room creator so your voice has time to travel through Discord. After three samples, the app estimates a lead from half the median room round trip plus an 80 ms processing allowance, capped at 350 ms. Until then it uses 150 ms. The room and Discord may use different routes. Adjust **Settings → Discord guest lead** by ear on the guest device. The adjustment is saved relative to the estimate. Choose **Auto** to clear it or zero to turn it off. This estimate helps the host hear the guest on beat. It cannot compensate in both directions at once. Guest lyrics get an extra 150 ms of visual preparation time. Adjust **Lyric head start** from 0 to 400 ms without changing the music or shared lyric timing. No call or microphone access is needed in KodHard.
 
 ## Tech stack
 

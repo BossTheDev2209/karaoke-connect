@@ -1,3 +1,4 @@
+import { validQuality } from "./clockQuality";
 import type { PlaybackState, User } from "@/types/karaoke";
 
 /** Seek correction fires once a follower drifts more than this many seconds. */
@@ -35,28 +36,39 @@ export function canBroadcastClockState({
   return isClock && hasAuthoritativeState;
 }
 
-/**
- * Deterministically elects the clock without comparing device wall clocks.
- *
- * Established and legacy players beat fresh clients, so a joiner cannot become
- * clock until it has received or originated authoritative playback state.
- *
- * Singers lead when possible. Within that pool the election is sticky,
- * so a later joiner with a lexically lower id can
- * never yank playback away from the device that's actually driving the video.
- * `previousClockId` is the id currently believed to be the clock; pass it to
- * preserve stickiness. When it's absent (initial election) or has left the
- * room, we fall back to the lowest id among established players.
- */
-export function electClock(users: User[], previousClockId?: string | null): string | null {
+// Ownership remains stable when the best network path changes.
+export function roomReference(users: User[], previousClockId?: string | null): string | null {
   const players = users.filter((u) => (u.role ?? "player") === "player");
   if (players.length === 0) return null;
   const established = players.filter((u) => u.hasAuthoritativeState !== false);
   const ready = established.length > 0 ? established : players;
-  const singers = ready.filter((u) => !u.listener);
-  const candidates = singers.length ? singers : ready;
+  // Presence and the initial snapshot can arrive in either order. Once the
+  // creator is ready, all clients must agree even if they initially chose self.
+  const creators = ready.filter(u => u.roomCreator);
+  const candidates = creators.length ? creators : ready;
   if (previousClockId && candidates.some((u) => u.id === previousClockId)) {
     return previousClockId;
   }
   return candidates.reduce((clock, user) => user.id < clock.id ? user : clock).id;
+}
+
+export function electClock(users: User[], previousClockId?: string | null): string | null {
+  const fallback = roomReference(users, previousClockId);
+  const measured = users.filter(u => u.role !== 'remote' && u.hasAuthoritativeState === true && validQuality(u.clockQuality));
+  if (!measured.length) return fallback;
+  // Keep a new room on the creator during the initial measurement window.
+  const creator = users.find(u => u.id === fallback && u.roomCreator);
+  if (creator && !validQuality(creator.clockQuality)) return fallback;
+  const best = Math.min(...measured.map(u => u.clockQuality!.cost));
+  // Equivalent connections prefer the creator, then the longest measured
+  // participant. Never compare PCs' wall clocks or use a local tie-break.
+  const close = measured.filter(u => u.clockQuality!.cost < best + 50);
+  close.sort((a, b) => Number(!!b.roomCreator) - Number(!!a.roomCreator)
+    || a.clockQuality!.order - b.clockQuality!.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return close[0].id;
+}
+
+/** A promoted guest must never export their private Discord lead to the room. */
+export function roomAnchor(live: PlaybackState, delayMs: number): PlaybackState {
+  return delayMs === 0 ? live : { ...live, currentTime: Math.max(0, live.currentTime + delayMs / 1000) };
 }

@@ -285,8 +285,10 @@ export async function runChain(
   fetchers: Record<ProviderId, Fetcher>,
   timeoutMs: number,
   onAttempt?: (a: Attempt) => void,
+  outer?: AbortSignal,
 ): Promise<ChainOutcome> {
   const master = new AbortController();
+  outer?.addEventListener('abort', () => master.abort(), { once: true });
   const started = order.map((provider) => {
     const t0 = Date.now();
     return withTimeout(fetchers[provider], timeoutMs, master.signal)
